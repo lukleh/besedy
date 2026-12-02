@@ -132,9 +132,9 @@ status pages, `/mock-oauth`, `/robots.txt`, `/.well-known/...`) and static
 assets. Unauthenticated page requests are redirected to `/auth/signin`, except
 admin pages (`/admin/*`), which redirect to `/`.
 
-API routes (`/api/*`) are not authenticated by the proxy. It answers
-`/api/health`, `/api/version`, `/api/auth/*` and `/api/csp-report*` without
-further checks, rate-limiting the last two. Every other API mutation gets the
+API routes (`/api/*`) are not authenticated by the proxy. It passes
+`/api/health`, `/api/version` and `/api/auth/*` without
+further checks. The auth proxy and the two public report handlers rate-limit clients. Every other API mutation gets the
 mutation-source check, except bearer-authorized `/api/internal/*` calls and
 `POST /api/mcp` while MCP is enabled. Each route handler calls its own guard
 and returns 401/403. `tests/unit/api-route-guards.test.ts` fails when a

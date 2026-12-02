@@ -6,6 +6,7 @@
 
 services:
   web:
+    mem_limit: ${WEB_MEMORY_LIMIT:-1g}
     # The mutable :prod tag is used for normal deploys. prod-build also retains
     # the same image under its source commit for an exact rollback.
     image: ${BESEDY_WEB_IMAGE:-besedy-web:prod}

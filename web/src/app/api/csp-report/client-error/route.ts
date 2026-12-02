@@ -1,3 +1,4 @@
+import { readReportBody } from "@/lib/security/report-body";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
 import { toPrismaJson } from "@/lib/prisma-json";
@@ -20,10 +21,6 @@ function truncate(value: string | null | undefined, maxLength: number) {
   return value.length > maxLength ? value.slice(0, maxLength) : value;
 }
 
-function getUtf8ByteLength(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
-}
-
 function getClientIp(request: NextRequest): string | null {
   return (
     request.headers.get("cf-connecting-ip") ??
@@ -37,16 +34,9 @@ function getClientIp(request: NextRequest): string | null {
  * This endpoint receives error reports from the client-side error boundary
  */
 export async function POST(request: NextRequest) {
-  const contentLength = request.headers.get("content-length");
-  if (contentLength && parseInt(contentLength, 10) > MAX_BODY_SIZE) {
-    return NextResponse.json({ error: "Payload too large" }, { status: 413 });
-  }
-
   try {
-    const rawBody = await request.text();
-    if (getUtf8ByteLength(rawBody) > MAX_BODY_SIZE) {
-      return NextResponse.json({ error: "Payload too large" }, { status: 413 });
-    }
+    const rawBody = await readReportBody(request, MAX_BODY_SIZE);
+    if (rawBody instanceof Response) return rawBody;
     let body: Record<string, unknown> | null = null;
     if (rawBody) {
       try {
@@ -64,7 +54,7 @@ export async function POST(request: NextRequest) {
       }
     }
     // Global cap so a distributed burst can't flood client-error storage.
-    // Per-client limiting already happens upstream in the proxy for all
+    // Per-client limiting happens before reading the body for all
     // /api/csp-report/* paths; this bounds the aggregate write rate across
     // clients. Checked after structural validation so malformed payloads
     // (rejected above) never consume the shared budget.
