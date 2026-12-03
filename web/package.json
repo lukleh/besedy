@@ -142,7 +142,7 @@
   },
   "overrides": {
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.5"
+      "minimatch": "11.0.10"
     },
     "browserslist": "4.28.8",
     "deepmerge-ts": "8.0.2",
