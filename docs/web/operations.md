@@ -668,19 +668,23 @@ feature would require its old runtime definitions as well.
 
 The server image default in `jobs-service/docker-compose.prefect.yml` must
 match the `prefect==` pin installed from `uv.lock`. Leave `PREFECT_IMAGE` unset
-unless intentionally selecting another version. `just prefect-up` and
-`just prefect-status` check the rendered version; the latter also checks the
-running server. `BESEDY_ALLOW_PREFECT_VERSION_DRIFT=1` permits an intentional
-mismatch with a warning.
+unless intentionally selecting another version. `just prefect-prod-up` and
+`just prefect-prod-status` check the rendered version of the production
+scheduler; the latter also checks the running server. `just prefect-up` and
+`just prefect-status` do the same for the development/test scheduler.
+`BESEDY_ALLOW_PREFECT_VERSION_DRIFT=1` permits an intentional mismatch with a
+warning.
 
-The control plane is shared: before upgrading it, verify all environments'
-pools are idle and stop their host workers. `jobs-prod-check-idle` checks only
-the production ingest pool. Stop the old server with `just prefect-down` and
-start the new version with `just prefect-up`; the one-shot database-upgrade
-service migrates its database first. Upgrade/redeploy the API images and host
-workers to matching client versions.
+Production has its own control plane. Before upgrading it, verify with
+`just jobs-prod-check-idle` that the production ingest pool is idle and stop
+the production host worker. Stop the old server with `just prefect-prod-down`
+and start the new version with `just prefect-prod-up`; the one-shot
+database-upgrade service migrates its database first. Upgrade/redeploy the
+production API image and host worker to the matching client version. The
+development/test scheduler is upgraded the same way with `just prefect-down`
+and `just prefect-up` once its own pools are idle and their workers stopped.
 
-Keep the external Prefect database volume. Besedy stores logical intake and
+Keep both external Prefect database volumes. Besedy stores logical intake and
 publication state in its web database, but losing Prefect state also loses
 queued executions and attempt history. Recreating deployments does not replay
 those runs: reconcile affected intakes/publications through their documented

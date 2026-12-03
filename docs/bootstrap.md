@@ -54,8 +54,8 @@ end to end on Ubuntu 24.04 with an RTX 5070 Ti, starting from `git clone`.
    plain `http://` every sign-in ends signed out without an error.
 8. **Prefect and the production jobs runtime:**
    [Jobs deploy order](web/operations.md#deploy-order), steps 2 and 3.
-   `just prefect-up` also needs `~/.config/lukleh/besedy/jobs.env.prefect`,
-   copied from `jobs-service/.env.prefect.example`. `just jobs-prod-deploy`
+   `just prefect-prod-up` also needs `~/.config/lukleh/besedy/jobs.env.prefect-prod`,
+   copied from `jobs-service/.env.prefect-prod.example`. `just jobs-prod-deploy`
    registers ingest, removal and correction-index deployments on the ingest pool.
 9. **ColBERT query server:** `just colbert-up`. Optionally set
    `COLBERT_PRELOAD_INDEX_DIR` in `~/.config/lukleh/besedy/rag-services.env`
@@ -118,7 +118,7 @@ recordings can arrive through `/admin/ingest`.
 | GPU in containers | `docker run --rm --gpus all ubuntu:24.04 nvidia-smi -L` | lists the GPU |
 | Production env | `just env-check prod` | Compose accepts the env file |
 | Production web | `curl -s http://localhost:3000/api/health` | `"status":"ok"` (a degraded status also answers 200) |
-| Work pools | Prefect UI, or `POST http://127.0.0.1:4200/api/work_pools/filter` | `besedy-ingest-prod` with all three deployments |
+| Work pools | Prefect UI on `http://127.0.0.1:4201`, or `POST http://127.0.0.1:4201/api/work_pools/filter`; both need the scheduler credential | `besedy-ingest-prod` with all three deployments |
 | ColBERT | `curl -s http://127.0.0.1:8192/health` | `"ready": true` (the server answers; search proves the index) |
 | Ingest worker | `systemctl --user is-active besedy-ingest-worker` | `active`, and an online worker on `besedy-ingest-prod` |
 | Egress | `just egress-check` | `Egress check: OK` |

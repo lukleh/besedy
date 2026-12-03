@@ -68,6 +68,7 @@ ensure_prefect_network := "bash scripts/docker_network.sh ensure \"${BESEDY_PREF
 ensure_prefect_volume := "docker volume inspect \"${BESEDY_PREFECT_POSTGRES_VOLUME:-besedy_prefect_postgres}\" >/dev/null 2>&1 || docker volume create \"${BESEDY_PREFECT_POSTGRES_VOLUME:-besedy_prefect_postgres}\" >/dev/null"
 
 prefect_compose := "docker compose --env-file \"$(bash scripts/resolve_jobs_env_file.sh prefect)\" -f jobs-service/docker-compose.prefect.yml"
+prefect_prod_compose := "docker compose --env-file \"$(bash scripts/resolve_jobs_env_file.sh prefect-prod)\" -f jobs-service/docker-compose.prefect.yml -f jobs-service/docker-compose.prefect-prod.yml"
 
 # The jobs stacks run through scripts/run_jobs_compose.sh, which refuses a rendered
 # project that points at another environment (see docs/web/operations.md).
@@ -155,7 +156,18 @@ prefect-prod-up:
     bash scripts/check_prefect_server_version.sh --production
     bash scripts/docker_network.sh ensure besedy-prod-prefect
     docker volume create besedy_prod_prefect_postgres >/dev/null
-    docker compose --env-file "$(bash scripts/resolve_jobs_env_file.sh prefect-prod)" -f jobs-service/docker-compose.prefect.yml -f jobs-service/docker-compose.prefect-prod.yml up -d --wait
+    {{ prefect_prod_compose }} up -d --wait
+
+# Its database volume is external and stays.
+prefect-prod-down:
+    {{ prefect_prod_compose }} down
+
+prefect-prod-logs:
+    {{ prefect_prod_compose }} logs -f
+
+prefect-prod-status:
+    {{ prefect_prod_compose }} ps
+    bash scripts/check_prefect_server_version.sh --production --running
 
 prefect-down:
     {{ prefect_compose }} down

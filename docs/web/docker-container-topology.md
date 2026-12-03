@@ -94,8 +94,8 @@ that could affect production. Source roots and model selection remain explicit.
 On the target host, confirm each web app has its own database and jobs API,
 expected loopback bindings, and the intended internal network. Confirm all three
 remaining deployments use the environment's ingest pool, with an online host
-worker. The shared Prefect database volume is external and is not removed by
-`prefect-down`.
+worker. Both Prefect database volumes are external and are not removed by
+`prefect-down` or `prefect-prod-down`.
 
 ```bash
 docker network inspect besedy-prod-internal \

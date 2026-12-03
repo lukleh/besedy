@@ -29,8 +29,10 @@ volumes:
 networks:
   prefect:
     name: besedy-prod-prefect
+  # Not `internal: true`: the host egress policy covers this bridge like every
+  # other one, and scripts/egress-check.sh expects the same reachability from
+  # every container.
   database:
-    internal: true
     enable_ipv6: false
     driver_opts:
       com.docker.network.bridge.name: br-bsdy-pfdb

@@ -448,6 +448,8 @@ def test_production_scheduler_networks_auth_and_storage() -> None:
     assert services["prefect-services"]["environment"]["PREFECT_API_AUTH_STRING"] == env["PREFECT_API_AUTH_STRING"]
     assert {key for key, svc in services.items() if "prefect" in svc["networks"]} == {"prefect-server"}
     assert not services["prefect-postgres"].get("ports")
+    # scripts/egress-check.sh expects internet and DNS from every container.
+    assert not prod["networks"]["database"].get("internal")
     assert [(p["host_ip"], p["published"]) for p in api["ports"]] == [("127.0.0.1", "4201")]
 
     jobs = compose("jobs-prod")

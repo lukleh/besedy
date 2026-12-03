@@ -1,16 +1,25 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { checkRateLimit } from "./rate-limit";
-import { getRateLimitClientKey, getRuntimeEnv } from "./request-client";
+import { getRateLimitClientKey, getRequestIp, getRuntimeEnv } from "./request-client";
+
+// The proxy's access log does not see these routes, so a refusal is logged here.
+function logRefusal(req: NextRequest, status: number): void {
+  console.warn(`[csp-report] ${status} ${req.method} ${req.nextUrl.pathname} ${getRequestIp(req)}`);
+}
 
 // These two routes bypass Next's proxy, which otherwise clones and buffers
 // incoming upload bodies before the route receives them.
 export async function readReportBody(req: NextRequest, limit: number): Promise<string | Response> {
   if (getRuntimeEnv() === "production" &&
       !checkRateLimit(`csp-report:${getRateLimitClientKey(req)}`, 30, 60_000)) {
+    logRefusal(req, 429);
     return new Response("Too Many Requests", { status: 429, headers: { "Retry-After": "60" } });
   }
 
-  const tooLarge = () => NextResponse.json({ error: "Payload too large" }, { status: 413 });
+  const tooLarge = () => {
+    logRefusal(req, 413);
+    return NextResponse.json({ error: "Payload too large" }, { status: 413 });
+  };
   if (Number(req.headers.get("content-length")) > limit) return tooLarge();
   if (!req.body) return "";
 

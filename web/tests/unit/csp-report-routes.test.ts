@@ -86,8 +86,13 @@ describe("csp-report routes", () => {
       method: "POST", body, duplex: "half",
     });
 
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
     expect((await postCspReport(request)).status).toBe(413);
     expect(cancel).toHaveBeenCalledOnce();
+    // These routes skip the proxy's access log, so the refusal is logged here.
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("[csp-report] 413 POST /api/csp-report"));
+    warn.mockRestore();
   });
 
   it("rejects malformed client-error JSON with a warning", async () => {

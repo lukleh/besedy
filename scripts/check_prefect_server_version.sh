@@ -2,8 +2,10 @@
 # Compare the Prefect server a host would start (or is running) with the
 # prefect== client pin in pyproject.toml.
 #
-# Usage: check_prefect_server_version.sh [--running]
+# Usage: check_prefect_server_version.sh [--production] [--running]
 #
+# --production checks the dedicated production scheduler instead of the
+# development/test one.
 # Without --running, resolve the server image through `docker compose config`,
 # so a PREFECT_IMAGE override in the host env file is seen, and fail when its
 # tag differs from the pin. With --running, also ask the running prefect-server
