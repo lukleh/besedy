@@ -308,6 +308,40 @@ describe("proxy security controls", () => {
     expect(response.status).toBe(200);
   });
 
+  it.each([
+    ["besedy.example", 404],
+    ["www.besedy.example:443", 404],
+    ["192.168.1.20:3000", 404],
+    ["[2001:db8::1]:3000", 404],
+    // A single-label name is not enough: only the names the callers use pass.
+    ["web:3000", 404],
+    ["besedy-production-db:3000", 404],
+    ["localhost:3002", 200],
+    ["127.0.0.1:3000", 200],
+    ["[::1]:3000", 200],
+    ["besedy-production-web:3000", 200],
+    ["besedy-test-web:3000", 200],
+  ])("answers internal service routes only under the hosts their callers use (%s)", async (host, status) => {
+    process.env.BESEDY_JOB_SERVICE_SECRET = "test-job-secret";
+    const { proxy } = await import("@/proxy");
+
+    // Even the right secret does not open the route under a public name.
+    const request = new NextRequest(
+      "http://localhost/api/internal/ingest/cmf9abcdefghijklmnopqrstu/complete",
+      {
+        method: "POST",
+        headers: {
+          host,
+          authorization: "Bearer test-job-secret",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ status: "SUCCEEDED" }),
+      }
+    );
+
+    expect((await proxy(request)).status).toBe(status);
+  });
+
   it("allows authorized internal ingest completion callbacks without browser origin", async () => {
     process.env.BESEDY_JOB_SERVICE_SECRET = "test-job-secret";
     const { proxy } = await import("@/proxy");

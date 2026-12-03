@@ -9,6 +9,7 @@ import {
   resolveRequestAuth,
 } from "./lib/auth/request-auth";
 import { validateMutationSource } from "./lib/api/csrf";
+import { notFound } from "./lib/api/errors";
 import { applyAuthCleanup } from "./lib/auth/response-cleanup";
 import {
   getAllowlistRejectionParam,
@@ -46,10 +47,34 @@ function isMutationMethod(method: string): boolean {
   );
 }
 
+const INTERNAL_SERVICE_PREFIX = "/api/internal/";
+
+// The web container's name in every Compose instance (web/docker-compose.yml).
+const WEB_CONTAINER_HOSTNAME = /^besedy-[a-z0-9-]+-web$/;
+
+/**
+ * Hostname filter for the internal service routes. Their callers address web
+ * on loopback (the ingest worker) or by its container name (the jobs API),
+ * while the tunnel forwards public requests under the public hostname. Under
+ * any other Host the route is answered as if it did not exist. This narrows
+ * who reaches the routes; it does not identify the caller, which is what the
+ * bearer check in each handler is for.
+ */
+function isInternalServiceHost(req: NextRequest): boolean {
+  const host = (req.headers.get("host") ?? req.nextUrl.host).toLowerCase();
+  if (host.startsWith("[")) return host === "[::1]" || host.startsWith("[::1]:");
+  const hostname = host.split(":")[0];
+  return (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    WEB_CONTAINER_HOSTNAME.test(hostname)
+  );
+}
+
 function isAuthorizedInternalServiceRequest(req: NextRequest): boolean {
   // Service-to-service routes (jobs API, Prefect workers) carry no browser
   // Origin/Referer; the shared bearer secret is their whole trust boundary.
-  if (!req.nextUrl.pathname.startsWith("/api/internal/")) {
+  if (!req.nextUrl.pathname.startsWith(INTERNAL_SERVICE_PREFIX)) {
     return false;
   }
 
@@ -393,6 +418,10 @@ export async function proxy(req: NextRequest) {
 
   // Non-auth APIs are not redirected by middleware; route handlers return 401/403.
   if (isApiPath(pathname)) {
+    if (pathname.startsWith(INTERNAL_SERVICE_PREFIX) && !isInternalServiceHost(req)) {
+      return logAndReturn(addSecurityHeaders(req, notFound("API route"), nonce));
+    }
+
     if (
       isMutationMethod(req.method) &&
       !isAuthorizedInternalServiceRequest(req) &&
