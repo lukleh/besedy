@@ -9,6 +9,7 @@ import {
   resolveRequestAuth,
 } from "./lib/auth/request-auth";
 import { validateMutationSource } from "./lib/api/csrf";
+import { notFound } from "./lib/api/errors";
 import { applyAuthCleanup } from "./lib/auth/response-cleanup";
 import {
   getAllowlistRejectionParam,
@@ -46,10 +47,26 @@ function isMutationMethod(method: string): boolean {
   );
 }
 
+const INTERNAL_SERVICE_PREFIX = "/api/internal/";
+
+/**
+ * Internal service routes are for callers on this host: the ingest worker on
+ * loopback and the jobs API by container name. A request that arrives under
+ * a public hostname is answered as if the route did not exist. A public
+ * hostname always contains a dot and a container name never does, so no
+ * hostname needs configuring. The bearer check still applies to local callers.
+ */
+function isLocalServiceHost(req: NextRequest): boolean {
+  const host = (req.headers.get("host") ?? req.nextUrl.host).toLowerCase();
+  if (host.startsWith("[")) return host.startsWith("[::1]");
+  const hostname = host.split(":")[0];
+  return hostname === "127.0.0.1" || (hostname !== "" && !hostname.includes("."));
+}
+
 function isAuthorizedInternalServiceRequest(req: NextRequest): boolean {
   // Service-to-service routes (jobs API, Prefect workers) carry no browser
   // Origin/Referer; the shared bearer secret is their whole trust boundary.
-  if (!req.nextUrl.pathname.startsWith("/api/internal/")) {
+  if (!req.nextUrl.pathname.startsWith(INTERNAL_SERVICE_PREFIX)) {
     return false;
   }
 
@@ -393,6 +410,10 @@ export async function proxy(req: NextRequest) {
 
   // Non-auth APIs are not redirected by middleware; route handlers return 401/403.
   if (isApiPath(pathname)) {
+    if (pathname.startsWith(INTERNAL_SERVICE_PREFIX) && !isLocalServiceHost(req)) {
+      return logAndReturn(addSecurityHeaders(req, notFound("API route"), nonce));
+    }
+
     if (
       isMutationMethod(req.method) &&
       !isAuthorizedInternalServiceRequest(req) &&

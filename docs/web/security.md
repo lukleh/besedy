@@ -136,7 +136,8 @@ API routes (`/api/*`) are not authenticated by the proxy. It passes
 `/api/health`, `/api/version` and `/api/auth/*` without
 further checks. The auth proxy and the two public report handlers rate-limit clients. Every other API mutation gets the
 mutation-source check, except bearer-authorized `/api/internal/*` calls and
-`POST /api/mcp` while MCP is enabled. Each route handler calls its own guard
+`POST /api/mcp` while MCP is enabled. `/api/internal/*` answers only local
+callers ([Internal service routes](#internal-service-routes)). Each route handler calls its own guard
 and returns 401/403. `tests/unit/api-route-guards.test.ts` fails when a
 `route.ts` calls none of the known guards, unless the route is listed there
 with a reason: public, delegating to a guarded module, or refusing by hand. A
@@ -690,17 +691,21 @@ Rotate all secrets after any suspected compromise.
 For monitoring scripts, schedules, and the update workflow, see
 `docs/web/operations.md`.
 
-### Tunnel ingress for worker callbacks
+### Internal service routes
 
-Use the ordered ingress rules in `web/setup/cloudflared/config.example.yml`
-on the tunnel host. Preserve the existing tunnel ID and credentials-file.
-Before applying, confirm that the host ingest worker calls the web service on
-loopback and container service clients call its Docker name. Keep the bearer
-check on every internal handler. Save a copy of the active tunnel config,
-stage the updated file, and run `cloudflared tunnel --config <file> ingress validate`.
-For each public hostname, run the ingress rule check for
-`https://<hostname>/api/internal/ingest/example/complete`. It must select
-`http_status:404`, and the same check for `/auth/signin` must select the web
-origin. Install the validated file and restart cloudflared during cutover.
-Check both public hostnames and complete an ingest through the local worker.
-To roll back, restore the saved config and restart cloudflared.
+`/api/internal/*` is for callers on the web host: the ingest worker calls web
+on loopback and the jobs API calls it by its container name. The proxy
+(`web/src/proxy.ts`) answers these routes only when the request's `Host` is
+loopback or a name without a dot, which is what those callers send. Under any
+other host, including every public hostname, the answer is the same JSON 404
+as an unknown API route, even with the right secret. Nothing is configured per
+deployment, and the tunnel needs no rule for it.
+
+Local callers still need the bearer secret on every internal handler. A client
+that runs elsewhere, such as `catalog training-export` from another machine,
+has to run on the web host or reach it through a local name.
+
+To check a deployment, send
+`POST https://<public hostname>/api/internal/ingest/example/complete`: it must
+answer 404. The same request to `http://127.0.0.1:3000` on the host must
+answer 401 or 403, which shows the route is still there for local callers.
