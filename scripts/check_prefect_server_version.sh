@@ -2,8 +2,10 @@
 # Compare the Prefect server a host would start (or is running) with the
 # prefect== client pin in pyproject.toml.
 #
-# Usage: check_prefect_server_version.sh [--running]
+# Usage: check_prefect_server_version.sh [--production] [--running]
 #
+# --production checks the dedicated production scheduler instead of the
+# development/test one.
 # Without --running, resolve the server image through `docker compose config`,
 # so a PREFECT_IMAGE override in the host env file is seen, and fail when its
 # tag differs from the pin. With --running, also ask the running prefect-server
@@ -15,6 +17,11 @@
 
 set -euo pipefail
 
+mode=prefect
+if [[ "${1:-}" == "--production" ]]; then
+  mode=prefect-prod
+  shift
+fi
 check_running=0
 case "${1:-}" in
   "") ;;
@@ -35,8 +42,12 @@ if [[ -z "$pin" ]]; then
   exit 1
 fi
 
-env_file="$(bash scripts/resolve_jobs_env_file.sh prefect)"
+env_file="$(bash scripts/resolve_jobs_env_file.sh "$mode")"
 compose=(docker compose --env-file "$env_file" -f jobs-service/docker-compose.prefect.yml)
+
+if [[ "$mode" == prefect-prod ]]; then
+  compose+=(-f jobs-service/docker-compose.prefect-prod.yml)
+fi
 
 # The image of the prefect-server service as compose resolves it, so a
 # PREFECT_IMAGE override (any registry, tag or digest) is what gets checked.

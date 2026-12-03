@@ -267,7 +267,7 @@ def test_web_compose_wrapper_rejects_resource_shaping_global_options(
 def compose_config(
     mode: str,
     *,
-    internal_network: str = "besedy-internal",
+    internal_network: str | None = None,
     db_networks: dict[str, None] | None = None,
     config_file: str = "/safe/config.toml",
     jobs_api_base_url: str | None = None,
@@ -314,7 +314,7 @@ def compose_config(
                 "driver_opts": {"com.docker.network.bridge.name": "br-bsdy-wtest"},
                 "enable_ipv6": False,
             },
-            "besedy_internal": {"name": internal_network, "external": True},
+            "besedy_internal": {"name": internal_network or ("besedy-prod-internal" if mode == "production" else "besedy-internal"), "external": True},
         },
     }
 
@@ -339,7 +339,7 @@ def validate_compose_config(
     config: dict[str, object], mode: str, *extra_args: str
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["bash", str(COMPOSE_VALIDATOR), mode, mode, "besedy-internal", *extra_args],
+        ["bash", str(COMPOSE_VALIDATOR), mode, mode, "besedy-prod-internal" if mode == "production" else "besedy-internal", *extra_args],
         cwd=REPO_ROOT,
         input=json.dumps(config),
         capture_output=True,
@@ -478,7 +478,7 @@ def _bind_config(mode: str, root: Path) -> dict[str, object]:
                 "driver_opts": {"com.docker.network.bridge.name": "br-bsdy-wtest"},
                 "enable_ipv6": False,
             },
-            "besedy_internal": {"name": "besedy-internal", "external": True},
+            "besedy_internal": {"name": "besedy-prod-internal" if mode == "production" else "besedy-internal", "external": True},
         },
     }
 
@@ -668,7 +668,7 @@ def test_compose_validator_allows_a_host_alias_for_commands_that_change_nothing(
         (
             "production",
             "http://jobs-api:8390",
-            "shared by every jobs runtime on besedy-internal; unset it in the env file to use "
+            "a Compose service alias on besedy-prod-internal; unset it in the env file to use "
             "http://besedy-prod-jobs-api:8390",
         ),
         (

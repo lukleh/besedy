@@ -1,0 +1,13 @@
+# Retain the tunnel ID and credentials-file from the installed config.
+tunnel: REPLACE_WITH_EXISTING_TUNNEL_ID
+credentials-file: /etc/cloudflared/REPLACE_WITH_EXISTING_TUNNEL_ID.json
+
+ingress:
+  # First match wins. Apply to both public hostnames before forwarding.
+  - path: ^/api/internal(/|$)
+    service: http_status:404
+  - hostname: besedy.org
+    service: http://localhost:3000
+  - hostname: www.besedy.org
+    service: http://localhost:3000
+  - service: http_status:404

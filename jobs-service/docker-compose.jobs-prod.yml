@@ -39,8 +39,9 @@ services:
       - --port
       - "${JOBS_SERVICE_PORT:-8390}"
     environment:
-      PREFECT_API_URL: ${PREFECT_API_URL:-http://besedy-prefect-server:4200/api}
-      PREFECT_UI_URL: ${PREFECT_UI_URL:-http://localhost:4200}
+      PREFECT_API_URL: http://besedy-prod-prefect-server:4200/api
+      PREFECT_API_AUTH_STRING: ${PREFECT_API_AUTH_STRING:-}
+      PREFECT_UI_URL: ${PREFECT_UI_URL:-http://127.0.0.1:4201}
       JOBS_SERVICE_HOST: 0.0.0.0
       JOBS_SERVICE_PORT: ${JOBS_SERVICE_PORT:-8390}
       PREFECT_INGEST_WORK_POOL: ${PREFECT_INGEST_WORK_POOL:-besedy-ingest-prod}
@@ -78,8 +79,8 @@ networks:
       # (docs/web/egress-isolation.md).
       com.docker.network.bridge.name: br-bsdy-jprod
   besedy_internal:
-    name: ${BESEDY_INTERNAL_NETWORK:-besedy-internal}
+    name: besedy-prod-internal
     external: true
   besedy_prefect:
-    name: ${BESEDY_PREFECT_NETWORK:-besedy-prefect}
+    name: besedy-prod-prefect
     external: true

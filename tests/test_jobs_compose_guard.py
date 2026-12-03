@@ -27,6 +27,7 @@ def rendered(mode: str) -> dict[str, object]:
             "jobs-api": {
                 "container_name": f"besedy-{suffix}-jobs-api",
                 "environment": {
+                    "PREFECT_API_AUTH_STRING": "render:fixture" if mode == "production" else "",
                     "PREFECT_INGEST_WORK_POOL": f"besedy-ingest-{suffix}",
                     "PREFECT_INGEST_DEPLOYMENT_NAME": f"ingest-{suffix}",
                     "PREFECT_INGEST_FULL_DEPLOYMENT_NAME": f"ingest_recording_flow/ingest-{suffix}",
@@ -70,6 +71,7 @@ def test_validator_accepts_a_correctly_wired_project(mode: str) -> None:
 @pytest.mark.parametrize(
     ("mode", "service", "path", "value", "message"),
     [
+        ("production", "jobs-api", "environment.PREFECT_API_AUTH_STRING", "", "require PREFECT_API_AUTH_STRING"),
         (
             "production", "jobs-api", "environment.PREFECT_INGEST_WORK_POOL",
             "besedy-ingest-dev", "PREFECT_INGEST_WORK_POOL is 'besedy-ingest-dev'",
@@ -324,7 +326,8 @@ def test_wrapper_archive_binding_comes_only_from_the_selected_env_file(
 ) -> None:
     env_file = tmp_path / "jobs.env"
     env_file.write_text(
-        f"BESEDY_ARCHIVE_ID={archive_id}\n" if archive_id is not None else "",
+        "PREFECT_API_AUTH_STRING=test:fixture\n"
+        + (f"BESEDY_ARCHIVE_ID={archive_id}\n" if archive_id is not None else ""),
         encoding="utf-8",
     )
     env = _clean_env()
@@ -353,7 +356,7 @@ def test_the_checked_in_compose_files_render_a_project_the_validator_accepts(
     tmp_path: Path, mode: str
 ) -> None:
     env_file = tmp_path / "jobs.env"
-    env_file.write_text("", encoding="utf-8")
+    env_file.write_text("PREFECT_API_AUTH_STRING=render:fixture\n", encoding="utf-8")
     rendered_config = subprocess.run(
         [
             "docker",
@@ -382,7 +385,7 @@ def test_the_checked_in_compose_files_render_a_project_the_validator_accepts(
 def test_a_production_env_file_naming_the_development_pool_is_refused(tmp_path: Path) -> None:
     env_file = tmp_path / "jobs.env.prod"
     env_file.write_text(
-        "PREFECT_INGEST_WORK_POOL=besedy-ingest-dev\n",
+        "PREFECT_INGEST_WORK_POOL=besedy-ingest-dev\nPREFECT_API_AUTH_STRING=render:fixture\n",
         encoding="utf-8",
     )
     # Real `docker compose config`, but nothing else reaches Docker: a wrapper
@@ -417,3 +420,42 @@ printf '%s\\n' "$*" >> {calls}
     assert "Unsafe jobs Compose configuration for production" in result.stderr
     assert str(env_file) in result.stderr
     assert not calls.exists()
+
+
+@pytest.mark.skipif(not _real_compose_available(), reason="requires docker compose")
+def test_production_scheduler_networks_auth_and_storage() -> None:
+    env = {
+        **_clean_env(),
+        "PREFECT_API_AUTH_STRING": "scheduler:test",
+        "PREFECT_POSTGRES_PASSWORD": "standalone-db-test",
+    }
+
+    def compose(*files: str) -> dict:
+        argv = ["docker", "compose", "--env-file", "/dev/null"]
+        for file in files:
+            argv.extend(["-f", f"jobs-service/docker-compose.{file}.yml"])
+        return json.loads(subprocess.check_output(
+            [*argv, "config", "--format", "json"], cwd=REPO_ROOT, env=env, text=True,
+        ))
+
+    prod = compose("prefect", "prefect-prod")
+    shared = compose("prefect")
+    assert prod["name"] != shared["name"]
+    assert prod["volumes"]["prefect_postgres_data"]["name"] != shared["volumes"]["prefect_postgres_data"]["name"]
+    services = prod["services"]
+    api = services["prefect-server"]
+    assert api["environment"]["PREFECT_SERVER_API_AUTH_STRING"] == env["PREFECT_API_AUTH_STRING"]
+    assert services["prefect-services"]["environment"]["PREFECT_API_AUTH_STRING"] == env["PREFECT_API_AUTH_STRING"]
+    assert {key for key, svc in services.items() if "prefect" in svc["networks"]} == {"prefect-server"}
+    assert not services["prefect-postgres"].get("ports")
+    # scripts/egress-check.sh expects internet and DNS from every container.
+    assert not prod["networks"]["database"].get("internal")
+    assert [(p["host_ip"], p["published"]) for p in api["ports"]] == [("127.0.0.1", "4201")]
+
+    jobs = compose("jobs-prod")
+    scheduler_network = prod["networks"]["prefect"]["name"]
+    assert jobs["networks"]["besedy_prefect"]["name"] == scheduler_network
+    assert jobs["services"]["jobs-api"]["environment"]["PREFECT_API_AUTH_STRING"] == env["PREFECT_API_AUTH_STRING"]
+    for mode in ("dev", "test"):
+        names = {net["name"] for net in compose(f"jobs-{mode}")["networks"].values()}
+        assert names.isdisjoint({scheduler_network, jobs["networks"]["besedy_internal"]["name"]})

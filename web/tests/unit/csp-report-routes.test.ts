@@ -60,7 +60,7 @@ describe("csp-report routes", () => {
   });
 
   it("rejects oversized CSP payloads after reading request body", async () => {
-    const request = new Request("http://localhost/api/csp-report", {
+    const request = new NextRequest("http://localhost/api/csp-report", {
       method: "POST",
       headers: { "Content-Type": "application/csp-report" },
       body: JSON.stringify({
@@ -74,6 +74,25 @@ describe("csp-report routes", () => {
     const response = await postCspReport(request);
 
     expect(response.status).toBe(413);
+  });
+
+  it("cancels the stream as soon as its byte budget is exceeded", async () => {
+    const cancel = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) { controller.enqueue(new Uint8Array(8192)); },
+      cancel,
+    });
+    const request = new NextRequest("http://localhost/api/csp-report", {
+      method: "POST", body, duplex: "half",
+    });
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    expect((await postCspReport(request)).status).toBe(413);
+    expect(cancel).toHaveBeenCalledOnce();
+    // These routes skip the proxy's access log, so the refusal is logged here.
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("[csp-report] 413 POST /api/csp-report"));
+    warn.mockRestore();
   });
 
   it("rejects malformed client-error JSON with a warning", async () => {

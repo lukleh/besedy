@@ -1,7 +1,7 @@
 import { normalizeWebVersion } from "@/lib/service-worker/version";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { SECURE_COOKIE_PREFIX } from "better-auth/cookies";
+import { getFirstHeaderValue, getRateLimitClientKey, getRequestIp, getRuntimeEnv } from "./lib/security/request-client";
 import { checkRateLimit } from "./lib/security/rate-limit";
 import { isMcpEnabled } from "./lib/mcp/config";
 import { constantTimeEqual } from "./lib/security/constant-time";
@@ -9,7 +9,6 @@ import {
   resolveRequestAuth,
 } from "./lib/auth/request-auth";
 import { validateMutationSource } from "./lib/api/csrf";
-import { AUTH_COOKIE_PREFIX } from "./lib/auth/constants";
 import { applyAuthCleanup } from "./lib/auth/response-cleanup";
 import {
   getAllowlistRejectionParam,
@@ -31,88 +30,6 @@ function formatTimestamp(): string {
  */
 function getClientIp(req: NextRequest): string {
   return getRequestIp(req);
-}
-
-function getDirectClientIp(req: NextRequest): string | null {
-  const candidate = (req as NextRequest & { ip?: string }).ip;
-  if (typeof candidate !== "string") return null;
-  const trimmed = candidate.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function getForwardedClientIp(req: NextRequest): string | null {
-  return (
-    getFirstHeaderValue(req.headers.get("cf-connecting-ip")) ||
-    getFirstHeaderValue(req.headers.get("x-forwarded-for")) ||
-    getFirstHeaderValue(req.headers.get("x-real-ip"))
-  );
-}
-
-/**
- * Resolve request IP for observability.
- *
- * For logs we keep a best-effort value even when proxy header trust is disabled.
- */
-function getRequestIp(req: NextRequest): string {
-  const directIp = getDirectClientIp(req);
-  if (directIp) return directIp;
-  return getForwardedClientIp(req) || "unknown";
-}
-
-function hashFingerprint(input: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < input.length; i++) {
-    hash ^= input.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return (hash >>> 0).toString(16).padStart(8, "0");
-}
-
-function getRateLimitFallbackKey(req: NextRequest): string {
-  const sessionCookieName = `${AUTH_COOKIE_PREFIX}.session_token`;
-  const secureSessionCookieName = `${SECURE_COOKIE_PREFIX}${sessionCookieName}`;
-  const sessionToken =
-    req.cookies.get(sessionCookieName)?.value ??
-    req.cookies.get(secureSessionCookieName)?.value ??
-    "";
-
-  const seed = [
-    sessionToken.slice(0, 32),
-    getFirstHeaderValue(req.headers.get("user-agent")) ?? "",
-    getFirstHeaderValue(req.headers.get("accept-language")) ?? "",
-    getFirstHeaderValue(req.headers.get("sec-ch-ua")) ?? "",
-    getFirstHeaderValue(req.headers.get("sec-ch-ua-platform")) ?? "",
-    // Untrusted forwarding headers are used only to avoid global "unknown"
-    // buckets when direct client IP is unavailable.
-    getForwardedClientIp(req) ?? "",
-  ]
-    .filter((part) => part.length > 0)
-    .join("|");
-
-  if (!seed) return "unknown";
-  return `fp:${hashFingerprint(seed)}`;
-}
-
-/**
- * Resolve stable rate-limit key for the current client.
- *
- * Forwarded headers are only considered authoritative for IP keys when
- * TRUST_PROXY_HEADERS=true.
- */
-function getRateLimitClientKey(req: NextRequest): string {
-  const directIp = getDirectClientIp(req);
-  if (directIp) {
-    return `ip:${directIp}`;
-  }
-
-  if (TRUST_PROXY_HEADERS) {
-    const forwardedIp = getForwardedClientIp(req);
-    if (forwardedIp) {
-      return `ip:${forwardedIp}`;
-    }
-  }
-
-  return getRateLimitFallbackKey(req);
 }
 
 /** `/api` itself answers like `/api/...`: the JSON 404 of the API catch-all. */
@@ -236,35 +153,10 @@ const LOCALE_COOKIE_MAX_AGE = 31536000; // 1 year in seconds
 // Rate limit configuration for auth endpoints.
 const AUTH_RATE_LIMIT = 30;
 const AUTH_RATE_WINDOW_MS = 60 * 1000;
-const CSP_REPORT_RATE_LIMIT = 30;
-const CSP_REPORT_RATE_WINDOW_MS = 60 * 1000;
-
-type RuntimeEnv = "development" | "test" | "production";
-
-function getRuntimeEnv(): RuntimeEnv {
-  const appEnv = process.env.APP_ENV;
-  if (appEnv === "production" || appEnv === "development" || appEnv === "test") {
-    return appEnv;
-  }
-  if (process.env.NODE_ENV === "production") return "production";
-  if (process.env.NODE_ENV === "test") return "test";
-  return "development";
-}
-
 // Disable auth rate limiting in dev/test environments.
 const runtimeEnv = getRuntimeEnv();
 const isDevelopment = runtimeEnv !== "production";
 const isProduction = runtimeEnv === "production";
-const TRUST_PROXY_HEADERS = process.env.TRUST_PROXY_HEADERS === "true";
-
-/**
- * Extract first value from potentially comma-separated header.
- */
-function getFirstHeaderValue(value: string | null): string | null {
-  if (!value) return null;
-  return value.split(",")[0].trim();
-}
-
 /**
  * Detect locale from Accept-Language header.
  */
@@ -475,29 +367,6 @@ export async function proxy(req: NextRequest) {
     return logAndReturn(addSecurityHeaders(req, response, nonce), "pass");
   }
 
-  if (
-    pathname === "/api/csp-report" ||
-    pathname.startsWith("/api/csp-report/")
-  ) {
-    const clientKey = getRateLimitClientKey(req);
-    if (
-      !isDevelopment &&
-      !checkRateLimit(
-        `csp-report:${clientKey}`,
-        CSP_REPORT_RATE_LIMIT,
-        CSP_REPORT_RATE_WINDOW_MS
-      )
-    ) {
-      const response = new NextResponse("Too Many Requests", { status: 429 });
-      response.headers.set("Retry-After", "60");
-      return logAndReturn(addSecurityHeaders(req, response, nonce), 429);
-    }
-
-    const response = nextWithNonce(req, nonce);
-    handleLocale(req, response);
-    return logAndReturn(addSecurityHeaders(req, response, nonce), "pass");
-  }
-
   if (publicApiRoutes.some((route) => pathname === route)) {
     const response = nextWithNonce(req, nonce);
     handleLocale(req, response);
@@ -571,6 +440,6 @@ export async function proxy(req: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|sw\\.js|manifest\\.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!api/csp-report(?:/client-error)?/?$|_next/static|_next/image|favicon.ico|sw\\.js|manifest\\.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

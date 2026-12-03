@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { readReportBody } from "@/lib/security/report-body";
+import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
@@ -56,18 +57,11 @@ function truncate(value: string) {
   return `${value.slice(0, MAX_LOG_BYTES)}...<truncated>`;
 }
 
-function getUtf8ByteLength(value: string): number {
-  return new TextEncoder().encode(value).byteLength;
-}
-
 const MAX_BODY_SIZE = 10 * 1024; // 10KB - CSP reports are small
 
-export async function POST(req: Request) {
-  // Reject oversized payloads before reading body
-  const contentLength = req.headers.get("content-length");
-  if (contentLength && parseInt(contentLength, 10) > MAX_BODY_SIZE) {
-    return new NextResponse("Payload too large", { status: 413 });
-  }
+export async function POST(req: NextRequest) {
+  const raw = await readReportBody(req, MAX_BODY_SIZE);
+  if (raw instanceof Response) return raw;
 
   const contentType = req.headers.get("content-type") ?? "unknown";
   const userAgent = req.headers.get("user-agent") ?? "unknown";
@@ -75,17 +69,6 @@ export async function POST(req: Request) {
     req.headers.get("cf-connecting-ip") ??
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
     "unknown";
-
-  let raw = "";
-  try {
-    raw = await req.text();
-  } catch {
-    raw = "";
-  }
-
-  if (getUtf8ByteLength(raw) > MAX_BODY_SIZE) {
-    return new NextResponse("Payload too large", { status: 413 });
-  }
 
   let parsed: unknown = null;
   if (raw) {

@@ -54,6 +54,13 @@ container_name="$(jq -r '.services["jobs-api"].container_name // empty' <<<"$con
 [[ "$container_name" == "besedy-$suffix-jobs-api" ]] \
   || fail "jobs-api container name is '$container_name', expected 'besedy-$suffix-jobs-api'"
 
+if [[ "$mode" == production ]]; then
+  [[ -n "$(service_env jobs-api PREFECT_API_AUTH_STRING)" ]] || fail "production jobs require PREFECT_API_AUTH_STRING"
+else
+  jq -e 'all((.networks // {})[]; (.name | startswith("besedy-prod-") | not))' <<<"$config" >/dev/null \
+    || fail "production networks are reserved for production"
+fi
+
 require_suffix jobs-api PREFECT_INGEST_WORK_POOL
 
 # Deployments are registered and run by name: another environment's names would

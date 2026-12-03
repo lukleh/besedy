@@ -24,8 +24,28 @@ COMPOSE_FILES = sorted(
 )
 
 
+class _ComposeLoader(yaml.SafeLoader):
+    """SafeLoader that also reads Compose's overlay merge tags."""
+
+
+def _construct_untagged(loader: yaml.SafeLoader, node: yaml.Node) -> object:
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node, deep=True)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node, deep=True)
+    assert isinstance(node, yaml.ScalarNode)
+    return loader.construct_scalar(node)
+
+
+# `!reset` and `!override` change how an overlay merges into its base file; the
+# value they tag is ordinary YAML.
+for _tag in ("!reset", "!override"):
+    _ComposeLoader.add_constructor(_tag, _construct_untagged)
+
+
 def _built_named_services(path: Path) -> list[tuple[str, dict]]:
-    services = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("services") or {}
+    document = yaml.load(path.read_text(encoding="utf-8"), Loader=_ComposeLoader)
+    services = (document or {}).get("services") or {}
     return [
         (name, service)
         for name, service in services.items()

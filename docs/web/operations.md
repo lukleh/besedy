@@ -572,10 +572,41 @@ same image, which is common for jobs images.
 
 ## Jobs Production Runtime
 
-The runtime consists of a shared Prefect control plane, one jobs API per web
+The runtime consists of a dedicated production Prefect control plane, one jobs API per web
 environment, and a host worker for ingestion, removal and correction indexing.
 The production jobs API is immutable and hardened; it has no host configuration,
 audio, output or credential mounts. See [docker-container-topology.md](docker-container-topology.md).
+
+### First cutover from the shared scheduler
+
+1. Save the current worker, jobs and tunnel configurations in protected host
+   storage. With the **old release** check `just jobs-prod-check-idle`, stop
+   production web submissions and the jobs API, then repeat the old-release
+   idle check. Stop the production host worker once the old pool is idle.
+   Keep the old scheduler and database for dev/test and historical run lookup.
+   Old flow IDs stay in that database. The new production API shows new runs.
+2. Create `jobs.env.prefect-prod` from its example outside the checkout with
+   mode 0600. Generate independent random database and scheduler passwords.
+   Copy the full scheduler credential to `jobs.env.prod` and the production
+   host worker's env. Set its API URL to `http://127.0.0.1:4201/api`. For an
+   enabled post-ingest hook, approve the **entire** command with
+   `BESEDY_INGEST_POST_COMMAND_TEMPLATE` after inspecting its executable and
+   arguments. Use a separate worker env for development.
+3. From the new release run `just prefect-prod-up`. Recreate ColBERT with
+   `just colbert-up` from the updated ColBERT checkout to attach its
+   production network. Start and register production jobs as described below.
+   Install the updated systemd worker unit, reload the user manager and deploy
+   the worker revision. Apply the production web build and the tunnel rules
+   documented in [security.md](security.md#tunnel-ingress-for-worker-callbacks).
+4. Confirm the production pool requires credentials, its worker is online,
+   both public hostnames deny internal callbacks, and a fixture ingest finishes
+   with a local callback. Check search, normal uploads and web memory under
+   representative load (`WEB_MEMORY_LIMIT` defaults to 1 GiB).
+5. To roll back, quiesce the **new** pool first using the new release's idle
+   check before and after stopping submissions. Restore the saved configuration
+   and previous release, worker unit, tunnel config and network attachments.
+   Preserve both database volumes. Jobs queued on one scheduler cannot be
+   resumed on the other.
 
 ### Deploy order
 
@@ -586,12 +617,12 @@ audio, output or credential mounts. See [docker-container-topology.md](docker-co
 2. Start the control plane and API:
 
    ```bash
-   just prefect-up
+   just prefect-prod-up
    just jobs-prod-up
    just jobs-prod-deploy
    ```
 
-   The first command uses `jobs-service/.env.prefect.example` copied to the
+   The first command uses `jobs-service/.env.prefect-prod.example` copied to the
    resolved Prefect env path. The jobs image uses locked dependencies, refuses
    a dirty source checkout, and records its source commit/build time in OCI
    labels. Startup uses the built image and removes obsolete jobs containers.
@@ -637,19 +668,23 @@ feature would require its old runtime definitions as well.
 
 The server image default in `jobs-service/docker-compose.prefect.yml` must
 match the `prefect==` pin installed from `uv.lock`. Leave `PREFECT_IMAGE` unset
-unless intentionally selecting another version. `just prefect-up` and
-`just prefect-status` check the rendered version; the latter also checks the
-running server. `BESEDY_ALLOW_PREFECT_VERSION_DRIFT=1` permits an intentional
-mismatch with a warning.
+unless intentionally selecting another version. `just prefect-prod-up` and
+`just prefect-prod-status` check the rendered version of the production
+scheduler; the latter also checks the running server. `just prefect-up` and
+`just prefect-status` do the same for the development/test scheduler.
+`BESEDY_ALLOW_PREFECT_VERSION_DRIFT=1` permits an intentional mismatch with a
+warning.
 
-The control plane is shared: before upgrading it, verify all environments'
-pools are idle and stop their host workers. `jobs-prod-check-idle` checks only
-the production ingest pool. Stop the old server with `just prefect-down` and
-start the new version with `just prefect-up`; the one-shot database-upgrade
-service migrates its database first. Upgrade/redeploy the API images and host
-workers to matching client versions.
+Production has its own control plane. Before upgrading it, verify with
+`just jobs-prod-check-idle` that the production ingest pool is idle and stop
+the production host worker. Stop the old server with `just prefect-prod-down`
+and start the new version with `just prefect-prod-up`; the one-shot
+database-upgrade service migrates its database first. Upgrade/redeploy the
+production API image and host worker to the matching client version. The
+development/test scheduler is upgraded the same way with `just prefect-down`
+and `just prefect-up` once its own pools are idle and their workers stopped.
 
-Keep the external Prefect database volume. Besedy stores logical intake and
+Keep both external Prefect database volumes. Besedy stores logical intake and
 publication state in its web database, but losing Prefect state also loses
 queued executions and attempt history. Recreating deployments does not replay
 those runs: reconcile affected intakes/publications through their documented

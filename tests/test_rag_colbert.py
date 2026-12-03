@@ -2057,8 +2057,9 @@ def test_docker_one_shot_ensures_the_shared_network_first(monkeypatch: pytest.Mo
             "bash",
             str(rag_colbert.PROJECT_ROOT / "scripts" / "docker_network.sh"),
             "ensure",
-            "besedy-internal",
+            network,
         ]
+        for network in ("besedy-internal", "besedy-prod-internal")
     ]
 
 

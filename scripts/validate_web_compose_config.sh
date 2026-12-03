@@ -92,7 +92,7 @@ jobs_api_host="${jobs_api_url#*://}"
 jobs_api_host="${jobs_api_host%%[:/]*}"
 case "$jobs_api_host" in
   jobs-api)
-    fail "web JOBS_API_BASE_URL '$jobs_api_url' names the service alias shared by every jobs runtime on $expected_internal_network; unset it in the env file to use http://$expected_jobs_api_host:8390, or name this mode's runtime container"
+    fail "web JOBS_API_BASE_URL '$jobs_api_url' names a Compose service alias on $expected_internal_network; unset it in the env file to use http://$expected_jobs_api_host:8390, or name this mode's runtime container"
     ;;
   besedy-jobs-api)
     [[ "$mode" == "development" ]] \

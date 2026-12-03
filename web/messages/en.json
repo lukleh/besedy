@@ -698,7 +698,7 @@
         "label": "Command",
         "placeholder": "/path/to/command '{event_id}'",
         "placeholders": "Split like a shell would split it, but never run by a shell. Filled in: {names}. A command that uses '{event_id}' runs only when the upload got an event.",
-        "hostSwitch": "The worker runs it only when BESEDY_INGEST_POST_COMMAND_ENABLED=1 is set in its env file on the host.",
+        "hostSwitch": "The worker runs it only when enabled and the full command matches BESEDY_INGEST_POST_COMMAND_TEMPLATE on the host.",
         "save": "Save",
         "saved": "Command saved",
         "cleared": "Command removed",

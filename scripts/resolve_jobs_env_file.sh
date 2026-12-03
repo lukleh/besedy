@@ -4,7 +4,7 @@ set -euo pipefail
 
 mode="${1:-}"
 if [[ -z "$mode" ]]; then
-  echo "Usage: $0 <prefect|development|production|test>" >&2
+  echo "Usage: $0 <prefect|prefect-prod|development|production|test>" >&2
   exit 1
 fi
 
@@ -13,6 +13,11 @@ case "$mode" in
     override_var="BESEDY_JOBS_ENV_PREFECT"
     config_name="jobs.env.prefect"
     example_name=".env.prefect.example"
+    ;;
+  prefect-prod)
+    override_var="BESEDY_JOBS_ENV_PREFECT_PROD"
+    config_name="jobs.env.prefect-prod"
+    example_name=".env.prefect-prod.example"
     ;;
   development | dev)
     override_var="BESEDY_JOBS_ENV_DEV"

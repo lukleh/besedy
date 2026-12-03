@@ -242,9 +242,19 @@ describe("proxy security controls", () => {
     expect(response.headers.get("X-Frame-Options")).toBe("DENY");
   });
 
+  it("streams only the report endpoints around Next's body-cloning proxy", async () => {
+    const { config } = await import("@/proxy");
+    const matcher = new RegExp(`^${config.matcher[0]}$`);
+    const matches = (url: string) => matcher.test(url);
+    expect(matches("/api/csp-report")).toBe(false);
+    expect(matches("/api/csp-report/client-error")).toBe(false);
+    expect(matches("/api/csp-report-other")).toBe(true);
+    expect(matches("/api/admin/ingest/uploads")).toBe(true);
+  });
+
   it("rate limits CSP reporting endpoints", async () => {
     mocks.checkRateLimit.mockReturnValue(false);
-    const { proxy } = await import("@/proxy");
+    const { POST } = await import("@/app/api/csp-report/route");
 
     const request = new NextRequest("http://localhost/api/csp-report", {
       method: "POST",
@@ -253,7 +263,7 @@ describe("proxy security controls", () => {
       },
     });
 
-    const response = await proxy(request);
+    const response = await POST(request);
 
     expect(response.status).toBe(429);
     expect(response.headers.get("Retry-After")).toBe("60");
