@@ -49,18 +49,26 @@ function isMutationMethod(method: string): boolean {
 
 const INTERNAL_SERVICE_PREFIX = "/api/internal/";
 
+// The web container's name in every Compose instance (web/docker-compose.yml).
+const WEB_CONTAINER_HOSTNAME = /^besedy-[a-z0-9-]+-web$/;
+
 /**
- * Internal service routes are for callers on this host: the ingest worker on
- * loopback and the jobs API by container name. A request that arrives under
- * a public hostname is answered as if the route did not exist. A public
- * hostname always contains a dot and a container name never does, so no
- * hostname needs configuring. The bearer check still applies to local callers.
+ * Hostname filter for the internal service routes. Their callers address web
+ * on loopback (the ingest worker) or by its container name (the jobs API),
+ * while the tunnel forwards public requests under the public hostname. Under
+ * any other Host the route is answered as if it did not exist. This narrows
+ * who reaches the routes; it does not identify the caller, which is what the
+ * bearer check in each handler is for.
  */
-function isLocalServiceHost(req: NextRequest): boolean {
+function isInternalServiceHost(req: NextRequest): boolean {
   const host = (req.headers.get("host") ?? req.nextUrl.host).toLowerCase();
-  if (host.startsWith("[")) return host.startsWith("[::1]");
+  if (host.startsWith("[")) return host === "[::1]" || host.startsWith("[::1]:");
   const hostname = host.split(":")[0];
-  return hostname === "127.0.0.1" || (hostname !== "" && !hostname.includes("."));
+  return (
+    hostname === "localhost" ||
+    hostname === "127.0.0.1" ||
+    WEB_CONTAINER_HOSTNAME.test(hostname)
+  );
 }
 
 function isAuthorizedInternalServiceRequest(req: NextRequest): boolean {
@@ -410,7 +418,7 @@ export async function proxy(req: NextRequest) {
 
   // Non-auth APIs are not redirected by middleware; route handlers return 401/403.
   if (isApiPath(pathname)) {
-    if (pathname.startsWith(INTERNAL_SERVICE_PREFIX) && !isLocalServiceHost(req)) {
+    if (pathname.startsWith(INTERNAL_SERVICE_PREFIX) && !isInternalServiceHost(req)) {
       return logAndReturn(addSecurityHeaders(req, notFound("API route"), nonce));
     }
 

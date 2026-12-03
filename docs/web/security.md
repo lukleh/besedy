@@ -136,8 +136,8 @@ API routes (`/api/*`) are not authenticated by the proxy. It passes
 `/api/health`, `/api/version` and `/api/auth/*` without
 further checks. The auth proxy and the two public report handlers rate-limit clients. Every other API mutation gets the
 mutation-source check, except bearer-authorized `/api/internal/*` calls and
-`POST /api/mcp` while MCP is enabled. `/api/internal/*` answers only local
-callers ([Internal service routes](#internal-service-routes)). Each route handler calls its own guard
+`POST /api/mcp` while MCP is enabled. `/api/internal/*` is filtered by host
+name ([Internal service routes](#internal-service-routes)). Each route handler calls its own guard
 and returns 401/403. `tests/unit/api-route-guards.test.ts` fails when a
 `route.ts` calls none of the known guards, unless the route is listed there
 with a reason: public, delegating to a guarded module, or refusing by hand. A
@@ -693,19 +693,23 @@ For monitoring scripts, schedules, and the update workflow, see
 
 ### Internal service routes
 
-`/api/internal/*` is for callers on the web host: the ingest worker calls web
-on loopback and the jobs API calls it by its container name. The proxy
-(`web/src/proxy.ts`) answers these routes only when the request's `Host` is
-loopback or a name without a dot, which is what those callers send. Under any
-other host, including every public hostname, the answer is the same JSON 404
-as an unknown API route, even with the right secret. Nothing is configured per
-deployment, and the tunnel needs no rule for it.
+`/api/internal/*` is called by the ingest worker, which reaches web on
+loopback, and by the jobs API, which reaches it by its container name. The
+proxy (`web/src/proxy.ts`) filters these routes by the request's `Host`: it
+answers only for `localhost`, `127.0.0.1`, `[::1]` and the web container's
+name (`besedy-<instance>-web`). Under any other host, including every public
+hostname, the answer is the same JSON 404 as an unknown API route, even with
+the right secret. Nothing is configured per deployment.
 
-Local callers still need the bearer secret on every internal handler. A client
-that runs elsewhere, such as `catalog training-export` from another machine,
-has to run on the web host or reach it through a local name.
+This is a hostname filter, not proof of where a request came from. It holds
+because the tunnel forwards public requests under their public hostname; do
+not set `httpHostHeader` for the web origin in the tunnel config. Every
+internal handler still requires the bearer secret. A client that runs
+elsewhere, such as `catalog training-export` from another machine, has to run
+on the web host.
 
 To check a deployment, send
 `POST https://<public hostname>/api/internal/ingest/example/complete`: it must
-answer 404. The same request to `http://127.0.0.1:3000` on the host must
-answer 401 or 403, which shows the route is still there for local callers.
+answer 404 with the JSON body of an unknown API route. The same request to
+`http://127.0.0.1:3000` on the host must answer 401 or 403, which shows the
+route is still there for its callers.

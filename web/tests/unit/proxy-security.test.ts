@@ -313,10 +313,15 @@ describe("proxy security controls", () => {
     ["www.besedy.example:443", 404],
     ["192.168.1.20:3000", 404],
     ["[2001:db8::1]:3000", 404],
+    // A single-label name is not enough: only the names the callers use pass.
+    ["web:3000", 404],
+    ["besedy-production-db:3000", 404],
+    ["localhost:3002", 200],
     ["127.0.0.1:3000", 200],
     ["[::1]:3000", 200],
     ["besedy-production-web:3000", 200],
-  ])("answers internal service routes only under a local host name (%s)", async (host, status) => {
+    ["besedy-test-web:3000", 200],
+  ])("answers internal service routes only under the hosts their callers use (%s)", async (host, status) => {
     process.env.BESEDY_JOB_SERVICE_SECRET = "test-job-secret";
     const { proxy } = await import("@/proxy");
 
