@@ -69,6 +69,10 @@ check "jobs development (jobs-service/docker-compose.jobs-dev.yml)" \
   jobs_example .env.dev.example jobs-service/docker-compose.jobs-dev.yml
 check "jobs test (jobs-service/docker-compose.jobs-test.yml)" \
   jobs_example .env.test.example jobs-service/docker-compose.jobs-test.yml
+# Throwaway values for interpolation only; production templates carry no secrets.
+export PREFECT_API_AUTH_STRING=render:fixture PREFECT_POSTGRES_PASSWORD=render-only
+check "prefect production (jobs-service/docker-compose.prefect-prod.yml)" \
+  jobs_example .env.prefect-prod.example jobs-service/docker-compose.prefect.yml jobs-service/docker-compose.prefect-prod.yml
 check "jobs production (jobs-service/docker-compose.jobs-prod.yml)" \
   jobs_example .env.prod.example jobs-service/docker-compose.jobs-prod.yml
 # Model serving: no env file, defaults only.

@@ -59,7 +59,10 @@ def test_unit_and_recipe_call_the_script_and_do_not_repeat_the_command() -> None
 
 
 def test_script_pins_frozen_lock_and_both_extras(tmp_path: Path) -> None:
-    result, args = _run(tmp_path, PREFECT_INGEST_WORK_POOL="besedy-ingest-prod")
+    result, args = _run(
+        tmp_path, PREFECT_INGEST_WORK_POOL="besedy-ingest-prod",
+        PREFECT_API_AUTH_STRING="test:fixture", PREFECT_API_URL="http://127.0.0.1:4201/api",
+    )
 
     assert result.returncode == 0, result.stderr
     assert args == [
@@ -89,6 +92,15 @@ def test_production_mode_requires_the_pool_from_the_caller(tmp_path: Path) -> No
 
     assert result.returncode != 0
     assert "PREFECT_INGEST_WORK_POOL must be set" in result.stderr
+    assert args == []
+
+
+def test_worker_rejects_the_shared_scheduler_for_production(tmp_path: Path) -> None:
+    result, args = _run(
+        tmp_path, PREFECT_INGEST_WORK_POOL="besedy-ingest-prod",
+        PREFECT_API_AUTH_STRING="test:fixture", PREFECT_API_URL="http://127.0.0.1:4200/api",
+    )
+    assert result.returncode != 0
     assert args == []
 
 

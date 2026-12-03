@@ -277,7 +277,7 @@ RUNTIME_SELECTORS = {
     "JOBS_SERVICE_HOST_PORT",
 }
 # Settings only the hardened production runtime reads.
-PRODUCTION_ONLY_SETTINGS = {"JOBS_CONTAINER_UID", "JOBS_CONTAINER_GID"}
+PRODUCTION_ONLY_SETTINGS = {"JOBS_CONTAINER_UID", "JOBS_CONTAINER_GID", "PREFECT_API_AUTH_STRING"}
 
 
 def _env_assignments(path: Path) -> dict[str, str]:

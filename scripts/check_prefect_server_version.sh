@@ -15,6 +15,11 @@
 
 set -euo pipefail
 
+mode=prefect
+if [[ "${1:-}" == "--production" ]]; then
+  mode=prefect-prod
+  shift
+fi
 check_running=0
 case "${1:-}" in
   "") ;;
@@ -35,8 +40,12 @@ if [[ -z "$pin" ]]; then
   exit 1
 fi
 
-env_file="$(bash scripts/resolve_jobs_env_file.sh prefect)"
+env_file="$(bash scripts/resolve_jobs_env_file.sh "$mode")"
 compose=(docker compose --env-file "$env_file" -f jobs-service/docker-compose.prefect.yml)
+
+if [[ "$mode" == prefect-prod ]]; then
+  compose+=(-f jobs-service/docker-compose.prefect-prod.yml)
+fi
 
 # The image of the prefect-server service as compose resolves it, so a
 # PREFECT_IMAGE override (any registry, tag or digest) is what gets checked.

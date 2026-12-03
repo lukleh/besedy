@@ -41,6 +41,18 @@ if [[ "$dev" == 1 ]]; then
 fi
 : "${PREFECT_INGEST_WORK_POOL:?PREFECT_INGEST_WORK_POOL must be set}"
 
+if [[ "$dev" == 0 ]]; then
+  [[ "$PREFECT_INGEST_WORK_POOL" == *-prod ]] || { echo "Expected a production work pool." >&2; exit 1; }
+  : "${PREFECT_API_AUTH_STRING:?Set the production scheduler credential}"
+  if [[ "${PREFECT_API_URL:-}" != http://127.0.0.1:4201/api ]]; then
+    echo "Production ingest requires the dedicated scheduler on loopback port 4201." >&2
+    exit 1
+  fi
+elif [[ "$PREFECT_INGEST_WORK_POOL" == *-prod || "${PREFECT_API_URL:-}" == http://127.0.0.1:4201/api ]]; then
+  echo "Use a development worker env file with --dev." >&2
+  exit 1
+fi
+
 # The checkout path is fixed in production, so the start line records the
 # revision; a failed flow run in the journal can then be tied to it.
 revision="$(git rev-parse HEAD 2>/dev/null || echo unknown)"

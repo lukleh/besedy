@@ -35,6 +35,7 @@ services:
     networks:
       - default
       - besedy_internal
+      - prod_internal
     working_dir: /workspace/besedy
     command:
       - python
@@ -109,6 +110,9 @@ networks:
       # The host egress policy covers every br-bsdy* bridge
       # (docs/web/egress-isolation.md).
       com.docker.network.bridge.name: br-bsdy-rag
+  prod_internal:
+    name: besedy-prod-internal
+    external: true
   besedy_internal:
     name: ${BESEDY_INTERNAL_NETWORK:-besedy-internal}
     external: true

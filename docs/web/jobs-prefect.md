@@ -15,8 +15,7 @@ concurrency and operator history; Besedy owns the domain requests and outcomes.
   deployment runs, and projects their state into Besedy JSON. Production runs
   immutable packaged code as a non-root user with a read-only root filesystem.
   It has no host data, configuration or credential bind mounts.
-- Shared `prefect-postgres`, `prefect-server` and `prefect-services` retain the
-  orchestration state. Their API/UI stay on the trusted internal/loopback boundary.
+- Production has a dedicated authenticated Prefect server and database. Dev and test share their own scheduler.
 - The host `besedy-ingest-worker` process polls one environment-specific work
   pool and runs the catalog CLI with the operator's Docker/GPU access. Host
   configuration and the callback secret stay in its own environment file.
@@ -66,7 +65,7 @@ Unknown historical job kinds are not exposed as current ingest jobs.
 ## Configuration and operation
 
 Copy the appropriate `jobs-service/.env.<mode>.example` outside the checkout.
-The shared control plane uses `.env.prefect.example`; the host worker uses
+Production uses `.env.prefect-prod.example`, development/test use `.env.prefect.example`, and the host worker uses
 `host-worker/ingest-worker.env.example`. The API image requires only the locked
 `jobs` extra; the host worker also installs `ml` for the existing pipeline.
 
@@ -83,7 +82,7 @@ access. No source ID is inferred from defaults or artifact paths. General
 The Compose wrapper validates project/container identity and pool/deployment
 suffixes before resource-changing commands. Stopping and inspecting a miswired
 stack remains possible. Each web environment calls its own explicitly named
-jobs API container on `besedy-internal`; only Prefect is shared.
+jobs API container. Production web and jobs use `besedy-prod-internal`; the jobs API reaches the scheduler on `besedy-prod-prefect`.
 
 `just jobs-prod-check-idle` checks every scheduled, pending, running, paused or
 cancelling run on the production ingest pool. Coordinated deployment checks

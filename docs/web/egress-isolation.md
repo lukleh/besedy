@@ -34,6 +34,8 @@ Two parts, both static:
    | Network | Bridge | Set by |
    | --- | --- | --- |
    | `besedy-internal` | `br-bsdy-int` | `scripts/docker_network.sh` |
+   | `besedy-prod-internal`, `besedy-prod-prefect` | `br-bsdy-<crc>` | `scripts/docker_network.sh` |
+   | Production scheduler database | `br-bsdy-pfdb` | Production Prefect overlay |
    | `besedy-prefect` | `br-bsdy-pfct` | `scripts/docker_network.sh` |
    | `besedy-production_default` | `br-bsdy-wprod` | `scripts/run_web_compose.sh` |
    | `besedy-development_default` | `br-bsdy-wdev` | `scripts/run_web_compose.sh` |
@@ -192,10 +194,9 @@ script exits non-zero on any failure.
   for a network with inter-container communication disabled), traffic between
   containers on one network would also be dropped; `egress-check` fails in
   that case.
-- Containers on a shared network still reach each other: dev and test web can
-  query the shared ColBERT and talk to every jobs API on `besedy-internal`, and
-  every Prefect client reaches the shared Prefect server. These are deliberate
-  east-west paths, not host or LAN access.
+- ColBERT serves both application networks. Development and test share their
+  jobs network and scheduler. Only the production jobs facade joins both the
+  production application network and the production scheduler's API network.
 - The unit only orders itself before `docker.service`. If the table fails to
   load at boot, containers start without the policy; `just egress-check`
   (and so `just prod-status`) fails until it is loaded. Do not enable the

@@ -164,13 +164,14 @@ The worker runs it only when its host env file enables it:
 
 | Variable (`ingest-worker.env`) | Meaning |
 | --- | --- |
-| `BESEDY_INGEST_POST_COMMAND_ENABLED` | `1` to run the command from the web app; otherwise it is logged and skipped |
+| `BESEDY_INGEST_POST_COMMAND_ENABLED` | `1` enables the optional hook |
+| `BESEDY_INGEST_POST_COMMAND_TEMPLATE` | Exact approved argument template, including placeholders. An empty value disables execution |
 | `BESEDY_INGEST_POST_COMMAND_TIMEOUT` | seconds before its process group is stopped; default `3600` |
 
-The command runs with the worker user's privileges on the host, so anyone who
-can save it (an admin, or someone holding an admin session) can run anything
-as that user once the switch is on. The switch keeps that a decision made on
-the host; the audit log shows who saved which command.
+The worker compares the entire argument list against the host template before
+substituting any recording values. Use an operator-owned executable and script
+location outside the web container's writable mounts. Changes to the command
+or arguments require local approval and a worker restart.
 
 `ingest_recording_flow` runs it after the web app accepted the `SUCCEEDED`
 report, so the recording, its metadata and its event exist. `{event_id}` is
@@ -184,8 +185,8 @@ applied (`alreadyFinal`, typically after a lost response) still gets the
 command and runs it; a rerun of the whole flow cannot, because the upload is
 then a duplicate. It does not run when the result only reached the web app
 through the Prefect artifact. Its working directory is the worker user's
-home, and it gets the worker environment without `BESEDY_JOB_SERVICE_SECRET`
-and `HF_TOKEN`.
+home, and it gets the worker environment without `BESEDY_JOB_SERVICE_SECRET`,
+`HF_TOKEN` and `PREFECT_API_AUTH_STRING`.
 
 Output goes to the flow run log in Prefect and to the worker journal, prefixed
 `[post_ingest]`, with the exit code at the end. The worker waits for the

@@ -1,0 +1,36 @@
+# Overlay for the dedicated production scheduler. Only its API joins the
+# external network used by the production jobs facade.
+name: besedy-prefect-prod
+services:
+  prefect-postgres:
+    container_name: besedy-prod-prefect-postgres
+    environment:
+      POSTGRES_PASSWORD: ${PREFECT_POSTGRES_PASSWORD:?Set a private production database password}
+    ports: !reset []
+    networks: !override [database]
+  prefect-db-upgrade:
+    container_name: besedy-prod-prefect-db-upgrade
+    networks: !override [database]
+  prefect-server:
+    container_name: besedy-prod-prefect-server
+    ports: !override ["127.0.0.1:4201:4200"]
+    environment:
+      PREFECT_SERVER_API_AUTH_STRING: ${PREFECT_API_AUTH_STRING:?Set the production scheduler credential}
+      PREFECT_UI_API_URL: http://127.0.0.1:4201/api
+    networks: !override [prefect, database]
+  prefect-services:
+    container_name: besedy-prod-prefect-services
+    environment:
+      PREFECT_API_AUTH_STRING: ${PREFECT_API_AUTH_STRING:?Set the production scheduler credential}
+    networks: !override [database]
+volumes:
+  prefect_postgres_data:
+    name: besedy_prod_prefect_postgres
+networks:
+  prefect:
+    name: besedy-prod-prefect
+  database:
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.name: br-bsdy-pfdb

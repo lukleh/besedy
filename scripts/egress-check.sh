@@ -35,7 +35,7 @@ east_west=(
   "besedy-production-web besedy-production-db:5432"
   "besedy-production-web besedy-prod-jobs-api:8390"
   "besedy-production-web besedy-colbert:8192"
-  "besedy-prod-jobs-api besedy-prefect-server:4200"
+  "besedy-prod-jobs-api besedy-prod-prefect-server:4200"
   "besedy-development-web besedy-development-db:5432"
   "besedy-development-web besedy-dev-jobs-api:8390"
   "besedy-test-web besedy-test-db:5432"

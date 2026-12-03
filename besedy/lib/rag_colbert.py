@@ -337,18 +337,19 @@ def _ensure_colbert_docker_network() -> None:
     """
 
     network = os.environ.get("BESEDY_INTERNAL_NETWORK") or "besedy-internal"
-    result = subprocess.run(
-        ["bash", str(PROJECT_ROOT / "scripts" / "docker_network.sh"), "ensure", network],
-        text=True,
-        capture_output=True,
-        cwd=PROJECT_ROOT,
-        check=False,
-    )
-    if result.returncode != 0:
-        message = result.stderr.strip() or result.stdout.strip() or "unknown error"
-        raise RuntimeError(f"Could not create Docker network {network}: {message}")
-    if result.stderr.strip():
-        print(result.stderr.strip(), file=sys.stderr)
+    for network_name in (network, "besedy-prod-internal"):
+        result = subprocess.run(
+            ["bash", str(PROJECT_ROOT / "scripts" / "docker_network.sh"), "ensure", network_name],
+            text=True,
+            capture_output=True,
+            cwd=PROJECT_ROOT,
+            check=False,
+        )
+        if result.returncode != 0:
+            message = result.stderr.strip() or result.stdout.strip() or "unknown error"
+            raise RuntimeError(f"Could not create Docker network {network_name}: {message}")
+        if result.stderr.strip():
+            print(result.stderr.strip(), file=sys.stderr)
 
 
 def _check_colbert_docker_binary_ready() -> None:

@@ -698,7 +698,7 @@
         "label": "Příkaz",
         "placeholder": "/cesta/k/prikazu '{event_id}'",
         "placeholders": "Rozdělí se jako v shellu, ale shell ho nikdy nespouští. Doplní se: {names}. Příkaz s '{event_id}' se spustí, jen když nahrávka dostala událost.",
-        "hostSwitch": "Worker ho spustí, jen když je v jeho env souboru na serveru BESEDY_INGEST_POST_COMMAND_ENABLED=1.",
+        "hostSwitch": "Worker ho spustí, jen pokud je spouštění povolené a celý příkaz odpovídá hodnotě BESEDY_INGEST_POST_COMMAND_TEMPLATE na serveru.",
         "save": "Uložit",
         "saved": "Příkaz uložen",
         "cleared": "Příkaz odstraněn",

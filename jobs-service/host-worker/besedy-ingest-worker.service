@@ -29,6 +29,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+NoNewPrivileges=yes
 # Deployed checkout that owns the `besedy` package and the `uv` environment.
 WorkingDirectory=%h/worktrees/besedy/prod-ingest
 EnvironmentFile=%h/.config/lukleh/besedy/ingest-worker.env

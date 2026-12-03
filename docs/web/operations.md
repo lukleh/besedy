@@ -572,10 +572,41 @@ same image, which is common for jobs images.
 
 ## Jobs Production Runtime
 
-The runtime consists of a shared Prefect control plane, one jobs API per web
+The runtime consists of a dedicated production Prefect control plane, one jobs API per web
 environment, and a host worker for ingestion, removal and correction indexing.
 The production jobs API is immutable and hardened; it has no host configuration,
 audio, output or credential mounts. See [docker-container-topology.md](docker-container-topology.md).
+
+### First cutover from the shared scheduler
+
+1. Save the current worker, jobs and tunnel configurations in protected host
+   storage. With the **old release** check `just jobs-prod-check-idle`, stop
+   production web submissions and the jobs API, then repeat the old-release
+   idle check. Stop the production host worker once the old pool is idle.
+   Keep the old scheduler and database for dev/test and historical run lookup.
+   Old flow IDs stay in that database. The new production API shows new runs.
+2. Create `jobs.env.prefect-prod` from its example outside the checkout with
+   mode 0600. Generate independent random database and scheduler passwords.
+   Copy the full scheduler credential to `jobs.env.prod` and the production
+   host worker's env. Set its API URL to `http://127.0.0.1:4201/api`. For an
+   enabled post-ingest hook, approve the **entire** command with
+   `BESEDY_INGEST_POST_COMMAND_TEMPLATE` after inspecting its executable and
+   arguments. Use a separate worker env for development.
+3. From the new release run `just prefect-prod-up`. Recreate ColBERT with
+   `just colbert-up` from the updated ColBERT checkout to attach its
+   production network. Start and register production jobs as described below.
+   Install the updated systemd worker unit, reload the user manager and deploy
+   the worker revision. Apply the production web build and the tunnel rules
+   documented in [security.md](security.md#tunnel-ingress-for-worker-callbacks).
+4. Confirm the production pool requires credentials, its worker is online,
+   both public hostnames deny internal callbacks, and a fixture ingest finishes
+   with a local callback. Check search, normal uploads and web memory under
+   representative load (`WEB_MEMORY_LIMIT` defaults to 1 GiB).
+5. To roll back, quiesce the **new** pool first using the new release's idle
+   check before and after stopping submissions. Restore the saved configuration
+   and previous release, worker unit, tunnel config and network attachments.
+   Preserve both database volumes. Jobs queued on one scheduler cannot be
+   resumed on the other.
 
 ### Deploy order
 
@@ -586,12 +617,12 @@ audio, output or credential mounts. See [docker-container-topology.md](docker-co
 2. Start the control plane and API:
 
    ```bash
-   just prefect-up
+   just prefect-prod-up
    just jobs-prod-up
    just jobs-prod-deploy
    ```
 
-   The first command uses `jobs-service/.env.prefect.example` copied to the
+   The first command uses `jobs-service/.env.prefect-prod.example` copied to the
    resolved Prefect env path. The jobs image uses locked dependencies, refuses
    a dirty source checkout, and records its source commit/build time in OCI
    labels. Startup uses the built image and removes obsolete jobs containers.

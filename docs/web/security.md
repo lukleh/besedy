@@ -698,8 +698,8 @@ Before applying, confirm that the host ingest worker calls the web service on
 loopback and container service clients call its Docker name. Keep the bearer
 check on every internal handler. Save a copy of the active tunnel config,
 stage the updated file, and run `cloudflared tunnel --config <file> ingress validate`.
-For each public hostname, `cloudflared tunnel --config <file> ingress rule
-https://<hostname>/api/internal/ingest/example/complete` must select
+For each public hostname, run the ingress rule check for
+`https://<hostname>/api/internal/ingest/example/complete`. It must select
 `http_status:404`, and the same check for `/auth/signin` must select the web
 origin. Install the validated file and restart cloudflared during cutover.
 Check both public hostnames and complete an ingest through the local worker.

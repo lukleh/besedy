@@ -1051,6 +1051,7 @@ def _post_ingest_env(**extra: str) -> dict[str, str]:
         ingest_module.POST_INGEST_ENABLED_ENV: "1",
         "BESEDY_JOB_SERVICE_SECRET": "secret",
         "HF_TOKEN": "token",
+        "PREFECT_API_AUTH_STRING": "scheduler:test",
         **extra,
     }
 
@@ -1073,6 +1074,10 @@ def _child(code: str) -> str:
 
 def _run_post_ingest(completion: object, env: dict[str, str]) -> tuple[int | None, list[str]]:
     lines: list[str] = []
+    # Normal fixtures represent an operator-approved hook. Tests for missing
+    # or mismatched approval supply their own explicit host setting.
+    if isinstance(completion, dict) and isinstance(completion.get("postIngestCommand"), str):
+        env.setdefault(ingest_module.POST_INGEST_TEMPLATE_ENV, completion["postIngestCommand"])
     result = ingest_module.run_post_ingest_command(
         CATALOG_ID,
         INTAKE_ID,
@@ -1087,7 +1092,7 @@ def _run_post_ingest(completion: object, env: dict[str, str]) -> tuple[int | Non
 def test_post_ingest_command_gets_placeholders_and_no_worker_secrets() -> None:
     code = (
         "import os, sys; print('args', *sys.argv[1:]); "
-        "print('secret', os.environ.get('BESEDY_JOB_SERVICE_SECRET'), os.environ.get('HF_TOKEN'))"
+        "print('secret', os.environ.get('BESEDY_JOB_SERVICE_SECRET'), os.environ.get('HF_TOKEN'), os.environ.get('PREFECT_API_AUTH_STRING'))"
     )
     command = _child(code) + " {event_id} event-{event_id}.md {audio_hash} {catalog_id} {intake_id}"
 
@@ -1095,13 +1100,21 @@ def test_post_ingest_command_gets_placeholders_and_no_worker_secrets() -> None:
 
     assert result == 0
     assert f"[post_ingest] args 42 event-42.md {NEW_HASH} {CATALOG_ID} {INTAKE_ID}" in lines
-    assert "[post_ingest] secret None None" in lines
+    assert "[post_ingest] secret None None None" in lines
     assert lines[-1] == "[post_ingest] Finished."
 
 
 @pytest.mark.parametrize("command", [None, "", "   "])
 def test_post_ingest_command_is_optional(command: object) -> None:
     assert _run_post_ingest(_completion(command), _post_ingest_env()) == (None, [])
+
+
+@pytest.mark.parametrize("approved", ["", "/bin/true --previous-argument"])
+def test_worker_requires_the_entire_locally_approved_template(approved: str) -> None:
+    env = _post_ingest_env(**{ingest_module.POST_INGEST_TEMPLATE_ENV: approved})
+    result, lines = _run_post_ingest(_completion("/bin/true --changed-argument"), env)
+    assert result is None
+    assert ingest_module.POST_INGEST_TEMPLATE_ENV in lines[-1]
 
 
 def test_post_ingest_command_needs_the_host_switch() -> None:

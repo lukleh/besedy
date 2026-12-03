@@ -56,6 +56,7 @@ for arg in "$@"; do
   case "$arg" in
     up | create | run)
       "$script_dir/docker_network.sh" ensure "${BESEDY_INTERNAL_NETWORK:-besedy-internal}"
+      "$script_dir/docker_network.sh" ensure besedy-prod-internal
       break
       ;;
   esac

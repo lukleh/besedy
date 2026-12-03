@@ -82,6 +82,7 @@ ProgressReporter = Callable[[IngestProgressReport], None]
 # The command itself is edited by admins in the web app and arrives in the
 # completion response; this host switch decides whether the worker runs it.
 POST_INGEST_ENABLED_ENV = "BESEDY_INGEST_POST_COMMAND_ENABLED"
+POST_INGEST_TEMPLATE_ENV = "BESEDY_INGEST_POST_COMMAND_TEMPLATE"
 POST_INGEST_TIMEOUT_ENV = "BESEDY_INGEST_POST_COMMAND_TIMEOUT"
 DEFAULT_POST_INGEST_TIMEOUT_SECONDS = 3600
 # How long output may still arrive after the command's process ended.
@@ -89,7 +90,7 @@ POST_INGEST_OUTPUT_GRACE_SECONDS = 5.0
 POST_INGEST_PLACEHOLDERS = frozenset({"event_id", "audio_hash", "catalog_id", "intake_id"})
 # Credentials the worker needs for its own callbacks and backends; the
 # post-ingest command gets the rest of the worker environment.
-POST_INGEST_WITHHELD_ENV = ("BESEDY_JOB_SERVICE_SECRET", "HF_TOKEN")
+POST_INGEST_WITHHELD_ENV = ("BESEDY_JOB_SERVICE_SECRET", "HF_TOKEN", "PREFECT_API_AUTH_STRING")
 _PLACEHOLDER_RE = re.compile(r"\{([a-z_]+)\}")
 
 
@@ -629,6 +630,7 @@ def run_post_ingest_command(
         completion = {}
     try:
         template = parse_post_ingest_command(completion.get("postIngestCommand"))
+        approved = parse_post_ingest_command(env.get(POST_INGEST_TEMPLATE_ENV))
         timeout = post_ingest_timeout_seconds(env)
     except ValueError as exc:
         log(f"[post_ingest] Not run: {exc}")
@@ -640,6 +642,10 @@ def run_post_ingest_command(
             f"[post_ingest] Not run: a command is set in the web app, but {POST_INGEST_ENABLED_ENV}=1"
             " is not set on this worker."
         )
+        return None
+
+    if template != approved:
+        log(f"[post_ingest] Not run: command must match {POST_INGEST_TEMPLATE_ENV} on the worker.")
         return None
 
     intake = completion.get("intake")

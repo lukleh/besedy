@@ -126,6 +126,12 @@ if [[ "$mode" == "production" && "$changes_resources" == true ]]; then
 fi
 
 internal_network="${BESEDY_INTERNAL_NETWORK:-besedy-internal}"
+if [[ "$mode" == production ]]; then
+  internal_network=besedy-prod-internal
+elif [[ "$internal_network" == besedy-prod-internal || "$internal_network" == besedy-prod-prefect ]]; then
+  echo "Production networks are reserved for production" >&2
+  exit 1
+fi
 if [[ ! "$internal_network" =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]; then
   echo "Unsafe BESEDY_INTERNAL_NETWORK '$internal_network': expected a Docker network name" >&2
   exit 1

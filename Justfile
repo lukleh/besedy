@@ -150,6 +150,13 @@ prefect-up:
     {{ ensure_prefect_volume }}
     {{ prefect_compose }} up -d
 
+# Dedicated control plane for the production jobs facade and host worker.
+prefect-prod-up:
+    bash scripts/check_prefect_server_version.sh --production
+    bash scripts/docker_network.sh ensure besedy-prod-prefect
+    docker volume create besedy_prod_prefect_postgres >/dev/null
+    docker compose --env-file "$(bash scripts/resolve_jobs_env_file.sh prefect-prod)" -f jobs-service/docker-compose.prefect.yml -f jobs-service/docker-compose.prefect-prod.yml up -d --wait
+
 prefect-down:
     {{ prefect_compose }} down
 
@@ -240,9 +247,9 @@ jobs-test-deploy:
     {{ jobs_test_compose }} run --rm jobs-api python -m besedy.lib.prefect_jobs.deploy
 
 jobs-prod-up: (_jobs-secret-check "production")
-    just prefect-up
-    {{ ensure_internal_network }}
-    {{ ensure_prefect_network }}
+    just prefect-prod-up
+    bash scripts/docker_network.sh ensure besedy-prod-internal
+    bash scripts/docker_network.sh ensure besedy-prod-prefect
     just jobs-prod-build
     {{ jobs_prod_compose }} up -d --no-build --remove-orphans
 
@@ -278,16 +285,16 @@ jobs-prod-check-idle:
 
 # Start production jobs from the already-built image.
 jobs-prod-start:
-    {{ ensure_internal_network }}
-    {{ ensure_prefect_network }}
+    bash scripts/docker_network.sh ensure besedy-prod-internal
+    bash scripts/docker_network.sh ensure besedy-prod-prefect
     {{ jobs_prod_compose }} up -d --no-build --remove-orphans jobs-api
 
 jobs-prod-logs:
     {{ jobs_prod_compose }} logs -f
 
 jobs-prod-rebuild:
-    {{ ensure_internal_network }}
-    {{ ensure_prefect_network }}
+    bash scripts/docker_network.sh ensure besedy-prod-internal
+    bash scripts/docker_network.sh ensure besedy-prod-prefect
     just jobs-prod-build
     {{ jobs_prod_compose }} up -d --no-build --remove-orphans jobs-api
 
@@ -295,8 +302,8 @@ jobs-prod-status:
     {{ jobs_prod_compose }} ps
 
 jobs-prod-deploy:
-    {{ ensure_internal_network }}
-    {{ ensure_prefect_network }}
+    bash scripts/docker_network.sh ensure besedy-prod-internal
+    bash scripts/docker_network.sh ensure besedy-prod-prefect
     {{ jobs_prod_compose }} run --rm jobs-api python -m besedy.lib.prefect_jobs.deploy
 
 # Run the host-side ingest Prefect worker in the foreground. It needs Docker,

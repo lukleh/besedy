@@ -132,7 +132,7 @@ def test_colbert_is_reached_over_the_shared_network_and_binds_loopback() -> None
     rag = _load("rag-services/docker-compose.yml")
     colbert = rag["services"]["colbert"]
 
-    assert colbert["networks"] == ["default", "besedy_internal"]
+    assert colbert["networks"] == ["default", "besedy_internal", "prod_internal"]
     assert colbert["ports"] == ["${COLBERT_HOST_BIND:-127.0.0.1}:${COLBERT_HOST_PORT:-8192}:8192"]
     web = _load("web/docker-compose.yml")["services"]["web"]
     assert (
