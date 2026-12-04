@@ -77,7 +77,7 @@ const TEST_USERS = [
   {
     email: "host@besedy.test",
     label: "Host",
-    description: "host: reader + access management",
+    description: "host: reader + transcript corrections + access management",
     category: "catalog",
     color: "#15803d", // green-700
   },

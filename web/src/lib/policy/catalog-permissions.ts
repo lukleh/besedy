@@ -159,7 +159,7 @@ export const ROLE_PERMISSIONS: Record<
   listener: ["stream_audio"],
   reader: READER,
   corrector: [...READER, "correct_transcripts"],
-  host: [...READER, "manage_access"],
+  host: [...READER, "correct_transcripts", "manage_access"],
   curator: [
     ...READER,
     "see_unreleased",

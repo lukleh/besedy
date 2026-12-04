@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-09-15
-- **Revised:** 2026-10-20
+- **Revised:** 2026-12-04
 - **Canonical references:** [Web security](../web/security.md#access-control), [MCP server](../web/mcp-server.md#access-matrix)
 
 ## Context
@@ -255,9 +255,9 @@ Access is granted as roles, not as permissions. Two permissions are
 - Only `catalogAdmin` and above may assign a role that carries a protected
   permission (`hostitel`, `redaktor`), and only they may grant extras.
 
-The granter need not hold what the assigned role carries: a `hostitel` can make
-someone a `korektor` without being able to correct transcripts. What the rule
-prevents is a chain. Protecting `manage_access` generalizes the existing rule
+The granter need not hold what the assigned role carries: the test is on the
+assigned role, not on the granter's own permissions. What the rule prevents is
+a chain. Protecting `manage_access` generalizes the existing rule
 that an OWNER cannot grant OWNER, which exists to stop self-propagating
 privilege, and keeps the tier list load-bearing: `catalogAdmin` is the tier that
 can mint accounts which grant. Protecting `see_unreleased` keeps unreleased
@@ -403,12 +403,17 @@ same authority. A `catalogAdmin` still changes the label from the settings page.
 | `listener`      | posluchač    | `stream_audio`                                                                                                                                                                                                                                                                                                                                                                                    |
 | `reader`        | čtenář       | + `read_transcripts`, `search_transcripts`                                                                                                                                                                                                                                                                                                                                                        |
 | `corrector`     | korektor     | `reader` + `correct_transcripts`                                                                                                                                                                                                                                                                                                                                                                  |
-| `host`          | hostitel     | `reader` + `manage_access`                                                                                                                                                                                                                                                                                                                                                                        |
+| `host`          | hostitel     | `reader` + `correct_transcripts`, `manage_access`                                                                                                                                                                                                                                                                                                                                                 |
 | `curator`       | redaktor     | `see_unreleased`, `browse_recordings`, `stream_audio`, `read_transcripts`, `search_transcripts`, `correct_transcripts`, `publish_transcript`, `edit_metadata`, `batch_edit_metadata`, `manage_lookups`, `publish_recording`, `manage_events`, `release_events`, `manage_event_posters`, `publish_event_posters`, `manage_event_sources`, and the file-delivery permissions |
 | `catalog_admin` | catalogAdmin | wildcard, including `see_transcript_variants`, `see_speakers` and `manage_catalog_config`                                                                                                                                                                                                                                                                                                         |
 
 Every role below `curator` sees released events and published recordings only,
 because none of them holds `see_unreleased`.
+
+`host` gained `correct_transcripts` on 2026-12-04, so the people who admit
+correctors can check transcripts themselves. `correct_transcripts` is not a
+protected permission, so the granting rule is unchanged: `host` is still
+protected by `manage_access`, and publishing stays with `curator`.
 
 Occupancy at introduction, from the production figures: 77 `listener`, two
 `host` carrying `download_transcripts` as an extra, one `reader`, and the

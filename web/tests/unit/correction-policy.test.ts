@@ -29,6 +29,12 @@ describe("correction policy", () => {
     expect(canPublishTranscript(context("corrector"))).toBe(false);
   });
 
+  it("lets a host correct without publishing or editing the guide", () => {
+    expect(canCorrectTranscripts(context("host"))).toBe(true);
+    expect(canPublishTranscript(context("host"))).toBe(false);
+    expect(canEditCorrectionGuide(context("host"))).toBe(false);
+  });
+
   it("keeps both away from a plain reader", () => {
     expect(canCorrectTranscripts(context("reader"))).toBe(false);
     expect(canPublishTranscript(context("reader"))).toBe(false);
