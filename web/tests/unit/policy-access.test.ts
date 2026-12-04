@@ -129,7 +129,8 @@ describe("policy access helpers", () => {
 
     expect(canViewCatalog(hostContext)).toBe(true);
     // browse_recordings, see_unreleased and the artwork permissions belong to
-    // the curator; a host is a reader plus manage_access, nothing else.
+    // the curator; a host is a reader who also checks transcripts and
+    // manages access.
     expect(canBrowseRecordings(hostContext)).toBe(false);
     expect(canViewCatalogTranscripts(hostContext)).toBe(true);
     expect(canUseCatalogRag(hostContext)).toBe(true);

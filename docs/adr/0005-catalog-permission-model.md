@@ -411,9 +411,9 @@ Every role below `curator` sees released events and published recordings only,
 because none of them holds `see_unreleased`.
 
 `host` gained `correct_transcripts` on 2026-12-04, so the people who admit
-correctors can check transcripts themselves. It carries no protected
-permission, so the granting rule is unchanged, and publishing stays with
-`curator`.
+correctors can check transcripts themselves. `correct_transcripts` is not a
+protected permission, so the granting rule is unchanged: `host` is still
+protected by `manage_access`, and publishing stays with `curator`.
 
 Occupancy at introduction, from the production figures: 77 `listener`, two
 `host` carrying `download_transcripts` as an extra, one `reader`, and the
