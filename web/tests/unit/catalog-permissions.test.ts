@@ -61,14 +61,15 @@ describe("roles", () => {
     expect([...permissionsForRole("listener")]).toEqual(["stream_audio"]);
   });
 
-  it("separates the corrector from the host by one permission each", () => {
+  it("makes the host a corrector who also manages access", () => {
     const corrector = permissionsForRole("corrector");
     const host = permissionsForRole("host");
 
     expect(corrector.has("correct_transcripts")).toBe(true);
     expect(corrector.has("manage_access")).toBe(false);
+    expect(host.has("correct_transcripts")).toBe(true);
     expect(host.has("manage_access")).toBe(true);
-    expect(host.has("correct_transcripts")).toBe(false);
+    expect(host.has("publish_transcript")).toBe(false);
   });
 
   it("gives see_unreleased to the curator and to nobody below it", () => {
@@ -98,7 +99,7 @@ describe("roles", () => {
       listener: ["stream_audio"],
       reader,
       corrector: [...reader, "correct_transcripts"],
-      host: [...reader, "manage_access"],
+      host: [...reader, "correct_transcripts", "manage_access"],
       curator: [
         ...reader,
         "see_unreleased",

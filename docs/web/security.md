@@ -205,7 +205,7 @@ Catalog roles are independent, named permission sets on one catalog:
 | `listener`      | Listen to released recordings                                 |
 | `reader`        | Listen, read, and search transcripts                          |
 | `corrector`     | Reader plus transcript correction                             |
-| `host`          | Reader plus access management                                 |
+| `host`          | Reader plus transcript correction and access management       |
 | `curator`       | Editorial and publication work, including unreleased material |
 | `catalog_admin` | Every current and future catalog permission                   |
 
@@ -246,7 +246,7 @@ wildcard; system admins resolve the same way.
 | ----------------------------------------------- | :------: | :----: | :-------: | :--: | :-----: | :-----------: |
 | Open catalog and stream audio                   |    Y     |   Y    |     Y     |  Y   |    Y    |       Y       |
 | Read and search transcripts                     |    -     |   Y    |     Y     |  Y   |    Y    |       Y       |
-| Correct transcripts                             |    -     |   -    |     Y     |  -   |    Y    |       Y       |
+| Correct transcripts                             |    -     |   -    |     Y     |  Y   |    Y    |       Y       |
 | Publish, republish and unpublish transcripts    |    -     |   -    |     -     |  -   |    Y    |       Y       |
 | See unreleased material                         |    -     |   -    |     -     |  -   |    Y    |       Y       |
 | Browse recordings list                          |    -     |   -    |     -     |  -   |    Y    |       Y       |
