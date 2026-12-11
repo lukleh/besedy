@@ -8,6 +8,7 @@ import {
   type OverviewInput,
 } from "@/lib/correction/overview";
 import { spanStatesSql } from "@/lib/correction/span-state-sql";
+import { CARRIED_APPROVE_COMMAND } from "@/lib/correction/system-actor";
 
 /**
  * Correction as the person who looks after it sees it: the corrector's
@@ -16,6 +17,12 @@ import { spanStatesSql } from "@/lib/correction/span-state-sql";
  *
  * Like the overview it extends, it stores nothing and reads span states from
  * the one place they are derived.
+ *
+ * What a person did stays theirs when the check they did it in is archived:
+ * who has worked, when and on which recording they last did, and how much
+ * they approved all count archived checks too. What describes a recording as
+ * it stands (its progress, its contributors, what waits for a second person
+ * and what is disputed) is read from live checks only.
  */
 
 export interface AdminPerson {
@@ -23,12 +30,16 @@ export interface AdminPerson {
   lastActivityAt: Date;
   /** The recording of this person's latest action */
   lastAudioHash: string;
-  /** Audio this person approved or edited in the window, each span once */
+  /**
+   * Audio this person approved or edited in the window, each span once, in
+   * archived checks too. An approval carried into a rebuilt check is counted
+   * where it was made, not a second time where it was copied to.
+   */
   approvedSeconds7d: number;
   approvedSeconds30d: number;
-  /** Audio only this person has approved so far */
+  /** Audio in live checks only this person has approved so far */
   waitingSeconds: number;
-  /** Spans this person approves that somebody else objects to */
+  /** Spans in live checks this person approves that somebody else objects to */
   disputedCount: number;
 }
 
@@ -49,9 +60,9 @@ export interface AdminDispute {
 }
 
 export interface CorrectionAdminOverview extends CorrectionOverview {
-  /** Everyone who has acted in a live workspace, most recently active first */
+  /** Everyone who has acted in a workspace, live or archived, most recently active first */
   people: AdminPerson[];
-  /** Who has acted in each workspace, most recently active first */
+  /** Who has acted in each live workspace, most recently active first */
   contributors: Record<string, AdminContributor[]>;
   /** The oldest standing objections; `total` counts all of them */
   disputes: { total: number; items: AdminDispute[] };
@@ -98,7 +109,15 @@ export async function loadCorrectionAdminOverview(
     if (item.workspaceId) audioHashByWorkspace.set(item.workspaceId, item.recording.audioHash);
   }
   const ids = [...audioHashByWorkspace.keys()];
-  if (ids.length === 0) {
+  const live = new Set(ids);
+
+  const archived = await prisma.transcriptWorkspace.findMany({
+    where: { workflowGroupId: input.catalogId, status: "ARCHIVED" },
+    select: { id: true, audioHash: true },
+  });
+  for (const workspace of archived) audioHashByWorkspace.set(workspace.id, workspace.audioHash);
+  const everIds = [...audioHashByWorkspace.keys()];
+  if (everIds.length === 0) {
     return { ...overview, people: [], contributors: {}, disputes: { total: 0, items: [] } };
   }
 
@@ -107,7 +126,7 @@ export async function loadCorrectionAdminOverview(
   const [activity, standing, pace, disputes] = await Promise.all([
     prisma.$queryRaw<RawActorActivity[]>(Prisma.sql`
       SELECT workspace_id AS "workspaceId", actor_key AS "actorKey", max(at) AS "lastAt"
-      FROM (${activityEventsSql(ids)}) events
+      FROM (${activityEventsSql(everIds)}) events
       GROUP BY workspace_id, actor_key
       ORDER BY max(at) DESC
     `),
@@ -135,8 +154,9 @@ export async function loadCorrectionAdminOverview(
                GREATEST(s.end_seconds - s.start_seconds, 0) AS seconds
         FROM transcript_span_decision d
         JOIN transcript_span s ON s.id = d.span_id
-        WHERE d.workspace_id = ANY(${ids}::uuid[])
+        WHERE d.workspace_id = ANY(${everIds}::uuid[])
           AND d.kind = 'APPROVE'
+          AND d.command_name <> ${CARRIED_APPROVE_COMMAND}
           AND d.created_at >= now() - interval '30 days'
         GROUP BY d.actor_key, s.id
       ) recent
@@ -187,7 +207,9 @@ export async function loadCorrectionAdminOverview(
     const waitingSeconds = Number(mine?.waitingSeconds ?? 0);
     const name = names.get(row.actorKey) ?? null;
 
-    (contributors[row.workspaceId] ??= []).push({ name, lastActivityAt: row.lastAt, waitingSeconds });
+    if (live.has(row.workspaceId)) {
+      (contributors[row.workspaceId] ??= []).push({ name, lastActivityAt: row.lastAt, waitingSeconds });
+    }
 
     const person = people.get(row.actorKey);
     if (person) {

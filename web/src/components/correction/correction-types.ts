@@ -164,6 +164,7 @@ export const spanHistorySchema = z.object({
       actorName: z.string().nullable(),
       text: z.string().optional(),
       decision: z.enum(["APPROVE", "DISAPPROVE", "WITHDRAW"]).optional(),
+      carriedOver: z.boolean().optional(),
       body: z.string().optional(),
     })
   ),

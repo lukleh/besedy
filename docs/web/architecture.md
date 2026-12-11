@@ -333,7 +333,7 @@ call it. Endpoints not listed above:
 | GET | `/api/admin/audit/analytics` | Activity analytics for charts |
 | GET | `/api/admin/client-errors` | Client error list |
 | GET | `/api/admin/dashboard/stats` | Dashboard statistics |
-| GET | `/api/admin/corrections` | Correction across the catalog with who did what: every recording's progress, each person's latest activity and recent pace, whose first pass waits for a second person, and the oldest disputed spans |
+| GET | `/api/admin/corrections` | Correction across the catalog with who did what: every recording's progress, each person's latest activity and recent pace (work in archived checks included), whose first pass waits for a second person, and the oldest disputed spans |
 | GET | `/api/admin/mcp-usage` | MCP tool usage |
 | GET/PUT | `/api/admin/transcript-backends` | Discovered transcript backends and their priorities |
 | GET | `/api/admin/users/:id/catalog-access` | A user's catalog access |

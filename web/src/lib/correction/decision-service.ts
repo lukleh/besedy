@@ -5,6 +5,7 @@ import { CorrectionError } from "@/lib/correction/errors";
 import { hashSpanText, normalizeSpanText } from "@/lib/correction/text";
 import type { SpanState } from "@/lib/correction/span-state";
 import { loadActorNames } from "@/lib/correction/actor-names";
+import { CARRIED_APPROVE_COMMAND } from "@/lib/correction/system-actor";
 import { loadSpanDecisionSummaries } from "@/lib/correction/span-summaries";
 import { SHORT_WRITE_TRANSACTION, lockWorkspace } from "@/lib/correction/workspace-lock";
 import { requireContributorConsent } from "@/lib/correction/consent";
@@ -483,6 +484,8 @@ export interface SpanHistoryEntry {
   revisionId: string;
   text?: string;
   decision?: TranscriptDecisionKind;
+  /** The approval was copied from an archived check when this one was rebuilt */
+  carriedOver?: boolean;
   body?: string;
 }
 
@@ -512,7 +515,7 @@ export async function listSpanHistory(workspaceId: string, spanId: string): Prom
     }),
     prisma.transcriptSpanDecision.findMany({
       where: { spanId },
-      select: { revisionId: true, actorKey: true, kind: true, createdAt: true },
+      select: { revisionId: true, actorKey: true, kind: true, commandName: true, createdAt: true },
       orderBy: { createdAt: "asc" },
     }),
     prisma.transcriptSpanComment.findMany({
@@ -538,6 +541,7 @@ export async function listSpanHistory(workspaceId: string, spanId: string): Prom
       actorName: null,
       revisionId: decision.revisionId,
       decision: decision.kind,
+      carriedOver: decision.commandName === CARRIED_APPROVE_COMMAND,
     })),
     ...comments.map((comment) => ({
       kind: "comment" as const,
