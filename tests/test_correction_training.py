@@ -142,6 +142,32 @@ def test_a_chunk_is_rebuilt_as_the_model_heard_it(tree) -> None:
     assert json.loads((output / "dataset.json").read_text())["summary"]["chunks_written"] == 1
 
 
+def test_a_source_with_vad_segments_rebuilds_the_same_chunk(tree) -> None:
+    """A source that only carries the VAD regions is rebuilt from them."""
+    export, root, output = tree
+    source_text = json.dumps(
+        {
+            "meta": {"generation_params": {}},
+            "vad_segments": [{"start": a / SR, "end": b / SR} for a, b in REGIONS],
+            "segments": [{"text": "x", "words": []}],
+        }
+    )
+    source_path = root / f"corrections_{CATALOG}" / WORKSPACE / "source" / "transcript.json"
+    source_path.write_text(source_text, encoding="utf-8")
+    export["workspaces"][0]["sourceFingerprint"] = hashlib.sha256(
+        source_text.encode("utf-8")
+    ).hexdigest()
+
+    summary = build_dataset(export, root, output)
+
+    rows = _rows(output)
+    assert summary.chunks_written == 1
+    with wave.open(str(output / rows[0]["audio"]), "rb") as rebuilt:
+        frames = array.array("h", rebuilt.readframes(rebuilt.getnframes()))
+    assert len(frames) == 12 * SR
+    assert (frames[0], frames[4 * SR], frames[8 * SR], frames[-1]) == (100, 200, 300, 300)
+
+
 def test_test_recordings_and_fillers_follow_the_export_options(tree, tmp_path: Path) -> None:
     export, root, output = tree
     test_file = tmp_path / "test.json"

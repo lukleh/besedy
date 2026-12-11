@@ -19,6 +19,12 @@ A correction span is a run of consecutive regions inside one chunk:
 A span never crosses a chunk boundary, so the texts of a chunk's spans, in
 order, are the label for exactly the audio the model was given.
 
+A source that only transcribes (a remote service) has no decoded chunks: its
+segments are sentences. It carries the regions the same VAD found in the
+staged audio as top-level ``vad_segments``, in seconds. Its audio is cut by
+the same three rules, so its chunks are what faster-whisper would be given,
+and each of its words goes to the region holding the word's start.
+
 The web application imports workspaces with a TypeScript port of this module
 (``web/src/lib/correction/segmentation.ts``). Both are checked against the
 shared cases in ``contracts/correction-segmentation.json``; change the three
@@ -27,6 +33,7 @@ together, and bump ``SEGMENTATION_VERSION`` when the output changes.
 
 from __future__ import annotations
 
+import bisect
 import math
 import re
 import unicodedata
@@ -297,22 +304,42 @@ def _mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
-def _regions_of(transcript: Mapping[str, Any]) -> list[Region]:
+def _seconds_to_sample(value: Any) -> int:
+    """A time in seconds as a sample offset, rounded half up as on the web."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(value)
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(value)
+    return math.floor(value * SAMPLE_RATE + 0.5)
+
+
+def _source_regions(transcript: Mapping[str, Any]) -> tuple[list[Region], bool]:
+    """The VAD regions of the staged audio, and whether the segments are decoded chunks.
+
+    faster-whisper records the regions it decoded as ``clip_timestamps``, in
+    samples, and writes one segment per chunk. A source that only transcribes
+    (a remote service) carries the same VAD's regions as ``vad_segments``, in
+    seconds, and its segments have nothing to do with them.
+    """
     meta = _mapping(transcript.get("meta"))
     params = _mapping(meta.get("generation_params"))
     options = _mapping(params.get("transcription_options"))
-    clips = options.get("clip_timestamps")
+    decoded = "clip_timestamps" in options
+    clips = options.get("clip_timestamps") if decoded else transcript.get("vad_segments")
+    field_name = "clip_timestamps" if decoded else "vad_segments"
     if not isinstance(clips, list) or not clips:
         raise SegmentationError(
-            "NO_REGIONS", "The source transcript records no VAD regions (clip_timestamps)"
+            "NO_REGIONS",
+            "The source transcript records no VAD regions (clip_timestamps or vad_segments)",
         )
+    to_sample = _sample if decoded else _seconds_to_sample
     regions = []
     for clip in clips:
         try:
-            regions.append(Region(_sample(clip["start"]), _sample(clip["end"])))
+            regions.append(Region(to_sample(clip["start"]), to_sample(clip["end"])))
         except (KeyError, TypeError, ValueError) as exc:
             raise SegmentationError(
-                "NO_REGIONS", f"Malformed clip_timestamps entry: {clip!r}"
+                "NO_REGIONS", f"Malformed {field_name} entry: {clip!r}"
             ) from exc
     # Regions are read in audio order; two may touch but never overlap or
     # go backwards, and each holds some speech. Anything else is not VAD
@@ -322,19 +349,87 @@ def _regions_of(transcript: Mapping[str, Any]) -> list[Region]:
         if region.start < previous_end or region.end <= region.start:
             raise SegmentationError(
                 "NO_REGIONS",
-                "Malformed clip_timestamps: regions must be ordered and non-empty "
+                f"Malformed {field_name}: regions must be ordered and non-empty "
                 f"(region {index} spans samples {region.start}-{region.end})",
             )
         previous_end = region.end
-    return regions
+    return regions, decoded
+
+
+def regions_of(transcript: Mapping[str, Any]) -> list[Region]:
+    """The VAD regions a source's spans are cut from, in samples."""
+    return _source_regions(transcript)[0]
+
+
+def _place_words_in_chunks(
+    regions: Sequence[Region], chunks: Sequence[Sequence[int]], segments: Sequence[Any]
+) -> Segmentation:
+    """Spans for a source whose segments are not the decoded chunks.
+
+    The audio is cut exactly as for a decoded source: the same regions, chunks
+    and runs. Only the text differs: every word of the transcript goes to the
+    region holding its start, else the nearest one, the earlier on a tie. The
+    start is used and not the midpoint because such a source may stretch a
+    word's end across the pause that follows it. A word without a time stays
+    with the word before it.
+    """
+    if any(not chunk for chunk in chunks):
+        raise SegmentationError(
+            "NO_REGIONS", "Malformed vad_segments: a region holds more than 30 s of speech"
+        )
+    words = [
+        word
+        for segment in segments
+        if isinstance(segment, Mapping) and isinstance(segment.get("words"), list)
+        for word in segment["words"]
+        if isinstance(word, Mapping)
+    ]
+    starts = [region.start / SAMPLE_RATE for region in regions]
+    words_of_region: list[list[int]] = [[] for _ in regions]
+    previous = 0
+    for index, word in enumerate(words):
+        time = _seconds(word.get("start"), math.nan)
+        if not math.isnan(time):
+            after = bisect.bisect_right(starts, time)
+            before = after - 1
+            if before < 0:
+                previous = 0
+            else:
+                end = regions[before].end / SAMPLE_RATE
+                if time <= end or after >= len(regions) or time - end <= starts[after] - time:
+                    previous = before
+                else:
+                    previous = after
+        words_of_region[previous].append(index)
+
+    spans: list[Span] = []
+    for chunk_index, chunk in enumerate(chunks):
+        for run in split_chunk(regions, chunk):
+            indices = [index for region in run for index in words_of_region[region]]
+            tokens = [normalize_span_text(_string(words[i].get("word"))) for i in indices]
+            spans.append(
+                Span(
+                    chunk=chunk_index,
+                    first_region=run[0],
+                    last_region=run[-1],
+                    start_sample=regions[run[0]].start,
+                    end_sample=regions[run[-1]].end,
+                    regions=tuple(regions[i] for i in run),
+                    word_indices=tuple(indices),
+                    text=normalize_span_text(" ".join(t for t in tokens if t)),
+                )
+            )
+    return Segmentation(version=SEGMENTATION_VERSION, chunk_count=len(chunks), spans=tuple(spans))
 
 
 def segment_transcript(transcript: Mapping[str, Any]) -> Segmentation:
     """Correction spans for one canonical ``transcript.json`` document."""
-    regions = _regions_of(transcript)
+    regions, decoded = _source_regions(transcript)
     raw_segments = transcript.get("segments")
     segments = raw_segments if isinstance(raw_segments, list) else []
     chunks = build_chunks(regions)
+    if not decoded:
+        return _place_words_in_chunks(regions, chunks, segments)
     if len(chunks) != len(segments) or any(not chunk for chunk in chunks):
         raise SegmentationError(
             "CHUNK_MISMATCH",

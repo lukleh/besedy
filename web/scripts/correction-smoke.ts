@@ -2363,6 +2363,125 @@ async function main() {
     );
   }
 
+  // --- preparing from a named, word-only source ------------------------------
+  console.log("\npreparing a workspace from a named source");
+  {
+    const transcriptsPath = path.join(transcriptsDir, `transcripts_${CATALOG_ID}`);
+    const REMOTE_BACKEND = "gemini-transcribe/gemini-transcribe-1@lang-cs";
+    const writeRemote = (model: string, vadSegments: unknown) => {
+      const dir = path.join(transcriptsPath, "gemini-transcribe", model, AUDIO_HASH);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "transcript.json"),
+        JSON.stringify({
+          meta: {
+            backend: "gemini-transcribe",
+            model: "gemini-transcribe-1",
+            audio_filepath: path.join(stagedAudioDir, `${AUDIO_HASH}.wav`),
+            duration: 13,
+            generation_params: { mode: "verbatim" },
+          },
+          // Sentences, not decoded chunks; the last word of the first one is
+          // stretched across the pause, as such a source writes it.
+          segments: [
+            {
+              start: 0.3,
+              end: 6.3,
+              text: "Dobrý den všichni.",
+              confidence: null,
+              words: [
+                { word: "Dobrý", start: 0.3, end: 0.7, confidence: null },
+                { word: "den", start: 0.7, end: 1.0, confidence: null },
+                { word: "všichni.", start: 1.0, end: 6.3, confidence: null },
+              ],
+            },
+            {
+              start: 6.3,
+              end: 12.5,
+              text: "Vítejte na besedě.",
+              confidence: null,
+              words: [
+                { word: "Vítejte", start: 6.3, end: 6.9, confidence: null },
+                { word: "na", start: 6.9, end: 7.1, confidence: null },
+                { word: "besedě.", start: 7.1, end: 12.5, confidence: null },
+              ],
+            },
+          ],
+          ...(vadSegments === undefined ? {} : { vad_segments: vadSegments }),
+        })
+      );
+    };
+    writeRemote("gemini-transcribe-1@lang-cs", [
+      { start: 0, end: 5 },
+      { start: 6, end: 13 },
+    ]);
+    writeRemote("no-regions@lang-cs", undefined);
+
+    const prepare = async (sourceBackend: string, reason?: string) => {
+      try {
+        return await startWorkspace({
+          catalogId: CATALOG_ID,
+          audioHash: AUDIO_HASH,
+          transcriptsPath,
+          userId: null,
+          sourceBackend,
+          replaceExisting: reason ? { reason } : null,
+        });
+      } catch (error) {
+        return (error as { code?: string }).code ?? String(error);
+      }
+    };
+    const liveId = async () =>
+      (await prisma.transcriptWorkspace.findFirst({ where: { audioHash: AUDIO_HASH, status: "ACTIVE" } }))?.id;
+
+    check("a live workspace refuses a named source without a reason to archive it",
+      (await prepare(REMOTE_BACKEND)) === "WORKSPACE_EXISTS");
+    check(
+      "a source without VAD regions is refused before anything is archived",
+      (await prepare("gemini-transcribe/no-regions@lang-cs", "switching source")) === "SOURCE_UNSUITABLE" &&
+        (await liveId()) === restarted.id
+    );
+    check(
+      "a missing source is refused before anything is archived",
+      (await prepare("gemini-transcribe/absent@lang-cs", "switching source")) === "SOURCE_MISSING" &&
+        (await liveId()) === restarted.id
+    );
+
+    const prepared = await prepare(REMOTE_BACKEND, "switching source");
+    if (typeof prepared === "string") {
+      check("a job prepares a workspace from a named source", false, prepared);
+    } else {
+      check("a job prepares a workspace from a named source", prepared.sourceBackend === REMOTE_BACKEND, prepared);
+      const replaced = await prisma.transcriptWorkspace.findUniqueOrThrow({ where: { id: restarted.id } });
+      check(
+        "the workspace it replaces is archived with the reason and no person",
+        replaced.status === "ARCHIVED" && replaced.archiveReason === "switching source" && replaced.archivedById === null,
+        replaced
+      );
+      const stored = await prisma.transcriptWorkspace.findUniqueOrThrow({ where: { id: prepared.id } });
+      check(
+        "it records no starter and the same span cut as a decoded source",
+        stored.startedById === null &&
+          stored.segmentationVersion === SEGMENTATION_VERSION &&
+          stored.sourceChunkCount === 1,
+        stored
+      );
+      const spans = (await listSpans(prepared.id)).spans;
+      check(
+        "words are placed by their start into the same two spans",
+        spans.length === 2 && spans[0].text === "Dobrý den všichni." && spans[1].text === "Vítejte na besedě.",
+        spans.map((span) => span.text)
+      );
+      check(
+        "a word stretched across the pause is stored ending with its speech region",
+        spans[0].machineWords[2]?.end === 5 && spans[0].endSeconds === 5 && spans[1].startSeconds === 6,
+        spans[0].machineWords
+      );
+      check("the same source cannot be prepared twice",
+        (await prepare(REMOTE_BACKEND, "again")) === "WORKSPACE_EXISTS" && (await liveId()) === prepared.id);
+    }
+  }
+
   console.log(`\ncorrections root: ${correctionsDir}`);
   console.log(failures.length === 0 ? "\nALL CHECKS PASSED" : `\n${failures.length} CHECK(S) FAILED`);
 

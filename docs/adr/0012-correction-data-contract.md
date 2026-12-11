@@ -174,7 +174,8 @@ remaining gap; see Deferred questions.
 
 **A start is refused** when:
 
-- the frozen source has no `clip_timestamps`;
+- the frozen source has no `clip_timestamps` (nor, since
+  [ADR 0016](0016-correction-source-without-decoded-chunks.md), `vad_segments`);
 - its chunk count differs from its segment count;
 - the person starting it has not accepted the contributor terms;
 - the catalog has no saved guide revision, which the imported `machine`

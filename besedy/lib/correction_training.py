@@ -283,8 +283,7 @@ def build_dataset(
                 f"this code rebuilds {cs.SEGMENTATION_VERSION}"
             )
         source = json.loads(source_bytes.decode("utf-8"))
-        clips = source["meta"]["generation_params"]["transcription_options"]["clip_timestamps"]
-        regions = [cs.Region(int(c["start"]), int(c["end"])) for c in clips]
+        regions = cs.regions_of(source)
         chunks = cs.build_chunks(regions)
 
         staged = workspace["stagedAudio"]

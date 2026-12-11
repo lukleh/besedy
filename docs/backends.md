@@ -193,8 +193,10 @@ for the transcript and deletes the upload. See
 - **Output.** The service returns words with timings and no scores, so
   `confidence` is `null` throughout. Besedy builds the segments: one ends after
   sentence punctuation, before a pause of more than a second, or at 30 seconds.
-- **Not a transcript-check source.** The check needs the decoded VAD regions
-  that only faster-whisper records ([ADR 0012](adr/0012-correction-data-contract.md)).
+- **A transcript-check source only with VAD regions.** The check cuts spans
+  from the VAD regions of the staged audio. The worker does not write them
+  yet; a transcript that carries them as `vad_segments` can be the source of a
+  workspace ([ADR 0016](adr/0016-correction-source-without-decoded-chunks.md)).
 - **Not reproducible.** The model is served by Google and can change behind
   the same name; a rerun with `--overwrite` may differ.
 - **Cost.** Billed per token by Google; a 3.5 hour recording cost about

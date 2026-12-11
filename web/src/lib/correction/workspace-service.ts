@@ -174,9 +174,17 @@ export interface StartWorkspaceInput {
   catalogId: string;
   audioHash: string;
   transcriptsPath: string;
-  userId: string;
+  /** The person starting it, or null when a host job prepares the workspace */
+  userId: string | null;
   /** Guards against starting a different source than the one that was offered */
   expectedBackend?: string | null;
+  /** Start from this backend's transcript rather than the default one */
+  sourceBackend?: string | null;
+  /**
+   * Archive a live workspace built on another source to make room. Without
+   * it an existing workspace refuses the start, as always.
+   */
+  replaceExisting?: { reason: string } | null;
 }
 
 /**
@@ -194,7 +202,9 @@ export interface StartWorkspaceInput {
 export async function startWorkspace(input: StartWorkspaceInput): Promise<WorkspaceSummary> {
   const { catalogId, audioHash, transcriptsPath, userId } = input;
 
-  await requireContributorConsent(prisma, userId);
+  // A job contributes no text of its own: the spans it imports are machine
+  // revisions without an author. A person agrees to the terms first.
+  if (userId !== null) await requireContributorConsent(prisma, userId);
 
   if (!(await isCorrectionEligibleRecording(catalogId, audioHash))) {
     throw new CorrectionError("NOT_ELIGIBLE", "Only the primary recording of an event can be corrected");
@@ -210,17 +220,20 @@ export async function startWorkspace(input: StartWorkspaceInput): Promise<Worksp
 
   const existing = await prisma.transcriptWorkspace.findFirst({
     where: { workflowGroupId: catalogId, audioHash, status: "ACTIVE" },
-    select: { id: true },
+    select: { id: true, sourceBackend: true },
   });
-  if (existing) {
+  if (existing && !input.replaceExisting) {
     throw new CorrectionError("WORKSPACE_EXISTS", "Correction has already been started for this recording");
   }
 
-  const backend = await resolveConfiguredDefaultBackend(transcriptsPath, audioHash);
+  const backend = input.sourceBackend ?? (await resolveConfiguredDefaultBackend(transcriptsPath, audioHash));
   if (!backend) {
     throw new CorrectionError("SOURCE_MISSING", "This recording has no machine transcript to correct");
   }
-  if (input.expectedBackend && input.expectedBackend !== backend) {
+  if (existing && existing.sourceBackend === backend) {
+    throw new CorrectionError("WORKSPACE_EXISTS", `Correction has already been started from ${backend}`);
+  }
+  if (!input.sourceBackend && input.expectedBackend && input.expectedBackend !== backend) {
     throw new CorrectionError(
       "REVISION_CONFLICT",
       `The default machine transcript is now ${backend}, not ${input.expectedBackend}`,
@@ -245,6 +258,12 @@ export async function startWorkspace(input: StartWorkspaceInput): Promise<Worksp
     throw error;
   }
   const stagedAudio = await identifyStagedAudio(source.data.meta, audioHash);
+
+  // Everything that can refuse the new source has passed, so the workspace it
+  // replaces is given up only now.
+  if (existing && input.replaceExisting) {
+    await archiveWorkspace({ catalogId, audioHash, userId, reason: input.replaceExisting.reason });
+  }
 
   const workspaceId = randomUUID();
   const spans = buildSpanRows(segmentation);
@@ -515,7 +534,8 @@ export async function computeProgress(workspaceId: string): Promise<CorrectionPr
 export interface ArchiveWorkspaceInput {
   catalogId: string;
   audioHash: string;
-  userId: string;
+  /** The administrator archiving it, or null for a host job */
+  userId: string | null;
   reason: string;
 }
 

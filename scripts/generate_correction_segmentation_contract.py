@@ -425,6 +425,109 @@ cases.append(
     }
 )
 
+# A source without decoded chunks: the same VAD's regions as top-level
+# `vad_segments` in seconds, and segments that are sentences, not chunks.
+VAD_REGIONS = [(1, 6), (6.4, 12), (14, 20), (20.3, 31), (33, 36)]
+
+
+def vad_transcript(regions, sentences):
+    return {
+        "meta": {"generation_params": {}},
+        "vad_segments": [{"start": a, "end": b} for a, b in regions],
+        "segments": [seg(" ".join(w for w, _, _ in words), words) for words in sentences],
+    }
+
+
+def vad_case(name, why, regions, sentences):
+    cases.append({"name": name, "why": why, "transcript": vad_transcript(regions, sentences)})
+
+
+vad_case(
+    "vad_words_placed_by_start",
+    "A source without decoded chunks carries the VAD regions as vad_segments. Its audio is cut as "
+    "for a decoded source; its segments are sentences, so every word goes to the region holding "
+    "its start, whichever sentence it is in. The second word's end is stretched across the pause, "
+    "which must not move it.",
+    VAD_REGIONS,
+    [
+        [("One", 1.2, 2), ("two.", 2, 13.9)],
+        [("Three", 14.1, 15), ("four", 15, 20.3), ("five.", 20.3, 21)],
+        [("Six.", 33.5, 34)],
+    ],
+)
+vad_case(
+    "vad_word_in_pause_goes_to_nearest_region",
+    "A word starting in a pause goes to the nearest region by distance, the earlier one on a tie.",
+    VAD_REGIONS,
+    [[("late", 12.5, 12.8), ("tie", 13, 13.2), ("early", 13.6, 14.2)]],
+)
+vad_case(
+    "vad_span_without_words_is_empty",
+    "Speech the source wrote nothing for still gets its spans, with empty text.",
+    VAD_REGIONS,
+    [[("only", 34, 35)]],
+)
+vad_case(
+    "vad_word_without_time_stays_with_previous",
+    "A word without a usable start stays with the word before it; before any timed word it goes "
+    "to the first region.",
+    VAD_REGIONS,
+    [[("first", None, None), ("timed", 15, 15.5), ("untimed", "x", 16), ("last.", 34, 35)]],
+)
+vad_case(
+    "vad_words_outside_all_regions",
+    "Words before the first region and after the last one go to those regions.",
+    VAD_REGIONS,
+    [[("before", 0.2, 0.5), ("after", 40, 41)]],
+)
+vad_case(
+    "vad_seconds_round_to_samples",
+    "Region times are seconds and round to whole samples.",
+    [(0.50003, 2.49997), (2.5, 4.00003)],
+    [[("a", 1, 2), ("b", 3, 4)]],
+)
+cases.append(
+    {
+        "name": "vad_segments_ignored_for_decoded_source",
+        "why": "A source that records clip_timestamps is cut from its decoded chunks even when "
+        "vad_segments is present.",
+        "transcript": {
+            **transcript([(1.0, 6.0)], [seg("Dobrý den.", [("Dobrý", 1.1, 1.5), ("den.", 1.5, 2.0)])]),
+            "vad_segments": [{"start": 10, "end": 12}],
+        },
+    }
+)
+vad_case(
+    "refuse_vad_region_over_30s",
+    "A region of more than 30 s of speech cannot be one model input, so the source is refused.",
+    [(0, 31), (32, 33)],
+    [[("a", 1, 2)]],
+)
+vad_case(
+    "refuse_vad_negative_time",
+    "A region time is a non-negative number of seconds.",
+    [(-1, 2)],
+    [[("a", 1, 2)]],
+)
+vad_case(
+    "refuse_vad_empty_region",
+    "A region that ends where it starts holds no speech and is refused.",
+    [(5, 5)],
+    [[("a", 1, 2)]],
+)
+vad_case(
+    "refuse_vad_overlapping_regions",
+    "Regions must be in audio order and must not overlap.",
+    [(1, 5), (4, 8)],
+    [[("a", 1, 2)]],
+)
+vad_case(
+    "refuse_empty_vad_segments",
+    "An empty vad_segments list records no regions.",
+    [],
+    [[("a", 1, 2)]],
+)
+
 real = None
 if len(sys.argv) > 1:
     real = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
@@ -454,7 +557,9 @@ for c in cases:
 
 doc = {
     "description": (
-        "Correction spans cut from decoded VAD chunks (ADR 0012). besedy/lib/correction_segmentation.py "
+        "Correction spans cut from VAD regions (ADR 0012): from the chunks a transcript was decoded in, "
+        "or, for a source that only carries the regions as vad_segments, with its words placed by their "
+        "start. besedy/lib/correction_segmentation.py "
         "and web/src/lib/correction/segmentation.ts must both turn every case's transcript into its "
         "expected output; tests/test_correction_segmentation.py and "
         "web/tests/unit/correction-segmentation-contract.test.ts check that. Change all three together "

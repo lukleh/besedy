@@ -60,10 +60,7 @@ def test_spans_partition_chunks(case: dict) -> None:
     """Every region belongs to one span, in order, and no span crosses a chunk."""
     transcript = case["transcript"]
     result = cs.segment_transcript(transcript)
-    regions = [
-        cs.Region(c["start"], c["end"])
-        for c in transcript["meta"]["generation_params"]["transcription_options"]["clip_timestamps"]
-    ]
+    regions = cs.regions_of(transcript)
     chunk_of = {i: c for c, chunk in enumerate(cs.build_chunks(regions)) for i in chunk}
     covered = [i for span in result.spans for i in range(span.first_region, span.last_region + 1)]
     assert covered == list(range(len(regions)))
@@ -96,7 +93,14 @@ def test_span_texts_keep_every_character(case: dict) -> None:
         return re.sub(r"\s+", "", cs.normalize_span_text(text))
 
     result = cs.segment_transcript(case["transcript"])
-    for chunk, segment in enumerate(case["transcript"]["segments"]):
+    segments = case["transcript"]["segments"]
+    if "vad_segments" in case["transcript"]:
+        # Segments are sentences, not chunks: only the whole text is comparable
+        assert squash("".join(span.text for span in result.spans)) == squash(
+            "".join(segment["text"] for segment in segments)
+        )
+        return
+    for chunk, segment in enumerate(segments):
         joined = "".join(span.text for span in result.spans if span.chunk == chunk)
         assert squash(joined) == squash(segment["text"])
 
