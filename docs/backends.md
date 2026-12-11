@@ -31,9 +31,10 @@ Dependency versions live in build files (`pyproject.toml`, `uv.lock`,
 
 ### Locked Worker Images
 
-The faster-whisper, NeMo, WhisperX, pyannote and ColBERT images are locked so
-that a rebuild reproduces the image that produced the existing transcripts and
-indexes. Each Dockerfile pins its base image by digest and installs its
+The faster-whisper, NeMo, WhisperX, pyannote, gemini-transcribe and ColBERT
+images are locked so that a rebuild reproduces the image that produced the
+existing transcripts and indexes (for gemini-transcribe, the image that holds
+the API key; its transcripts come from the remote service). Each Dockerfile pins its base image by digest and installs its
 `requirements.lock` (the image's `pip freeze --all`) with
 `pip install --no-deps`, so pip installs exactly the locked versions.
 Debian/Ubuntu packages from `apt-get` (for example ffmpeg) and the build tools

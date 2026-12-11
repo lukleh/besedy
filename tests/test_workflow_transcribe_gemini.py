@@ -56,6 +56,16 @@ WORDS = [
 ]
 
 
+def _uploaded(state: str):
+    return SimpleNamespace(
+        name="files/abc",
+        uri="https://example.invalid/files/abc",
+        mime_type="audio/x-wav",
+        state=SimpleNamespace(name=state),
+        error=None,
+    )
+
+
 class FakeClient:
     """Stands in for the google-genai client."""
 
@@ -68,9 +78,7 @@ class FakeClient:
         self.interactions = SimpleNamespace(create=self._create, get=self._get, cancel=self._cancel)
 
     def _upload(self, *, file: str):
-        return SimpleNamespace(
-            name="files/abc", uri="https://example.invalid/files/abc", mime_type="audio/x-wav"
-        )
+        return _uploaded("ACTIVE")
 
     def _delete(self, *, name: str) -> None:
         self.deleted.append(name)
@@ -226,6 +234,117 @@ def test_transcribe_file_cancels_a_stuck_interaction(
 
     assert client.cancelled == ["interaction-1"]
     assert client.deleted == ["files/abc"]
+
+
+def test_transcribe_file_waits_for_the_upload_to_be_processed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gemini_module.time, "sleep", lambda _seconds: None)
+    client = FakeClient([_interaction(WORDS)])
+    states = iter(["PROCESSING", "PROCESSING", "ACTIVE"])
+    client.files.upload = lambda *, file: _uploaded(next(states))
+    client.files.get = lambda *, name: _uploaded(next(states))
+
+    transcribe_file(
+        client, tmp_path / "a.wav", model_name="gemini-transcribe-1", language_code=None
+    )
+
+    assert len(client.created) == 1
+    assert next(states, None) is None
+
+
+def test_transcribe_file_fails_on_a_failed_upload(tmp_path: Path) -> None:
+    client = FakeClient([_interaction(WORDS)])
+    client.files.upload = lambda *, file: _uploaded("FAILED")
+
+    with pytest.raises(GeminiTranscribeError, match="could not process the upload"):
+        transcribe_file(
+            client, tmp_path / "a.wav", model_name="gemini-transcribe-1", language_code=None
+        )
+
+    assert client.created == []
+    assert client.deleted == ["files/abc"]
+
+
+def test_transcribe_file_gives_up_on_an_upload_stuck_in_processing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gemini_module, "TRANSCRIBE_TIMEOUT_SECONDS", -1.0)
+    client = FakeClient([_interaction(WORDS)])
+    client.files.upload = lambda *, file: _uploaded("PROCESSING")
+
+    with pytest.raises(GeminiTranscribeError, match="still being processed"):
+        transcribe_file(
+            client, tmp_path / "a.wav", model_name="gemini-transcribe-1", language_code=None
+        )
+
+    assert client.created == []
+    assert client.deleted == ["files/abc"]
+
+
+def test_transcribe_file_reports_the_timeout_when_cancel_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gemini_module, "TRANSCRIBE_TIMEOUT_SECONDS", -1.0)
+    client = FakeClient([_interaction([], status="in_progress")])
+
+    def failing_cancel(*, id: str) -> None:
+        raise RuntimeError("already finished")
+
+    client.interactions.cancel = failing_cancel
+
+    with pytest.raises(GeminiTranscribeError, match="no result"):
+        transcribe_file(
+            client, tmp_path / "a.wav", model_name="gemini-transcribe-1", language_code=None
+        )
+
+
+def test_extract_words_warns_about_untimed_words(caplog: pytest.LogCaptureFixture) -> None:
+    annotations = [
+        WORDS[0],
+        SimpleNamespace(type="word_info", text="untimed", start_offset=None, end_offset=None),
+    ]
+
+    with caplog.at_level("WARNING"):
+        words = extract_words(_interaction(annotations))
+
+    assert [word["word"] for word in words] == ["Dobrý"]
+    assert "1 word(s)" in caplog.text
+
+
+def test_check_staged_audio_rejects_a_bad_file_before_any_upload(tmp_path: Path) -> None:
+    good = _write_wav(tmp_path / f"{AUDIO_HASH}.wav")
+    not_wav = tmp_path / f"{'e' * 64}.wav"
+    not_wav.write_bytes(b"not a wav file")
+    stereo = tmp_path / f"{'f' * 64}.wav"
+    with wave.open(str(stereo), "wb") as handle:
+        handle.setnchannels(2)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"\0\0\0\0" * 16)
+    bad_name = _write_wav(tmp_path / "not-a-hash.wav")
+
+    gemini_module.check_staged_audio([good])
+    with pytest.raises(GeminiTranscribeError, match="not a readable PCM WAV"):
+        gemini_module.check_staged_audio([good, not_wav])
+    with pytest.raises(ValueError, match="must be mono"):
+        gemini_module.check_staged_audio([good, stereo])
+    with pytest.raises(ValueError, match="Invalid audio filename"):
+        gemini_module.check_staged_audio([good, bad_name])
+
+
+def test_main_checks_every_file_before_creating_the_client(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    good = _write_wav(tmp_path / f"{AUDIO_HASH}.wav")
+    bad_name = _write_wav(tmp_path / "not-a-hash.wav")
+    monkeypatch.setattr(
+        gemini_module, "create_client", lambda: pytest.fail("the client must not be created")
+    )
+    monkeypatch.setattr(sys, "argv", ["prog", "--audio", str(good), str(bad_name)])
+
+    with pytest.raises(ValueError, match="Invalid audio filename"):
+        gemini_module.main()
 
 
 def test_create_client_requires_the_api_key(monkeypatch: pytest.MonkeyPatch) -> None:

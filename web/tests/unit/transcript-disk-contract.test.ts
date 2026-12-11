@@ -135,6 +135,11 @@ describe('current transcript disk contract', () => {
       generationParams: { language: 'cs', requested_language: 'cs' },
       expectedLanguage: 'cs',
     },
+    {
+      backend: 'gemini-transcribe',
+      generationParams: { language: 'cs', language_code: 'cs-CZ' },
+      expectedLanguage: 'cs',
+    },
   ])(
     'reads the current $backend language in machine and published transcripts',
     async ({ backend, generationParams, expectedLanguage }) => {
