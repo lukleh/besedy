@@ -28,7 +28,10 @@ const {
   mergeBelowSamples,
 } = SEGMENTATION_PARAMS;
 
-export type SegmentationErrorCode = 'NO_REGIONS' | 'CHUNK_MISMATCH';
+export type SegmentationErrorCode =
+  | 'NO_REGIONS'
+  | 'CHUNK_MISMATCH'
+  | 'TEXT_WITHOUT_WORDS';
 
 export class SegmentationError extends Error {
   constructor(
@@ -365,8 +368,10 @@ function regionsOf(transcript: Record<string, unknown>): {
 }
 
 /**
- * The region holding `time`, else the nearest one by distance, the earlier on
- * a tie: `regionIndexForMidpoint` for regions in audio order, by bisection.
+ * The region holding a word's start, else the nearest one by distance, the
+ * earlier on a tie. Where two regions touch, a start exactly on the boundary
+ * belongs to the later one: the word begins there. `regionIndexForMidpoint`
+ * gives a midpoint on the boundary to the earlier region.
  */
 function regionIndexAt(regions: readonly Region[], time: number): number {
   let low = 0;
@@ -404,11 +409,24 @@ function placeWordsInChunks(
       'Malformed vad_segments: a region holds more than 30 s of speech',
     );
   }
-  const words = segments.flatMap((segment) =>
-    isRecord(segment) && Array.isArray(segment.words)
+  const words: MachineWord[] = [];
+  segments.forEach((segment, index) => {
+    if (!isRecord(segment)) return;
+    const own = Array.isArray(segment.words)
       ? (segment.words.filter(isRecord) as MachineWord[])
-      : [],
-  );
+      : [];
+    // Only words can be placed. Text that came without any would vanish.
+    if (
+      normalizeSpanText(stringOf(segment.text)) &&
+      !own.some((word) => normalizeSpanText(stringOf(word.word)))
+    ) {
+      throw new SegmentationError(
+        'TEXT_WITHOUT_WORDS',
+        `Segment ${index} has text but no words to place it by`,
+      );
+    }
+    words.push(...own);
+  });
   const wordsOfRegion = regions.map(() => [] as number[]);
   let previous = 0;
   words.forEach((word, index) => {

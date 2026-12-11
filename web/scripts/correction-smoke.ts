@@ -2479,6 +2479,56 @@ async function main() {
       );
       check("the same source cannot be prepared twice",
         (await prepare(REMOTE_BACKEND, "again")) === "WORKSPACE_EXISTS" && (await liveId()) === prepared.id);
+
+      const manifestStatus = (workspaceId: string) =>
+        JSON.parse(
+          fs.readFileSync(
+            path.join(correctionsDir, `corrections_${CATALOG_ID}`, workspaceId, "workspace.json"),
+            "utf8"
+          )
+        ).status as string;
+      check(
+        "the manifests follow: the replaced one archived, the new one active",
+        manifestStatus(restarted.id) === "archived" && manifestStatus(prepared.id) === "active"
+      );
+
+      // Two identical calls at once: the archive and the new workspace are one
+      // transaction under the old workspace's lock, so one of them wins and
+      // the other neither archives the winner's workspace nor leaves files.
+      const workspaceDirs = () =>
+        fs
+          .readdirSync(path.join(correctionsDir, `corrections_${CATALOG_ID}`), { withFileTypes: true })
+          .filter(
+            (entry) =>
+              entry.isDirectory() &&
+              fs.existsSync(path.join(entry.parentPath, entry.name, "workspace.json"))
+          ).length;
+      const dirsBefore = workspaceDirs();
+      const racers = await Promise.all([
+        prepare(restarted.sourceBackend, "switching back"),
+        prepare(restarted.sourceBackend, "switching back"),
+      ]);
+      const winners = racers.filter((result) => typeof result !== "string");
+      const live = await prisma.transcriptWorkspace.findMany({
+        where: { audioHash: AUDIO_HASH, status: "ACTIVE" },
+        select: { id: true, sourceBackend: true },
+      });
+      const previous = await prisma.transcriptWorkspace.findUniqueOrThrow({ where: { id: prepared.id } });
+      check(
+        "of two simultaneous replacements exactly one wins",
+        winners.length === 1 &&
+          typeof winners[0] !== "string" &&
+          live.length === 1 &&
+          live[0].id === winners[0].id &&
+          live[0].sourceBackend === restarted.sourceBackend &&
+          previous.status === "ARCHIVED",
+        racers.map((result) => (typeof result === "string" ? result : result.id))
+      );
+      check(
+        "the losing call leaves no workspace files behind",
+        workspaceDirs() === dirsBefore + 1,
+        { before: dirsBefore, after: workspaceDirs() }
+      );
     }
   }
 

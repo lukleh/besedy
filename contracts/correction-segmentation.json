@@ -3138,6 +3138,40 @@
       }
     },
     {
+      "name": "refuse_vad_text_without_words",
+      "why": "Only words can be placed in the regions. A segment that has text and no words would lose it, so the source is refused.",
+      "transcript": {
+        "meta": {
+          "generation_params": {}
+        },
+        "vad_segments": [
+          {
+            "start": 1,
+            "end": 6
+          }
+        ],
+        "segments": [
+          {
+            "text": "One.",
+            "words": [
+              {
+                "word": "One.",
+                "start": 1.2,
+                "end": 2
+              }
+            ]
+          },
+          {
+            "text": "Two.",
+            "words": []
+          }
+        ]
+      },
+      "expected": {
+        "error": "TEXT_WITHOUT_WORDS"
+      }
+    },
+    {
       "name": "production_timing",
       "why": "Region and word timing from the start of a production transcript, with placeholder words, to keep both ports exact on real floats.",
       "transcript": {

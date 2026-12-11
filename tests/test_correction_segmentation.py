@@ -94,7 +94,9 @@ def test_span_texts_keep_every_character(case: dict) -> None:
 
     result = cs.segment_transcript(case["transcript"])
     segments = case["transcript"]["segments"]
-    if "vad_segments" in case["transcript"]:
+    if "clip_timestamps" not in case["transcript"]["meta"]["generation_params"].get(
+        "transcription_options", {}
+    ):
         # Segments are sentences, not chunks: only the whole text is comparable
         assert squash("".join(span.text for span in result.spans)) == squash(
             "".join(segment["text"] for segment in segments)
@@ -185,6 +187,7 @@ def test_sources_that_cannot_be_segmented_are_refused() -> None:
         ("refuse_empty_region", "NO_REGIONS"),
         ("refuse_non_list_segments", "CHUNK_MISMATCH"),
         ("refuse_non_object_meta", "NO_REGIONS"),
+        ("refuse_vad_text_without_words", "TEXT_WITHOUT_WORDS"),
     ):
         with pytest.raises(cs.SegmentationError) as excinfo:
             _run(name)

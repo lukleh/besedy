@@ -528,6 +528,19 @@ vad_case(
     [[("a", 1, 2)]],
 )
 
+cases.append(
+    {
+        "name": "refuse_vad_text_without_words",
+        "why": "Only words can be placed in the regions. A segment that has text and no words "
+        "would lose it, so the source is refused.",
+        "transcript": {
+            "meta": {"generation_params": {}},
+            "vad_segments": [{"start": 1, "end": 6}],
+            "segments": [seg("One.", [("One.", 1.2, 2)]), {"text": "Two.", "words": []}],
+        },
+    }
+)
+
 real = None
 if len(sys.argv) > 1:
     real = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))

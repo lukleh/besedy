@@ -37,7 +37,8 @@ segments are still its chunks.
 sentences, not chunks. Every word of the transcript goes to the region holding
 its start, else the nearest region, the earlier on a tie; a word without a
 time stays with the word before it. A span's text is its words joined by
-spaces. The start is used because the end may be stretched across a pause. For
+spaces. A segment that has text and no words is refused, because its text
+could not be placed and would be lost. The start is used because the end may be stretched across a pause. For
 the same reason the web stores each machine word's times inside its region.
 
 **A span may be empty.** Speech the source wrote nothing for keeps its spans,
@@ -53,8 +54,9 @@ default one. It records no person as the starter, and so asks for no
 contributor consent: the imported revisions are machine text without an
 author. If a live workspace built on another source exists, the call is
 refused unless it gives a reason; the old workspace is then archived, with
-that reason and no person, only after everything that could refuse the new
-source has passed. A workspace that backs a publication is never archived this
+that reason and no person, in the same database transaction that creates the
+new one. Either both happen or neither does, so a failed start never leaves
+the recording without its workspace. A workspace that backs a publication is never archived this
 way (ADR 0006).
 
 ## Consequences
@@ -65,6 +67,12 @@ way (ADR 0006).
 - The integrity check proves, as before, that the stored spans are the cut of
   the frozen source. For a source with `vad_segments` it cannot prove that
   those regions are what a VAD found; that is the writer's responsibility.
+- qwen3-asr already writes `vad_segments`: the regions it cut the audio into,
+  which are its own split and not always what the VAD found (a recording
+  without detected speech is one region). Its transcripts were refused as a
+  source and can now be named in a prepare call. A region longer than 30 s is
+  still refused. Nothing starts from such a transcript unless an operator
+  names it.
 - A workspace no longer implies that its source model decoded the chunks.
   Evaluation that compares a model with `machine_text` compares it with the
   source backend's text, as named in each export row.

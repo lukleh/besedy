@@ -130,4 +130,27 @@ describe('spans for a source that carries VAD regions but no decoded chunks', ()
       expect((caught as SegmentationError).code).toBe('NO_REGIONS');
     }
   });
+
+  it('refuses a segment whose text has no words to place', () => {
+    const source = transcript(REGIONS, [[word('a', 1, 2)]]);
+    for (const words of [[], [{ word: ' ', start: 1, end: 2 }], undefined]) {
+      let caught: unknown;
+      try {
+        segmentTranscript({
+          ...source,
+          segments: [...source.segments, { text: 'Lost.', words }],
+        });
+      } catch (error) {
+        caught = error;
+      }
+      expect((caught as SegmentationError).code).toBe('TEXT_WITHOUT_WORDS');
+    }
+    // A segment with neither is nothing to lose
+    expect(() =>
+      segmentTranscript({
+        ...source,
+        segments: [...source.segments, { text: ' ', words: [] }],
+      }),
+    ).not.toThrow();
+  });
 });

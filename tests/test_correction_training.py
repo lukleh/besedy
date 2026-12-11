@@ -149,7 +149,7 @@ def test_a_source_with_vad_segments_rebuilds_the_same_chunk(tree) -> None:
         {
             "meta": {"generation_params": {}},
             "vad_segments": [{"start": a / SR, "end": b / SR} for a, b in REGIONS],
-            "segments": [{"text": "x", "words": []}],
+            "segments": [{"text": "x", "words": [{"word": "x", "start": 0.1, "end": 0.5}]}],
         }
     )
     source_path = root / f"corrections_{CATALOG}" / WORKSPACE / "source" / "transcript.json"

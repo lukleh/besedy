@@ -371,19 +371,26 @@ def _place_words_in_chunks(
     region holding its start, else the nearest one, the earlier on a tie. The
     start is used and not the midpoint because such a source may stretch a
     word's end across the pause that follows it. A word without a time stays
-    with the word before it.
+    with the word before it. A segment with text and no words is refused.
     """
     if any(not chunk for chunk in chunks):
         raise SegmentationError(
             "NO_REGIONS", "Malformed vad_segments: a region holds more than 30 s of speech"
         )
-    words = [
-        word
-        for segment in segments
-        if isinstance(segment, Mapping) and isinstance(segment.get("words"), list)
-        for word in segment["words"]
-        if isinstance(word, Mapping)
-    ]
+    words: list[Mapping[str, Any]] = []
+    for index, segment in enumerate(segments):
+        if not isinstance(segment, Mapping):
+            continue
+        raw = segment.get("words")
+        own = [word for word in raw if isinstance(word, Mapping)] if isinstance(raw, list) else []
+        # Only words can be placed. Text that came without any would vanish.
+        if normalize_span_text(_string(segment.get("text"))) and not any(
+            normalize_span_text(_string(word.get("word"))) for word in own
+        ):
+            raise SegmentationError(
+                "TEXT_WITHOUT_WORDS", f"Segment {index} has text but no words to place it by"
+            )
+        words.extend(own)
     starts = [region.start / SAMPLE_RATE for region in regions]
     words_of_region: list[list[int]] = [[] for _ in regions]
     previous = 0

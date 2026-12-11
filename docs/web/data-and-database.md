@@ -438,9 +438,9 @@ restore.
 People start a workspace from the default machine transcript. A host job can
 start one from a named transcript with `POST /api/internal/correction/prepare`
 (job-service secret; `catalogId`, `audioHash`, `sourceBackend`). It runs the
-same start with no person as the starter. With `archiveReason` it first
-archives a live workspace built on another source, once the new source has
-passed every check (ADR 0016).
+same start with no person as the starter. With `archiveReason` it archives a
+live workspace built on another source in the same transaction that creates
+the new one, so a failed start leaves the old workspace live (ADR 0016).
 
 Two more guards keep the correction data as it was recorded:
 
