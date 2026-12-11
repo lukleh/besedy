@@ -99,6 +99,28 @@ export function CorrectionStrip({ spans, selectedOrdinal, present = NOBODY, onJu
   const byId = useMemo(() => new Map(spans.map((span) => [span.spanId, span])), [spans]);
   const selected = selectedOrdinal === null ? null : spans.find((span) => span.ordinal === selectedOrdinal);
   const markers = useMemo(() => presenceMarkers(present), [present]);
+  // Built once per strip, not per render: the page above re-renders on every
+  // keystroke in the editor, and a long recording has several hundred pieces.
+  // The click is handled once, on the bar, so the pieces depend on nothing else.
+  const pieces = useMemo(
+    () =>
+      spans.map((span, index) => (
+        <button
+          // The strip is a pointer shortcut; the list and the next button
+          // stay the keyboard route, so these are not tab stops.
+          key={span.spanId}
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          title={formatClock(span.startSeconds)}
+          data-span-id={span.spanId}
+          data-state={span.state}
+          className={`absolute top-0 h-full cursor-pointer ${COLOURS[span.state]} ${LAYER[span.state]}`}
+          style={stripPlacement(span, spans[index + 1]?.startSeconds ?? null, total)}
+        />
+      )),
+    [spans, total]
+  );
 
   if (spans.length === 0 || total <= 0) return null;
 
@@ -152,23 +174,14 @@ export function CorrectionStrip({ spans, selectedOrdinal, present = NOBODY, onJu
       <div
         role="group"
         aria-label={t("label")}
-        className="relative isolate h-6 w-full cursor-pointer overflow-hidden rounded-md bg-muted"
+        className="relative isolate h-6 w-full overflow-hidden rounded-md bg-muted"
+        onClick={(event) => {
+          const spanId = (event.target as HTMLElement).dataset.spanId;
+          const target = spanId ? byId.get(spanId) : undefined;
+          if (target) onJump(target);
+        }}
       >
-        {spans.map((span, index) => (
-          <button
-            // The strip is a pointer shortcut; the list and the next button
-            // stay the keyboard route, so these are not tab stops.
-            key={span.spanId}
-            type="button"
-            tabIndex={-1}
-            aria-hidden="true"
-            title={formatClock(span.startSeconds)}
-            data-state={span.state}
-            className={`absolute top-0 h-full ${COLOURS[span.state]} ${LAYER[span.state]}`}
-            style={stripPlacement(span, spans[index + 1]?.startSeconds ?? null, total)}
-            onClick={() => onJump(span)}
-          />
-        ))}
+        {pieces}
         {markers.map((marker) => (
           <div
             key={marker.spanId}

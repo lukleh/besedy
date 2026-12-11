@@ -100,6 +100,21 @@ describe("CorrectionStrip", () => {
     expect(onJump).toHaveBeenCalledWith(spans[1]);
   });
 
+  it("does nothing on a click between segments", async () => {
+    const onJump = vi.fn();
+    render(
+      <CorrectionStrip
+        spans={[strip(0, 0, 10, "done"), strip(1, 90, 100, "done")]}
+        selectedOrdinal={null}
+        onJump={onJump}
+      />
+    );
+
+    await userEvent.click(pieces()[0].parentElement!);
+
+    expect(onJump).not.toHaveBeenCalled();
+  });
+
   it("leaves stretches no segment covers empty", () => {
     render(
       <CorrectionStrip
