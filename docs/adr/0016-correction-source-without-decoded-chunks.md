@@ -113,7 +113,12 @@ The decision is amended as follows.
 - **A prepare call with a reason replaces the live workspace whatever it was
   built on,** including the same source prepared again after the transcript
   or the placement rule changed. Without a reason an existing workspace still
-  refuses the call.
+  refuses the call. A workspace that holds anything a person did (text,
+  decisions, comments, flags) is replaced only when the call says so
+  explicitly, so a batch that is run twice cannot archive work by mistake.
+- **The nightly integrity check also compares each span's original text** with
+  a fresh cut of the frozen source. Comparing the audio cut alone would not
+  notice a workspace built with an older placement rule.
 
 ## Not decided here
 

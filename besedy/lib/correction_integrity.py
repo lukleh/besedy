@@ -6,8 +6,8 @@ reads the workspaces from PostgreSQL and passes them here as JSON; this module
 checks, for each live workspace:
 
 - the frozen source file still has the fingerprint recorded at start;
-- cutting that source again gives exactly the stored spans, with the stored
-  segmentation version and parameters;
+- cutting that source again gives exactly the stored spans and their original
+  text, with the stored segmentation version and parameters;
 - the staged audio still has the recorded size, and its SHA-256 on the nights
   its turn comes (``--audio-hash-every-days``; hashing every WAV every night
   reads hundreds of megabytes per workspace);
@@ -116,12 +116,27 @@ def check_workspace(
                 [s.chunk, s.first_region, s.last_region, s.start_sample, s.end_sample]
                 for s in segmentation.spans
             ]
-            stored = [list(span) for span in workspace.get("spans") or []]
+            rows = [list(span) for span in workspace.get("spans") or []]
+            stored = [row[:5] for row in rows]
             if stored != expected:
                 problems.append(
                     f"stored spans differ from the segmentation of the frozen source "
                     f"({len(stored)} stored, {len(expected)} expected)"
                 )
+            else:
+                # The cut can agree while the text does not: for a source without
+                # decoded chunks the words are placed by a rule of their own.
+                differing = sum(
+                    1
+                    for row, span in zip(rows, segmentation.spans)
+                    if len(row) < 6
+                    or row[5] != hashlib.sha256(span.text.encode("utf-8")).hexdigest()
+                )
+                if differing:
+                    problems.append(
+                        f"the original text of {differing} span(s) differs from the "
+                        f"segmentation of the frozen source"
+                    )
 
     audio_path = map_recorded_path(str(workspace["staged_audio_path"]), path_map or {})
     try:
