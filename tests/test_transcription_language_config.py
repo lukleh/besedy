@@ -245,7 +245,30 @@ def test_gemini_supports_automatic_detection() -> None:
 
 @pytest.mark.parametrize("field", ["vad_model", "align_model", "strategy"])
 def test_gemini_rejects_local_model_fields(field: str) -> None:
-    with pytest.raises(ValueError, match="takes only model and language"):
+    with pytest.raises(ValueError, match="takes only model, language and vocabulary_file"):
         _load_transcription_workflows(
             {"transcription_workflows": [make_workflow_entry("gemini-transcribe", **{field: "x"})]}
+        )
+
+
+def test_gemini_resolves_the_vocabulary_file_next_to_the_config(tmp_path: Path) -> None:
+    configs = _load_transcription_workflows(
+        {
+            "transcription_workflows": [
+                make_workflow_entry("gemini-transcribe", vocabulary_file="terms.txt")
+            ]
+        },
+        tmp_path,
+    )
+    assert configs[0].vocabulary_file == str(tmp_path / "terms.txt")
+
+
+def test_vocabulary_file_is_rejected_for_other_workflows() -> None:
+    with pytest.raises(ValueError, match="only valid for gemini-transcribe"):
+        _load_transcription_workflows(
+            {
+                "transcription_workflows": [
+                    make_workflow_entry("faster-whisper", vocabulary_file="terms.txt")
+                ]
+            }
         )

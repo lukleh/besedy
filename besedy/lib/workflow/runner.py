@@ -24,6 +24,7 @@ from besedy.lib.runtime.backend_runtime import (
     forward_host_env,
     resolve_local_model_path,
 )
+from besedy.lib.runtime.docker_worker import DEFAULT_CONTAINER_CONFIG_PATH
 from besedy.lib.subprocess_utils import (
     install_signal_handlers,
     register_process,
@@ -31,6 +32,7 @@ from besedy.lib.subprocess_utils import (
 )
 from besedy.lib.workflow.common import WorkflowCommand
 from besedy.lib.workflow.config import WorkflowConfig, get_workflow_config
+from besedy.lib.workflow.gemini_vocabulary import VocabularyFileError, load_vocabulary
 from besedy.lib.workflow.paths import path_builder, sanitize_model_identifier
 from besedy.lib.workflow.vram import calculate_parallel_instances
 
@@ -42,6 +44,7 @@ NEMO_WHISPERX_ALIGN_SCRIPT_PATH = (
 FASTER_WHISPER_SCRIPT_PATH = PROJECT_ROOT / "besedy" / "workflows" / "transcribe_faster_whisper.py"
 QWEN3_ASR_SCRIPT_PATH = PROJECT_ROOT / "besedy" / "workflows" / "transcribe_qwen3_asr.py"
 GEMINI_SCRIPT_PATH = PROJECT_ROOT / "besedy" / "workflows" / "transcribe_gemini.py"
+GEMINI_CONTAINER_VOCABULARY_PATH = DEFAULT_CONTAINER_CONFIG_PATH.with_name("gemini-vocabulary.txt")
 WHISPERX_SCRIPT_PATH = PROJECT_ROOT / "besedy" / "workflows" / "transcribe_whisperx.py"
 PYANNOTE_DIARIZATION_SCRIPT_PATH = PROJECT_ROOT / "besedy" / "workflows" / "diarize_pyannote.py"
 
@@ -460,6 +463,16 @@ def build_workflows(
                     "gemini-transcribe needs a Gemini API key: set GEMINI_API_KEY."
                 )
 
+            gemini_config_files: dict[Path, Path] = {}
+            if cfg.vocabulary_file:
+                # Reject an unusable list here, before anything is created or uploaded.
+                vocabulary_path = Path(cfg.vocabulary_file).resolve()
+                try:
+                    load_vocabulary(vocabulary_path)
+                except VocabularyFileError as exc:
+                    raise BackendRuntimeUnavailableError(f"gemini-transcribe: {exc}") from exc
+                gemini_config_files[vocabulary_path] = GEMINI_CONTAINER_VOCABULARY_PATH
+
             output_component = cfg.output_component(sanitize_model_identifier)
             gemini_label = f"{cfg.workflow_label}-{output_component}"
 
@@ -474,9 +487,10 @@ def build_workflows(
                 str(cfg.model_name),
                 "--language",
                 cfg.language,
-                "--audio",
-                *staged_paths,
             ]
+            if gemini_config_files:
+                gemini_argv += ["--vocabulary-file", str(GEMINI_CONTAINER_VOCABULARY_PATH)]
+            gemini_argv += ["--audio", *staged_paths]
 
             process = build_python_backend_process(
                 backend_id="gemini-transcribe",
@@ -485,6 +499,7 @@ def build_workflows(
                 script_args=gemini_argv,
                 docker_service="gemini-transcribe",
                 extra_env=gemini_env,
+                config_files=gemini_config_files,
                 input_paths=_as_path_args(*staged_paths),
                 output_paths=_as_path_args(workflow_root),
             )

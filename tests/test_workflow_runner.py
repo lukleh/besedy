@@ -259,7 +259,7 @@ def test_build_workflows_qwen3_asr_docker_runtime_forwards_gpu_and_hf_token(
     assert "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True" in argv
 
 
-def _gemini_build(tmp_path: Path):
+def _gemini_build(tmp_path: Path, vocabulary_file: str | None = None):
     staged_audio = tmp_path / "dddddddd.wav"
     staged_audio.write_bytes(b"x")
     prepared = [
@@ -277,6 +277,7 @@ def _gemini_build(tmp_path: Path):
         workflow_label="gemini-transcribe",
         model_name="gemini-transcribe-1",
         language="cs",
+        vocabulary_file=vocabulary_file,
     )
     return build_workflows(
         prepared,
@@ -312,6 +313,42 @@ def test_build_workflows_gemini_docker_runtime_forwards_the_api_key(
     assert argv[-1] == str(tmp_path / "dddddddd.wav")
     assert "GEMINI_API_KEY=secret-key" in argv
     assert "secret-key" not in _redact_printable_argv(argv)
+
+
+def test_build_workflows_gemini_passes_and_mounts_the_vocabulary_file(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "secret-key")
+    monkeypatch.setattr(
+        "besedy.lib.runtime.backend_runtime.shutil.which", lambda _: "/usr/bin/docker"
+    )
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    vocabulary = config_dir / "terms.txt"
+    vocabulary.write_text("Novák\n", encoding="utf-8")
+
+    argv = list(_gemini_build(tmp_path, str(vocabulary))[0].argv)
+
+    container_path = "/run/besedy/config/gemini-vocabulary.txt"
+    assert argv[argv.index("--vocabulary-file") + 1] == container_path
+    assert f"{vocabulary.resolve()}:{container_path}:ro" in argv
+    # Only the file is mounted: its folder may hold env files with secrets.
+    assert not any(arg.startswith(f"{config_dir.resolve()}:") for arg in argv)
+    assert argv[-1] == str(tmp_path / "dddddddd.wav")
+
+
+def test_build_workflows_gemini_rejects_an_empty_vocabulary_before_launch(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "secret-key")
+    vocabulary = tmp_path / "terms.txt"
+    vocabulary.write_text("# empty\n", encoding="utf-8")
+
+    with pytest.raises(BackendRuntimeUnavailableError, match="lists no terms"):
+        _gemini_build(tmp_path, str(vocabulary))
+    assert not (tmp_path / "transcripts").exists()
 
 
 def test_build_workflows_gemini_without_api_key_is_unavailable(

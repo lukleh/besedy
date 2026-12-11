@@ -30,6 +30,7 @@ from besedy.core.paths import (
 from besedy.lib.data.atomic_io import atomic_write_text
 from besedy.lib.data.transcript_conversion import normalize_segments
 from besedy.lib.workflow.config import select_transcription_workflow
+from besedy.lib.workflow.gemini_vocabulary import load_vocabulary, vocabulary_fingerprint
 from besedy.lib.workflow.language import (
     gemini_language_code,
     resolve_inference_language,
@@ -88,6 +89,12 @@ def parse_args() -> argparse.Namespace:
             "ISO 639 language code. Use 'auto' for language detection; "
             "defaults to the configured workflow language."
         ),
+    )
+    parser.add_argument(
+        "--vocabulary-file",
+        type=Path,
+        default=None,
+        help="Text file of terms to bias recognition towards, one per line.",
     )
     return parser.parse_args()
 
@@ -223,6 +230,7 @@ def build_payload(
     language_code: str | None,
     words: list[dict[str, Any]],
     usage: Any,
+    vocabulary: list[str] | None = None,
 ) -> dict[str, Any]:
     segments, transcript_text, total_words = normalize_segments(
         build_segments(words),
@@ -238,6 +246,9 @@ def build_payload(
         "segment_max_seconds": SEGMENT_MAX_SECONDS,
         "usage": usage,
     }
+    if vocabulary:
+        generation_params["vocabulary_terms"] = len(vocabulary)
+        generation_params["vocabulary_sha256"] = vocabulary_fingerprint(vocabulary)
     return {
         "meta": {
             "backend": WORKFLOW_ID,
@@ -267,6 +278,7 @@ def transcribe_file(
     *,
     model_name: str,
     language_code: str | None,
+    vocabulary: list[str] | None = None,
 ) -> Any:
     """Upload one recording, wait for its transcript and return the interaction."""
     transcription_config: dict[str, Any] = {
@@ -274,6 +286,8 @@ def transcribe_file(
     }
     if language_code:
         transcription_config["language_codes"] = [language_code]
+    if vocabulary:
+        transcription_config["custom_vocabulary"] = vocabulary
 
     deadline = time.monotonic() + TRANSCRIBE_TIMEOUT_SECONDS
     uploaded = client.files.upload(file=str(audio_path))
@@ -350,6 +364,7 @@ def main() -> int:
     language_setting = resolve_language_setting(args.language, default_config.language)
     language = resolve_inference_language(language_setting)
     language_code = gemini_language_code(language)
+    vocabulary = load_vocabulary(args.vocabulary_file) if args.vocabulary_file else None
 
     bundle_root = resolve_bundle_root(args.output_dir, model_name, language=language_setting)
     client = create_client()
@@ -358,7 +373,11 @@ def main() -> int:
         hash_component = require_valid_hash_stem(audio_path)
         logging.info("Transcribing %s with %s", audio_path, model_name)
         interaction = transcribe_file(
-            client, audio_path, model_name=model_name, language_code=language_code
+            client,
+            audio_path,
+            model_name=model_name,
+            language_code=language_code,
+            vocabulary=vocabulary,
         )
         words = extract_words(interaction)
         if not words and (getattr(interaction, "output_text", None) or "").strip():
@@ -372,6 +391,7 @@ def main() -> int:
             language_code=language_code,
             words=words,
             usage=_usage_dict(interaction),
+            vocabulary=vocabulary,
         )
 
         target_dir = bundle_root / hash_component

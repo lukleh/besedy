@@ -101,6 +101,8 @@ class TranscriptionWorkflowConfig:
     vad_model: str | None = None
     align_model: str | None = None
     strategy: str | None = None
+    # gemini-transcribe only: absolute path of the custom vocabulary file.
+    vocabulary_file: str | None = None
     pipeline_default: bool = True
     expected_default: bool = True
 
@@ -161,6 +163,7 @@ class RagConfig:
 
 def _load_transcription_workflows(
     data: dict[str, Any],
+    config_dir: Path = Path(),
 ) -> list[TranscriptionWorkflowConfig]:
     raw = data.get("transcription_workflows")
     if not raw:
@@ -198,6 +201,19 @@ def _load_transcription_workflows(
         vad_model = item.get("vad_model")
         align_model = item.get("align_model")
         strategy = item.get("strategy")
+        vocabulary_file = item.get("vocabulary_file")
+
+        if vocabulary_file is not None:
+            if workflow_id != "gemini-transcribe":
+                raise ValueError(
+                    f"transcription_workflows[{idx}] vocabulary_file is only valid for gemini-transcribe"
+                )
+            if not isinstance(vocabulary_file, str) or not vocabulary_file.strip():
+                raise ValueError(
+                    f"transcription_workflows[{idx}] vocabulary_file must be a file path"
+                )
+            # A relative path is relative to the config file, not the working directory.
+            vocabulary_file = str(config_dir / Path(vocabulary_file.strip()).expanduser())
 
         is_nemo = workflow_id in {"canary-nemo", "canary-nemo-beam"}
         context = f"transcription_workflows[{idx}]"
@@ -237,7 +253,7 @@ def _load_transcription_workflows(
             # model is part of this workflow's identity.
             if strategy or vad_model or align_model:
                 raise ValueError(
-                    f"transcription_workflows[{idx}] {workflow_id} takes only model and language; "
+                    f"transcription_workflows[{idx}] {workflow_id} takes only model, language and vocabulary_file; "
                     "remove strategy, vad_model and align_model"
                 )
         else:
@@ -256,6 +272,7 @@ def _load_transcription_workflows(
                 vad_model=vad_model,
                 align_model=align_model,
                 strategy=strategy,
+                vocabulary_file=vocabulary_file,
                 pipeline_default=pipeline_default,
                 expected_default=expected_default,
             )
@@ -344,7 +361,7 @@ def _load_config() -> Config:
             + ". Remove them from besedy.toml."
         )
 
-    transcription_workflows = _load_transcription_workflows(data)
+    transcription_workflows = _load_transcription_workflows(data, config_path.absolute().parent)
 
     return Config(
         paths=PathsConfig(**data["paths"]),

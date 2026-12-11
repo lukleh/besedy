@@ -43,6 +43,7 @@ class WorkflowConfig:
     vad_model: str | None = None
     align_model: str | None = None
     decode_strategy: str | None = None
+    vocabulary_file: str | None = None
     language: str = "auto"
     output_filename: str = "transcript.json"
 
@@ -161,6 +162,7 @@ def _build_transcription_workflows() -> list[WorkflowConfig]:
                 vad_model=entry.vad_model,
                 align_model=entry.align_model,
                 decode_strategy=entry.strategy,
+                vocabulary_file=entry.vocabulary_file,
                 language=entry.language,
                 output_filename="transcript.json",
                 pipeline_default=entry.pipeline_default,
