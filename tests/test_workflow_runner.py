@@ -6,11 +6,13 @@ import pytest
 
 from besedy.core.paths import PROJECT_ROOT, hash_component_from_sha
 from besedy.lib.audio.types import PreparedEntry
+from besedy.lib.runtime.backend_runtime import BackendRuntimeUnavailableError
 from besedy.lib.workflow.common import WorkflowCommand
 from besedy.lib.workflow.config import WorkflowConfig
 from besedy.lib.workflow.runner import (
     TranscriptionJob,
     WorkflowRunConfig,
+    _redact_printable_argv,
     build_workflows,
     launch_workflows,
 )
@@ -255,6 +257,74 @@ def test_build_workflows_qwen3_asr_docker_runtime_forwards_gpu_and_hf_token(
     assert "HF_TOKEN=secret-token" in argv
     assert "PYTORCH_ALLOC_CONF=expandable_segments:True" in argv
     assert "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True" in argv
+
+
+def _gemini_build(tmp_path: Path):
+    staged_audio = tmp_path / "dddddddd.wav"
+    staged_audio.write_bytes(b"x")
+    prepared = [
+        PreparedEntry(
+            audio_hash="d" * 64,
+            source=staged_audio,
+            staged=staged_audio,
+            action="existing",
+            duration_seconds=1.0,
+        )
+    ]
+    workflow = WorkflowConfig(
+        workflow_id="gemini-transcribe",
+        workflow_type="transcription",
+        workflow_label="gemini-transcribe",
+        model_name="gemini-transcribe-1",
+        language="cs",
+    )
+    return build_workflows(
+        prepared,
+        WorkflowRunConfig(output_root=tmp_path / "transcripts"),
+        transcription_jobs=[
+            TranscriptionJob(
+                config=workflow,
+                hashes={hash_component_from_sha(prepared[0].audio_hash)},
+            )
+        ],
+        hashes_for_pyannote_diarization=set(),
+    )
+
+
+def test_build_workflows_gemini_docker_runtime_forwards_the_api_key(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "secret-key")
+    monkeypatch.setattr(
+        "besedy.lib.runtime.backend_runtime.shutil.which", lambda _: "/usr/bin/docker"
+    )
+
+    workflows = _gemini_build(tmp_path)
+
+    assert len(workflows) == 1
+    assert workflows[0].label == "gemini-transcribe-gemini-transcribe-1@lang-cs"
+    argv = list(workflows[0].argv)
+    assert "--gpus" not in argv
+    assert "gemini-transcribe" in argv
+    assert argv[argv.index("--model") + 1] == "gemini-transcribe-1"
+    assert argv[argv.index("--language") + 1] == "cs"
+    assert argv[-1] == str(tmp_path / "dddddddd.wav")
+    assert "GEMINI_API_KEY=secret-key" in argv
+    assert "secret-key" not in _redact_printable_argv(argv)
+
+
+def test_build_workflows_gemini_without_api_key_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(
+        "besedy.lib.runtime.backend_runtime.shutil.which", lambda _: "/usr/bin/docker"
+    )
+
+    with pytest.raises(BackendRuntimeUnavailableError, match="GEMINI_API_KEY"):
+        _gemini_build(tmp_path)
 
 
 def test_build_workflows_whisperx_docker_runtime_forwards_gpu_and_hf_token(

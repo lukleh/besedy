@@ -27,6 +27,14 @@ services:
       dockerfile: backends/qwen3-asr/Dockerfile
     init: true
     gpus: all
+  gemini-transcribe:
+    # Calls the remote Gemini API, so it needs no GPU.
+    image: "${BESEDY_GEMINI_TRANSCRIBE_IMAGE:-besedy/gemini-transcribe:local}"
+    pull_policy: never
+    build:
+      context: ..
+      dockerfile: backends/gemini-transcribe/Dockerfile
+    init: true
   whisperx:
     image: "${BESEDY_WHISPERX_IMAGE:-besedy/whisperx:local}"
     pull_policy: never

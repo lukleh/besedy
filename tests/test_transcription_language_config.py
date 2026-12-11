@@ -8,6 +8,7 @@ import pytest
 
 from besedy.config.settings import _load_config, _load_transcription_workflows
 from besedy.lib.workflow.language import (
+    gemini_language_code,
     language_output_component,
     normalize_config_language,
     qwen_language_code,
@@ -21,7 +22,10 @@ from besedy.lib.workflow.paths import sanitize_model_identifier
 from tests.helpers.workflows import make_workflow_entry
 
 
-@pytest.mark.parametrize("workflow_id", ["faster-whisper", "whisperx", "qwen3-asr", "canary-nemo"])
+@pytest.mark.parametrize(
+    "workflow_id",
+    ["faster-whisper", "whisperx", "qwen3-asr", "canary-nemo", "gemini-transcribe"],
+)
 def test_missing_language_key_defaults_to_explicit_czech_path(workflow_id: str) -> None:
     """A missing language keeps forced-Czech inference and uses the new path."""
     configs = _load_transcription_workflows(
@@ -215,3 +219,33 @@ class TestTranslationLanguageSetting:
 
     def test_comparison_is_case_insensitive(self) -> None:
         assert translation_language_setting("CS", "cs") == "cs"
+
+
+def test_gemini_maps_iso_codes_to_regional_codes() -> None:
+    assert gemini_language_code("cs") == "cs-CZ"
+    assert gemini_language_code(" EN ") == "en-US"
+    assert gemini_language_code(None) is None
+
+
+def test_gemini_rejects_unmapped_language_during_config_load() -> None:
+    with pytest.raises(ValueError, match="Gemini Transcribe has no mapped language 'pt'"):
+        _load_transcription_workflows(
+            {"transcription_workflows": [make_workflow_entry("gemini-transcribe", language="pt")]}
+        )
+
+
+def test_gemini_supports_automatic_detection() -> None:
+    configs = _load_transcription_workflows(
+        {"transcription_workflows": [make_workflow_entry("gemini-transcribe", language="auto")]}
+    )
+
+    assert configs[0].language == "auto"
+    assert configs[0].vad_model is None
+
+
+@pytest.mark.parametrize("field", ["vad_model", "align_model", "strategy"])
+def test_gemini_rejects_local_model_fields(field: str) -> None:
+    with pytest.raises(ValueError, match="takes only model and language"):
+        _load_transcription_workflows(
+            {"transcription_workflows": [make_workflow_entry("gemini-transcribe", **{field: "x"})]}
+        )

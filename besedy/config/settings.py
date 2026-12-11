@@ -232,6 +232,14 @@ def _load_transcription_workflows(
                 raise ValueError(
                     f"transcription_workflows[{idx}] missing align_model for {workflow_id}"
                 )
+        elif workflow_id == "gemini-transcribe":
+            # The remote service segments and aligns by itself, so neither
+            # model is part of this workflow's identity.
+            if strategy or vad_model or align_model:
+                raise ValueError(
+                    f"transcription_workflows[{idx}] {workflow_id} takes only model and language; "
+                    "remove strategy, vad_model and align_model"
+                )
         else:
             if strategy:
                 raise ValueError(

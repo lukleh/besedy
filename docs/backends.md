@@ -1,6 +1,6 @@
 # ML Backends
 
-> **Last Updated:** 2026-10-03
+> **Last Updated:** 2026-12-11
 
 How Besedy's ML backends are deployed and configured.
 
@@ -163,13 +163,43 @@ The full config key reference lives in `besedy.toml.example` and the
 `besedy/config/settings.py` dataclass. This section covers the tuning-sensitive
 parameters.
 
+### Gemini Transcribe (Remote Service)
+
+`gemini-transcribe` is the one backend that runs no model on this host. Its
+worker container uploads each staged recording to Google's Gemini API, waits
+for the transcript and deletes the upload. See
+[ADR 0015](adr/0015-remote-transcription-service.md) for the decision.
+
+- **Audio leaves the host.** Enable it only for recordings that may be sent to
+  Google. Google's paid tier does not use the audio to improve its products;
+  the free tier does.
+- **Off by default.** No example entry enables it. Keep
+  `pipeline_default = false`: ingest fails when a default workflow produces no
+  transcript, so an API outage or an empty balance would block every upload.
+- **Key.** Export `GEMINI_API_KEY` in the shell that runs the pipeline. Without
+  it the workflow reports the backend as unavailable.
+- **Config.** An entry takes `model` (`gemini-transcribe-1`) and `language`
+  only; `vad_model`, `align_model` and `strategy` are rejected.
+- **Output.** The service returns words with timings and no scores, so
+  `confidence` is `null` throughout. Besedy builds the segments: one ends after
+  sentence punctuation, before a pause of more than a second, or at 30 seconds.
+- **Not a transcript-check source.** The check needs the decoded VAD regions
+  that only faster-whisper records ([ADR 0012](adr/0012-correction-data-contract.md)).
+- **Not reproducible.** The model is served by Google and can change behind
+  the same name; a rerun with `--overwrite` may differ.
+- **Cost.** Billed per token by Google; a 3.5 hour recording cost about
+  0.73 USD in December 2026.
+
+Build the image once: `docker compose -f backends/docker-compose.yml build gemini-transcribe`.
+
 ### Transcription Language
 
 Each `[[transcription_workflows]]` entry has its own `language`, an ISO 639
-code. Use `"auto"` for faster-whisper, WhisperX, and Qwen3-ASR to request
-backend language detection. Canary requires a concrete prompt language such as
+code. Use `"auto"` for faster-whisper, WhisperX, Qwen3-ASR, and Gemini
+Transcribe to request backend language detection. Canary requires a concrete prompt language such as
 `"cs"`. Qwen3-ASR expects full language names ("Czech"); the workflow derives
-them from the configured code at the inference boundary.
+them from the configured code at the inference boundary. Gemini Transcribe
+expects a regional code ("cs-CZ"), derived the same way.
 
 Entries that omit `language` default to `"cs"` — the inference behavior every
 workflow had before language became configurable. Automatic detection is always
@@ -239,7 +269,8 @@ artifacts, real caches, and host-resolvable paths.
 ### Backend Matrix
 
 Transcription: `faster-whisper`, `whisperx`, `qwen3-asr`, `nemo` (greedy +
-beam). Diarization: `pyannote`.
+beam). Diarization: `pyannote`. `gemini-transcribe` loads no model, so the
+cold and warm runs do not apply to it; one run with a valid key is enough.
 
 ### Artifact Checks
 

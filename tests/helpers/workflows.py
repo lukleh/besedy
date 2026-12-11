@@ -29,7 +29,9 @@ def make_workflow_entry(workflow_id: str = "faster-whisper", **overrides: Any) -
         "model": "test-model",
         "vad_model": "test-vad",
     }
-    if workflow_id == "canary-nemo":
+    if workflow_id == "gemini-transcribe":
+        del entry["vad_model"]
+    elif workflow_id == "canary-nemo":
         entry["strategy"] = "greedy"
     elif workflow_id == "canary-nemo-beam":
         entry["strategy"] = "beam"
