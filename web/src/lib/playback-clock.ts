@@ -19,7 +19,20 @@ export interface HeldValue<T> {
   subscribe(listener: () => void): () => void;
 }
 
-export type PlaybackClock = HeldValue<number>;
+export interface PlaybackClock extends HeldValue<number> {
+  /**
+   * Whether audio is playing. Starting tells subscribers, so what follows
+   * single words begins at once and not at the next report.
+   */
+  setPlaying(playing: boolean): void;
+  /**
+   * The player's position right now while audio plays, read from the player
+   * the clock was created with. Null when audio is not playing. What follows
+   * single words reads this, since words are spoken faster than times are
+   * reported.
+   */
+  playingTime(): number | null;
+}
 
 function pageHidden(): boolean {
   return typeof document !== "undefined" && document.visibilityState === "hidden";
@@ -68,6 +81,31 @@ export function createHeldValue<T>(
   };
 }
 
-export function createPlaybackClock(initialTime = 0): PlaybackClock {
-  return createHeldValue(initialTime);
+export function createPlaybackClock(
+  initialTime = 0,
+  readPosition?: () => number | null,
+): PlaybackClock {
+  const held = createHeldValue(initialTime);
+  const listeners = new Set<() => void>();
+  let playing = false;
+  return {
+    get: held.get,
+    set: held.set,
+    subscribe(listener) {
+      listeners.add(listener);
+      const unsubscribe = held.subscribe(listener);
+      return () => {
+        listeners.delete(listener);
+        unsubscribe();
+      };
+    },
+    setPlaying(next) {
+      if (next === playing) return;
+      playing = next;
+      if (next && !pageHidden()) for (const listener of [...listeners]) listener();
+    },
+    playingTime() {
+      return playing ? (readPosition?.() ?? null) : null;
+    },
+  };
 }

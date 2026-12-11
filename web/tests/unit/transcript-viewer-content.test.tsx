@@ -207,6 +207,64 @@ describe("TranscriptContent scrolling", () => {
     expect(screen.getByText("earlier")).not.toHaveAttribute("data-playing");
   });
 
+  it("marks each word when it starts while audio plays, between time reports", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    try {
+      const quick: Transcript = {
+        backend: "whisperx",
+        segments: [
+          {
+            text: "a b c",
+            start: 2,
+            end: 3,
+            words: [
+              { word: "a", start: 2, end: 2.1 },
+              { word: "b", start: 2.1, end: 2.2 },
+              { word: "c", start: 2.2, end: 3 },
+            ],
+          },
+        ],
+      };
+      let position = 2;
+      const clock = createPlaybackClock(2, () => position);
+      render(<TranscriptContent transcript={quick} clock={clock} follow />);
+      expect(screen.getByText("a")).toHaveAttribute("data-playing");
+      expect(vi.getTimerCount()).toBe(0);
+
+      // Pressing play starts the wait without a new report.
+      act(() => { clock.setPlaying(true); });
+      expect(vi.getTimerCount()).toBe(1);
+
+      // No new report arrives: a quarter second would pass over "b".
+      position = 2.1;
+      act(() => { vi.advanceTimersByTime(100); });
+      expect(screen.getByText("b")).toHaveAttribute("data-playing");
+      expect(screen.getByText("a")).not.toHaveAttribute("data-playing");
+
+      // The audio trails the timer a little: one short wait more, not a stop.
+      position = 2.19;
+      act(() => { vi.advanceTimersByTime(100); });
+      expect(screen.getByText("b")).toHaveAttribute("data-playing");
+      position = 2.2;
+      act(() => { vi.advanceTimersByTime(20); });
+      expect(screen.getByText("c")).toHaveAttribute("data-playing");
+
+      // Stalled audio is not asked again until the next report.
+      act(() => { vi.advanceTimersByTime(800); });
+      expect(vi.getTimerCount()).toBe(0);
+
+      // Paused audio leaves the mark where the last report put it.
+      act(() => {
+        clock.setPlaying(false);
+        clock.set(2.05);
+      });
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(screen.getByText("a")).toHaveAttribute("data-playing");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("follows the word of the next overlapping segment once the first one ends", () => {
     const overlapping: Transcript = {
       backend: "whisperx",

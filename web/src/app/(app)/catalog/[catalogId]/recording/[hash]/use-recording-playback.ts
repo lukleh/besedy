@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useSearchParams } from "next/navigation";
 import { useAudioPlayback } from "@/contexts/audio-playback-context";
 import { useSession } from "@/contexts/session-context";
@@ -21,6 +21,7 @@ import {
 } from "@/lib/playback-position";
 import { isAtPlaybackEnd } from "@/lib/playback-progress";
 import { createPlaybackClock } from "@/lib/playback-clock";
+import type { AudioPlayerHandle } from "@/components/player/audio-player-types";
 
 export interface RecordingSeekRequest {
   time: number;
@@ -83,7 +84,15 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
   const lastRequestRef = useRef<{ signature: string; sentAt: number } | null>(null);
   // The playback position lives in a clock rather than state, so time updates
   // re-render only what shows the time, not the whole page.
-  const [clock] = useState(() => createPlaybackClock());
+  // The clock reads the player's exact position for what follows single
+  // words, through a handle the player fills in.
+  const [{ clock, playerRef }] = useState(() => {
+    const player: RefObject<AudioPlayerHandle | null> = { current: null };
+    return {
+      clock: createPlaybackClock(0, () => player.current?.getCurrentTime() ?? null),
+      playerRef: player,
+    };
+  });
   const [isPlaying, setIsPlaying] = useState(false);
   const [seekRequest, setSeekRequest] = useState<RecordingSeekRequest | undefined>(undefined);
 
@@ -476,11 +485,12 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
 
   const handlePlayingChange = useCallback((playing: boolean) => {
     isPlayingRef.current = playing;
+    clock.setPlaying(playing);
     setIsPlaying(playing);
     if (!playing) {
       persistCurrentPlaybackPosition();
     }
-  }, [persistCurrentPlaybackPosition]);
+  }, [clock, persistCurrentPlaybackPosition]);
 
   const noteSeek = useCallback((time: number) => {
     playbackSeekedRef.current = true;
@@ -508,6 +518,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
     handlePlayerSeek,
     handlePlayingChange,
     handleSeek,
+    playerRef,
     seekRequest,
     setCurrentTime,
   };
