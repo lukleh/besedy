@@ -9,6 +9,6 @@
  */
 export const CARRIED_OVER_ACTOR_KEY = "system:carried-over";
 
-export function isSystemActor(actorKey: string | null): boolean {
+export function isCarriedOverActor(actorKey: string | null): boolean {
   return actorKey === CARRIED_OVER_ACTOR_KEY;
 }
