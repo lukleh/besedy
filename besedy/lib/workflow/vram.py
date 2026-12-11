@@ -47,6 +47,10 @@ def calculate_parallel_instances(config: WorkflowConfig) -> int:
     Returns:
         Number of parallel instances to run.
     """
+    if config.vram_per_instance_gb <= 0:
+        # A workflow that uses no GPU memory (a remote service) is not sized by VRAM.
+        return config.default_parallel
+
     available_vram = get_available_vram_gb()
     if available_vram is None:
         logging.info(

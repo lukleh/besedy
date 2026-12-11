@@ -25,6 +25,7 @@ from besedy.core.paths import (
     require_valid_hash_stem,
     resolve_project_path,
     resolve_transcripts_root,
+    validate_mono_wav_16k,
 )
 from besedy.lib.data.atomic_io import atomic_write_text
 from besedy.lib.data.transcript_conversion import normalize_segments
@@ -48,7 +49,8 @@ SEGMENT_MAX_SECONDS = 30.0
 # One HTTP request (an upload chunk, a status poll) may take this long.
 HTTP_TIMEOUT_MS = 20 * 60 * 1000
 POLL_SECONDS = 15.0
-# A 3.5 hour recording took under a minute; an hour means it is stuck.
+# For one recording, upload included. A 3.5 hour recording took under a
+# minute; an hour means it is stuck.
 TRANSCRIBE_TIMEOUT_SECONDS = 60 * 60.0
 
 
@@ -121,6 +123,17 @@ def ensure_audio_files(paths: list[Path]) -> list[Path]:
     return resolved
 
 
+def check_staged_audio(paths: list[Path]) -> None:
+    """Reject a file this run could not publish, before any of them is billed."""
+    for audio_path in paths:
+        require_valid_hash_stem(audio_path)
+        try:
+            with wave.open(str(audio_path), "rb") as handle:
+                validate_mono_wav_16k(audio_path, handle.getframerate(), handle.getnchannels())
+        except (wave.Error, EOFError) as exc:
+            raise GeminiTranscribeError(f"{audio_path}: not a readable PCM WAV: {exc}") from exc
+
+
 def wav_duration_seconds(path: Path) -> float:
     """Duration of a staged WAV, from its header (the image has no ffprobe)."""
     with wave.open(str(path), "rb") as handle:
@@ -137,6 +150,7 @@ def _offset_seconds(value: Any) -> float | None:
 def extract_words(interaction: Any) -> list[dict[str, Any]]:
     """Collect the timed words from an interaction's ``word_info`` annotations."""
     words: list[dict[str, Any]] = []
+    untimed = 0
     for step in getattr(interaction, "steps", None) or []:
         for content in getattr(step, "content", None) or []:
             for annotation in getattr(content, "annotations", None) or []:
@@ -145,7 +159,10 @@ def extract_words(interaction: Any) -> list[dict[str, Any]]:
                 start = _offset_seconds(getattr(annotation, "start_offset", None))
                 end = _offset_seconds(getattr(annotation, "end_offset", None))
                 text = (getattr(annotation, "text", None) or "").strip()
-                if start is None or end is None or not text:
+                if not text:
+                    continue
+                if start is None or end is None:
+                    untimed += 1
                     continue
                 words.append(
                     {
@@ -155,6 +172,8 @@ def extract_words(interaction: Any) -> list[dict[str, Any]]:
                         "language_code": getattr(annotation, "language_code", None),
                     }
                 )
+    if untimed:
+        logging.warning("Left out %d word(s) the service returned without timings", untimed)
     return words
 
 
@@ -256,24 +275,37 @@ def transcribe_file(
     if language_code:
         transcription_config["language_codes"] = [language_code]
 
+    deadline = time.monotonic() + TRANSCRIBE_TIMEOUT_SECONDS
     uploaded = client.files.upload(file=str(audio_path))
     try:
-        while getattr(getattr(uploaded, "state", None), "name", "") == "PROCESSING":
+        while (state := getattr(getattr(uploaded, "state", None), "name", "")) == "PROCESSING":
+            if time.monotonic() > deadline:
+                raise GeminiTranscribeError(
+                    f"{audio_path.name}: the upload was still being processed after "
+                    f"{TRANSCRIBE_TIMEOUT_SECONDS:.0f} s"
+                )
             time.sleep(POLL_SECONDS)
             uploaded = client.files.get(name=uploaded.name)
+        if state == "FAILED":
+            raise GeminiTranscribeError(
+                f"{audio_path.name}: the service could not process the upload: "
+                f"{getattr(uploaded, 'error', None)}"
+            )
         interaction = client.interactions.create(
             model=model_name,
             input=[{"type": "audio", "uri": uploaded.uri, "mime_type": uploaded.mime_type}],
             generation_config={"transcription_config": transcription_config},
             background=True,
         )
-        deadline = time.monotonic() + TRANSCRIBE_TIMEOUT_SECONDS
         while interaction.status in ("queued", "in_progress"):
             if time.monotonic() > deadline:
-                client.interactions.cancel(id=interaction.id)
+                try:
+                    client.interactions.cancel(id=interaction.id)
+                except Exception as exc:  # report the timeout, not the failed cancel
+                    logging.warning("Could not cancel interaction %s: %s", interaction.id, exc)
                 raise GeminiTranscribeError(
-                    f"{audio_path.name}: no result after {TRANSCRIBE_TIMEOUT_SECONDS:.0f} s; "
-                    f"cancelled interaction {interaction.id}"
+                    f"{audio_path.name}: no result after {TRANSCRIBE_TIMEOUT_SECONDS:.0f} s "
+                    f"(interaction {interaction.id})"
                 )
             time.sleep(POLL_SECONDS)
             interaction = client.interactions.get(interaction.id)
@@ -308,6 +340,7 @@ def main() -> int:
     )
 
     audio_files = ensure_audio_files(args.audio)
+    check_staged_audio(audio_files)
     default_config = select_transcription_workflow(
         WORKFLOW_ID,
         model_name=args.model,

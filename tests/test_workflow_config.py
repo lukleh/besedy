@@ -393,6 +393,15 @@ class TestVramCalculation:
             # 16GB * 0.9 = 14.4GB usable, 14.4 / 4 = 3.6 -> 3 instances
             assert result == 3
 
+    def test_calculate_parallel_instances_without_gpu_memory(self):
+        """A workflow that uses no VRAM keeps its default parallelism."""
+        config = make_workflow_config(
+            workflow_id="gemini-transcribe", vram_per_instance_gb=0.0, default_parallel=1
+        )
+
+        with patch("besedy.lib.workflow.vram.get_available_vram_gb", return_value=16.0):
+            assert calculate_parallel_instances(config) == 1
+
     def test_calculate_parallel_instances_minimum_one(self):
         """calculate_parallel_instances returns at least 1."""
         config = get_workflow_config("canary-nemo")
