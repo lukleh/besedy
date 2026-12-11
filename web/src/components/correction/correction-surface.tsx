@@ -318,6 +318,13 @@ export function CorrectionSurface({
     };
   }, []);
 
+  // The audio's exact position while it plays, for the word highlight: time
+  // updates arrive about four times a second, slower than words are spoken.
+  const readPlayingTime = useCallback(
+    () => (playingRef.current ? (playerRef.current?.getCurrentTime() ?? null) : null),
+    []
+  );
+
   // The player re-subscribes its media listeners whenever these change, which
   // would also drop its frame-precise excerpt stop, so they stay stable and
   // read the current rate from a ref instead of closing over it.
@@ -1266,6 +1273,7 @@ export function CorrectionSurface({
               playRequested={playRequested}
               onTogglePlay={() => toggleSpanPlayback(selected)}
               subscribeTime={subscribeTime}
+              readPlayingTime={readPlayingTime}
               rate={rate}
               onPlayRange={(start, end) => playRange(selected, start, end)}
               onRegion={(direction) => playRegion(selected, direction)}

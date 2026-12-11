@@ -476,11 +476,12 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
 
   const handlePlayingChange = useCallback((playing: boolean) => {
     isPlayingRef.current = playing;
+    clock.setPlaying(playing);
     setIsPlaying(playing);
     if (!playing) {
       persistCurrentPlaybackPosition();
     }
-  }, [persistCurrentPlaybackPosition]);
+  }, [clock, persistCurrentPlaybackPosition]);
 
   const noteSeek = useCallback((time: number) => {
     playbackSeekedRef.current = true;

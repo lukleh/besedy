@@ -67,4 +67,28 @@ describe("createPlaybackClock", () => {
     unsubscribeSecond();
     expect(removeListener).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
   });
+
+  it("runs on between reports while audio plays, for no longer than reports are apart", () => {
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    const clock = createPlaybackClock();
+    clock.set(10);
+    expect(clock.playingTime()).toBeNull();
+
+    clock.setPlaying(true);
+    now.mockReturnValue(1100);
+    expect(clock.playingTime()).toBeCloseTo(10.1);
+
+    now.mockReturnValue(1250);
+    clock.set(10.25);
+    now.mockReturnValue(1300);
+    expect(clock.playingTime()).toBeCloseTo(10.3);
+
+    // No report for a long time: the audio has stalled, not played on.
+    now.mockReturnValue(5000);
+    expect(clock.playingTime()).toBeCloseTo(10.55);
+
+    clock.setPlaying(false);
+    expect(clock.playingTime()).toBeNull();
+    expect(clock.get()).toBe(10.25);
+  });
 });

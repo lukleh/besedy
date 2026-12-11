@@ -18,6 +18,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { usePlaybackTime } from "@/hooks/use-playback-time";
 import { createPlaybackClock, type PlaybackClock } from "@/lib/playback-clock";
+import { secondsToWordChange, stalledBefore, wordFollowDelay, wordIndexAt } from "@/lib/word-follow";
 import { createTranscriptPlayhead } from "@/lib/transcript-playhead";
 import { formatTimestamp } from "@/lib/utils";
 import {
@@ -698,6 +699,9 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
   // rendered: it changes a few times a second, and re-rendering the row for
   // each word cost more than the change itself. Nothing runs on time updates
   // within a word. Becoming the followed row subscribes again, which reports.
+  // Times are reported about four times a second, slower than words are
+  // spoken, so while audio plays one timer also waits for the moment the word
+  // changes; a short word is then marked too, and on time.
   const textRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const row = rowElementRef.current;
@@ -712,23 +716,37 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
     }
     let playing = -1;
     let word: Element | null = null;
-    const mark = () => {
-      const time = clock.get();
-      const index =
-        time < segment.start || time >= segment.end
-          ? -1
-          : words.findIndex((w) => time >= w.start && time < w.end);
-      if (index === playing) return;
-      playing = index;
-      word?.removeAttribute("data-playing");
-      word = index >= 0 ? row.querySelector(`[data-word="${index}"]`) : null;
-      word?.setAttribute("data-playing", "");
-      report(word);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let awaited: number | null = null;
+    const mark = (fromTimer = false) => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      const playingTime = clock.playingTime();
+      const time = playingTime ?? clock.get();
+      const inside = time >= segment.start && time < segment.end;
+      const index = inside ? wordIndexAt(words, time) : -1;
+      if (index !== playing) {
+        playing = index;
+        word?.removeAttribute("data-playing");
+        word = index >= 0 ? row.querySelector(`[data-word="${index}"]`) : null;
+        word?.setAttribute("data-playing", "");
+        report(word);
+      }
+      // Nothing is drawn while the page is hidden; the clock reports again
+      // when it is shown.
+      const stalled = fromTimer && stalledBefore(awaited, time);
+      awaited = null;
+      if (playingTime === null || stalled || !inside || document.visibilityState === "hidden") return;
+      const wait = secondsToWordChange(words, time);
+      if (wait === null) return;
+      awaited = time + wait;
+      timer = setTimeout(() => mark(true), wordFollowDelay(wait));
     };
     mark();
-    const unsubscribe = clock.subscribe(mark);
+    const unsubscribe = clock.subscribe(() => mark());
     return () => {
       unsubscribe();
+      if (timer !== null) clearTimeout(timer);
       word?.removeAttribute("data-playing");
     };
   }, [clock, segment, withWords, followed, onFollow]);

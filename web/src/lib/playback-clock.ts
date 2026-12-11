@@ -19,7 +19,20 @@ export interface HeldValue<T> {
   subscribe(listener: () => void): () => void;
 }
 
-export type PlaybackClock = HeldValue<number>;
+export interface PlaybackClock extends HeldValue<number> {
+  /** Whether audio is playing, so `playingTime` can run on between reports. */
+  setPlaying(playing: boolean): void;
+  /**
+   * The position right now while audio plays at normal speed: the last
+   * reported time plus the time passed since, for no longer than reports
+   * are apart. Null when audio is not playing. What follows single words
+   * reads this, since words are spoken faster than times are reported.
+   */
+  playingTime(): number | null;
+}
+
+/** A report is due this often; past it the audio has stalled, not played on. */
+const REPORT_GAP_SECONDS = 0.3;
 
 function pageHidden(): boolean {
   return typeof document !== "undefined" && document.visibilityState === "hidden";
@@ -69,5 +82,23 @@ export function createHeldValue<T>(
 }
 
 export function createPlaybackClock(initialTime = 0): PlaybackClock {
-  return createHeldValue(initialTime);
+  const held = createHeldValue(initialTime);
+  let playing = false;
+  let reportedAt = 0;
+  return {
+    get: held.get,
+    subscribe: held.subscribe,
+    set(time) {
+      reportedAt = performance.now();
+      held.set(time);
+    },
+    setPlaying(next) {
+      playing = next;
+      reportedAt = performance.now();
+    },
+    playingTime() {
+      if (!playing) return null;
+      return held.get() + Math.min((performance.now() - reportedAt) / 1000, REPORT_GAP_SECONDS);
+    },
+  };
 }

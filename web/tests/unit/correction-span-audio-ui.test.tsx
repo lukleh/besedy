@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
@@ -26,7 +27,11 @@ const SPAN: SpanView = {
   machineWords: [{ word: "Dnes", start: 10.4, end: 10.9 }],
 };
 
-function setup(overrides: Partial<AudioPlayerControls> = {}, playRequested = false) {
+function setup(
+  overrides: Partial<AudioPlayerControls> = {},
+  playRequested = false,
+  props: Partial<ComponentProps<typeof CorrectionSpanAudio>> = {}
+) {
   const listeners = new Set<(time: number) => void>();
   const subscribeTime: TimeSubscription = (listener) => {
     listeners.add(listener);
@@ -59,6 +64,7 @@ function setup(overrides: Partial<AudioPlayerControls> = {}, playRequested = fal
         onRegion={vi.fn()}
         onBack={vi.fn()}
         onCycleRate={vi.fn()}
+        {...props}
       />
     </NextIntlClientProvider>
   );
@@ -163,6 +169,49 @@ describe("CorrectionSpanAudio controls", () => {
     expect(screen.getByRole("button", { name: "Resume span" })).toBeInTheDocument();
     publish(11);
     expect(word).not.toHaveClass("bg-primary/20");
+  });
+
+  it("lights each word when it starts while audio plays, between time updates", () => {
+    vi.useFakeTimers();
+    try {
+      let position: number | null = 10.4;
+      const { publish } = setup({}, true, {
+        span: {
+          ...SPAN,
+          machineWords: [
+            { word: "Dnes", start: 10.4, end: 10.5 },
+            { word: "je", start: 10.5, end: 10.6 },
+            { word: "hezky", start: 10.6, end: 11.4 },
+          ],
+        },
+        readPlayingTime: () => position,
+      });
+      publish(10.4);
+      expect(screen.getByRole("button", { name: "Dnes" })).toHaveClass("bg-primary/20");
+
+      // No time update arrives: a quarter second would pass over "je".
+      position = 10.5;
+      act(() => { vi.advanceTimersByTime(100); });
+      expect(screen.getByRole("button", { name: "je" })).toHaveClass("bg-primary/20");
+      expect(screen.getByRole("button", { name: "Dnes" })).not.toHaveClass("bg-primary/20");
+      position = 10.6;
+      act(() => { vi.advanceTimersByTime(100); });
+      expect(screen.getByRole("button", { name: "hezky" })).toHaveClass("bg-primary/20");
+
+      // Stalled audio is not asked again until the next time update.
+      position = 10.7;
+      act(() => { vi.advanceTimersByTime(800); });
+      expect(screen.getByRole("button", { name: "hezky" })).toHaveClass("bg-primary/20");
+      expect(vi.getTimerCount()).toBe(0);
+
+      // Paused: the update's own time decides, and nothing waits.
+      position = null;
+      publish(10.45);
+      expect(screen.getByRole("button", { name: "Dnes" })).toHaveClass("bg-primary/20");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reports a terminal failure and retries only on request", () => {
