@@ -1,8 +1,8 @@
 "use client";
 
-// A bar over the whole recording, coloured by what each stretch still needs.
-// It shows where the gaps and the disputes are, which a list of several
-// hundred segments cannot, and a click on it jumps there.
+// A bar over the whole recording: every segment at its own place, coloured by
+// what it still needs. It shows where the gaps and the disputes are, which a
+// list of several hundred segments cannot, and a click on it jumps there.
 
 import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
@@ -10,61 +10,58 @@ import { formatClock } from "@/lib/correction/format";
 import type { PresentPerson, SpanState, StripSpan } from "./correction-types";
 import { PersonChip } from "./person-chip";
 
-const BUCKETS = 240;
-
-/**
- * What a bucket shows when spans of different states share it: the state that
- * still wants somebody, most urgent first. A stretch only looks finished when
- * everything in it is.
- */
-const URGENCY: SpanState[] = ["needs_attention", "not_reviewed", "needs_second_approval", "done"];
-
 const COLOURS: Record<SpanState, string> = {
   needs_attention: "bg-destructive",
-  not_reviewed: "bg-muted-foreground/25",
+  // Opaque, so that two unchecked segments sharing a pixel do not look darker.
+  not_reviewed: "bg-[color-mix(in_oklab,var(--muted-foreground)_25%,var(--muted))]",
   needs_second_approval: "bg-amber-500",
   done: "bg-emerald-600",
 };
 
-export interface StripBucket {
-  state: SpanState | null;
-  /**
-   * Where a click lands: the first span of the state the bucket shows, so a
-   * click on a red stretch opens the disputed span, not a finished neighbour.
-   */
-  spanId: string | null;
-}
+/**
+ * Which segment shows where two of them share a pixel. A segment is never
+ * drawn narrower than MIN_WIDTH_PX, so on a long recording or a narrow screen
+ * it reaches over the ones after it. A dispute or a single approval among
+ * unchecked segments stays visible, and so does an unchecked segment among
+ * finished ones: a stretch only looks finished when everything in it is.
+ */
+const LAYER: Record<SpanState, string> = {
+  needs_attention: "z-30",
+  needs_second_approval: "z-20",
+  not_reviewed: "z-10",
+  done: "z-0",
+};
 
-/** Pure, so the colouring a person relies on is testable without rendering. */
-export function bucketStrip(
-  spans: readonly StripSpan[],
-  totalSeconds: number,
-  bucketCount = BUCKETS
-): StripBucket[] {
-  const buckets: StripBucket[] = Array.from({ length: bucketCount }, () => ({
-    state: null,
-    spanId: null,
-  }));
-  if (totalSeconds <= 0) return buckets;
+const MIN_WIDTH_PX = 2;
 
-  for (const span of spans) {
-    const first = Math.min(bucketCount - 1, Math.floor((span.startSeconds / totalSeconds) * bucketCount));
-    // A span ending exactly on a bucket edge does not reach into the next one.
-    const last = Math.min(
-      bucketCount - 1,
-      Math.max(first, Math.ceil((span.endSeconds / totalSeconds) * bucketCount) - 1)
-    );
+/**
+ * A pause up to this long is drawn as part of the segment before it, so the
+ * breaths between segments do not stripe the bar. A longer silence stays empty.
+ */
+const JOINED_PAUSE_SECONDS = 10;
 
-    for (let index = first; index <= last; index += 1) {
-      const bucket = buckets[index];
-      if (bucket.state === null || URGENCY.indexOf(span.state) < URGENCY.indexOf(bucket.state)) {
-        bucket.state = span.state;
-        bucket.spanId = span.spanId;
-      }
-    }
-  }
-
-  return buckets;
+/**
+ * Where a segment lies on the bar, as CSS. The left edge stops short of the
+ * bar's end so that the minimum width of the last segment is not cut off.
+ * Pure, so the layout a person relies on is testable without rendering.
+ */
+export function stripPlacement(
+  span: Pick<StripSpan, "startSeconds" | "endSeconds">,
+  /** Where the segment after it starts; null for the last one */
+  nextStartSeconds: number | null,
+  totalSeconds: number
+): { left: string; width: string; minWidth: number } {
+  const percent = (seconds: number) => Math.min(Math.max((seconds / totalSeconds) * 100, 0), 100);
+  const joined =
+    nextStartSeconds !== null && nextStartSeconds - span.endSeconds <= JOINED_PAUSE_SECONDS
+      ? Math.max(nextStartSeconds, span.endSeconds)
+      : span.endSeconds;
+  const left = percent(span.startSeconds);
+  return {
+    left: `min(${left}%, calc(100% - ${MIN_WIDTH_PX}px))`,
+    width: `${Math.max(percent(joined) - left, 0)}%`,
+    minWidth: MIN_WIDTH_PX,
+  };
 }
 
 interface CorrectionStripProps {
@@ -99,7 +96,6 @@ const NOBODY: readonly PresentPerson[] = [];
 export function CorrectionStrip({ spans, selectedOrdinal, present = NOBODY, onJump }: CorrectionStripProps) {
   const t = useTranslations("correction.strip");
   const total = useMemo(() => spans.reduce((max, span) => Math.max(max, span.endSeconds), 0), [spans]);
-  const buckets = useMemo(() => bucketStrip(spans, total), [spans, total]);
   const byId = useMemo(() => new Map(spans.map((span) => [span.spanId, span])), [spans]);
   const selected = selectedOrdinal === null ? null : spans.find((span) => span.ordinal === selectedOrdinal);
   const markers = useMemo(() => presenceMarkers(present), [present]);
@@ -156,35 +152,33 @@ export function CorrectionStrip({ spans, selectedOrdinal, present = NOBODY, onJu
       <div
         role="group"
         aria-label={t("label")}
-        className="relative flex h-6 w-full cursor-pointer overflow-hidden rounded-md bg-muted"
+        className="relative isolate h-6 w-full cursor-pointer overflow-hidden rounded-md bg-muted"
       >
-        {buckets.map((bucket, index) => (
+        {spans.map((span, index) => (
           <button
             // The strip is a pointer shortcut; the list and the next button
             // stay the keyboard route, so these are not tab stops.
-            key={index}
+            key={span.spanId}
             type="button"
             tabIndex={-1}
             aria-hidden="true"
-            title={formatClock((index / buckets.length) * total)}
-            data-state={bucket.state ?? "empty"}
-            className={`h-full flex-1 ${bucket.state ? COLOURS[bucket.state] : ""}`}
-            onClick={() => {
-              const target = bucket.spanId ? byId.get(bucket.spanId) : undefined;
-              if (target) onJump(target);
-            }}
+            title={formatClock(span.startSeconds)}
+            data-state={span.state}
+            className={`absolute top-0 h-full ${COLOURS[span.state]} ${LAYER[span.state]}`}
+            style={stripPlacement(span, spans[index + 1]?.startSeconds ?? null, total)}
+            onClick={() => onJump(span)}
           />
         ))}
         {markers.map((marker) => (
           <div
             key={marker.spanId}
-            className="pointer-events-none absolute top-0 h-full w-0.5 bg-sky-600"
+            className="pointer-events-none absolute top-0 z-40 h-full w-0.5 bg-sky-600"
             style={{ left: `${(marker.startSeconds / total) * 100}%` }}
           />
         ))}
         {selected && (
           <div
-            className="pointer-events-none absolute top-0 h-full w-0.5 bg-foreground"
+            className="pointer-events-none absolute top-0 z-40 h-full w-0.5 bg-foreground"
             style={{ left: `${(selected.startSeconds / total) * 100}%` }}
             data-testid="correction-strip-marker"
           />
