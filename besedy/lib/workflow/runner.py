@@ -31,6 +31,7 @@ from besedy.lib.subprocess_utils import (
 )
 from besedy.lib.workflow.common import WorkflowCommand
 from besedy.lib.workflow.config import WorkflowConfig, get_workflow_config
+from besedy.lib.workflow.gemini_vocabulary import load_vocabulary
 from besedy.lib.workflow.paths import path_builder, sanitize_model_identifier
 from besedy.lib.workflow.vram import calculate_parallel_instances
 
@@ -474,9 +475,14 @@ def build_workflows(
                 str(cfg.model_name),
                 "--language",
                 cfg.language,
-                "--audio",
-                *staged_paths,
             ]
+            gemini_inputs = list(staged_paths)
+            if cfg.vocabulary_file:
+                # Reject an unusable list here, before anything is uploaded.
+                load_vocabulary(Path(cfg.vocabulary_file))
+                gemini_argv += ["--vocabulary-file", cfg.vocabulary_file]
+                gemini_inputs.append(cfg.vocabulary_file)
+            gemini_argv += ["--audio", *staged_paths]
 
             process = build_python_backend_process(
                 backend_id="gemini-transcribe",
@@ -485,7 +491,7 @@ def build_workflows(
                 script_args=gemini_argv,
                 docker_service="gemini-transcribe",
                 extra_env=gemini_env,
-                input_paths=_as_path_args(*staged_paths),
+                input_paths=_as_path_args(*gemini_inputs),
                 output_paths=_as_path_args(workflow_root),
             )
             workflows.append(

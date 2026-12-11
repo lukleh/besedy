@@ -179,8 +179,16 @@ for the transcript and deletes the upload. See
   transcript, so an API outage or an empty balance would block every upload.
 - **Key.** Export `GEMINI_API_KEY` in the shell that runs the pipeline. Without
   it the workflow reports the backend as unavailable.
-- **Config.** An entry takes `model` (`gemini-transcribe-1`) and `language`
-  only; `vad_model`, `align_model` and `strategy` are rejected.
+- **Config.** An entry takes `model` (`gemini-transcribe-1`), `language` and
+  an optional `vocabulary_file`; `vad_model`, `align_model` and `strategy` are
+  rejected.
+- **Vocabulary.** `vocabulary_file` names a UTF-8 text file of names and terms
+  the service should favour: one per line, written as it should appear, at
+  most 1,000; blank lines and lines starting with `#` are ignored. A relative
+  path is relative to `besedy.toml`. The list is a hint, not a dictionary. Each
+  transcript records the number of terms and a SHA-256 of the list in
+  `meta.generation_params`. Changing the list does not change the output
+  folder, so existing transcripts are redone only with `--overwrite`.
 - **Output.** The service returns words with timings and no scores, so
   `confidence` is `null` throughout. Besedy builds the segments: one ends after
   sentence punctuation, before a pause of more than a second, or at 30 seconds.

@@ -158,6 +158,10 @@ expected_default = false
 # workflow_label = "gemini-transcribe"
 # model = "gemini-transcribe-1"
 # language = "cs"
+# Optional: text file of names and terms to bias recognition towards, one per
+# line (at most 1000; "#" starts a comment line). A relative path is relative
+# to this file.
+# vocabulary_file = "gemini-vocabulary.txt"
 # pipeline_default = false
 # expected_default = false
 

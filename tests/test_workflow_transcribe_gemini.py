@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from besedy.lib.validation.schema import validate_canonical_schema
+from besedy.lib.workflow.gemini_vocabulary import VocabularyFileError, load_vocabulary
 from besedy.workflows import transcribe_gemini as gemini_module
 from besedy.workflows.transcribe_gemini import (
     GeminiTranscribeError,
@@ -400,3 +401,60 @@ def test_main_rejects_text_without_word_timings(
 ) -> None:
     with pytest.raises(GeminiTranscribeError, match="without word timings"):
         _drive_main(monkeypatch, tmp_path, _interaction([], text="Dobrý den."))
+
+
+def test_load_vocabulary_skips_comments_blanks_and_repeats(tmp_path: Path) -> None:
+    path = tmp_path / "terms.txt"
+    path.write_text("# Names\nNovák\n\n  Horní Lhota  \nNovák\n", encoding="utf-8")
+    assert load_vocabulary(path) == ["Novák", "Horní Lhota"]
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [("# nothing\n", "lists no terms"), ("\n".join(f"t{i}" for i in range(1001)), "at most 1000")],
+)
+def test_load_vocabulary_rejects_an_unusable_list(
+    tmp_path: Path, content: str, message: str
+) -> None:
+    path = tmp_path / "terms.txt"
+    path.write_text(content, encoding="utf-8")
+    with pytest.raises(VocabularyFileError, match=message):
+        load_vocabulary(path)
+    with pytest.raises(VocabularyFileError, match="Cannot read"):
+        load_vocabulary(tmp_path / "missing.txt")
+
+
+def test_transcribe_file_sends_the_vocabulary(tmp_path: Path) -> None:
+    client = FakeClient([_interaction(WORDS)])
+
+    transcribe_file(
+        client,
+        tmp_path / "a.wav",
+        model_name="gemini-transcribe-1",
+        language_code="cs-CZ",
+        vocabulary=["Novák"],
+    )
+
+    config = client.created[0]["generation_config"]["transcription_config"]
+    assert config["custom_vocabulary"] == ["Novák"]
+
+
+def test_build_payload_records_which_vocabulary_was_used(tmp_path: Path) -> None:
+    audio = _write_wav(tmp_path / f"{AUDIO_HASH}.wav")
+    words = extract_words(_interaction(WORDS))
+
+    def params(vocabulary: list[str] | None) -> dict:
+        payload = build_payload(
+            audio,
+            model_name="gemini-transcribe-1",
+            language="cs",
+            language_code="cs-CZ",
+            words=words,
+            usage=None,
+            vocabulary=vocabulary,
+        )
+        return payload["meta"]["generation_params"]
+
+    assert params(["Novák"])["vocabulary_terms"] == 1
+    assert len(params(["Novák"])["vocabulary_sha256"]) == 64
+    assert "vocabulary_terms" not in params(None)
