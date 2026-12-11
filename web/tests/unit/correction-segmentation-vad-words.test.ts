@@ -131,6 +131,26 @@ describe('spans for a source that carries VAD regions but no decoded chunks', ()
     }
   });
 
+  it('leaves out words said where no speech was detected', () => {
+    const { spans } = segmentTranscript(
+      transcript(
+        [
+          [2, 6],
+          [20, 26],
+        ],
+        [
+          [word('early', 0.5, 0.8), word('One.', 2.5, 3)],
+          [word('edge', 7, 7.2), word('quiet', 10, 10.5), word('question?', 11, 11.4)],
+          [word('Two.', 21, 22), word('late', 27.5, 28)],
+        ],
+      ),
+    );
+    // A second from speech is still placed; further away is no span's audio
+    expect(spans.map((span) => span.text)).toEqual(['One. edge', 'Two.']);
+    expect(spans.map((span) => span.wordIndices)).toEqual([[1, 2], [5]]);
+    expect(spans[0].words.map((w) => w.word)).toEqual(['One.', 'edge']);
+  });
+
   it('refuses a segment whose text has no words to place', () => {
     const source = transcript(REGIONS, [[word('a', 1, 2)]]);
     for (const words of [[], [{ word: ' ', start: 1, end: 2 }], undefined]) {

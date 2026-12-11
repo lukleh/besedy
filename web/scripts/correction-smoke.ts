@@ -2477,8 +2477,20 @@ async function main() {
         spans[0].machineWords[2]?.end === 5 && spans[0].endSeconds === 5 && spans[1].startSeconds === 6,
         spans[0].machineWords
       );
-      check("the same source cannot be prepared twice",
-        (await prepare(REMOTE_BACKEND, "again")) === "WORKSPACE_EXISTS" && (await liveId()) === prepared.id);
+      check("without a reason the same source is refused a second time",
+        (await prepare(REMOTE_BACKEND)) === "WORKSPACE_EXISTS" && (await liveId()) === prepared.id);
+      const again = await prepare(REMOTE_BACKEND, "prepared again");
+      const firstRound = await prisma.transcriptWorkspace.findUniqueOrThrow({ where: { id: prepared.id } });
+      check(
+        "with a reason the same source is prepared again and the earlier workspace archived",
+        typeof again !== "string" &&
+          again.id !== prepared.id &&
+          firstRound.status === "ARCHIVED" &&
+          firstRound.archiveReason === "prepared again" &&
+          (await liveId()) === again.id,
+        again
+      );
+      const current = typeof again === "string" ? prepared : again;
 
       const manifestStatus = (workspaceId: string) =>
         JSON.parse(
@@ -2489,7 +2501,7 @@ async function main() {
         ).status as string;
       check(
         "the manifests follow: the replaced one archived, the new one active",
-        manifestStatus(restarted.id) === "archived" && manifestStatus(prepared.id) === "active"
+        manifestStatus(restarted.id) === "archived" && manifestStatus(current.id) === "active"
       );
 
       // Two identical calls at once: the archive and the new workspace are one
@@ -2513,7 +2525,7 @@ async function main() {
         where: { audioHash: AUDIO_HASH, status: "ACTIVE" },
         select: { id: true, sourceBackend: true },
       });
-      const previous = await prisma.transcriptWorkspace.findUniqueOrThrow({ where: { id: prepared.id } });
+      const previous = await prisma.transcriptWorkspace.findUniqueOrThrow({ where: { id: current.id } });
       check(
         "of two simultaneous replacements exactly one wins",
         winners.length === 1 &&

@@ -181,8 +181,9 @@ export interface StartWorkspaceInput {
   /** Start from this backend's transcript rather than the default one */
   sourceBackend?: string | null;
   /**
-   * Archive a live workspace built on another source to make room. Without
-   * it an existing workspace refuses the start, as always.
+   * Archive the live workspace to make room, whatever it was built on: another
+   * source, or the same one prepared again after the source or the span rule
+   * changed. Without it an existing workspace refuses the start, as always.
    */
   replaceExisting?: { reason: string } | null;
 }
@@ -220,7 +221,7 @@ export async function startWorkspace(input: StartWorkspaceInput): Promise<Worksp
 
   const existing = await prisma.transcriptWorkspace.findFirst({
     where: { workflowGroupId: catalogId, audioHash, status: "ACTIVE" },
-    select: { id: true, sourceBackend: true },
+    select: { id: true },
   });
   if (existing && !input.replaceExisting) {
     throw new CorrectionError("WORKSPACE_EXISTS", "Correction has already been started for this recording");
@@ -233,9 +234,6 @@ export async function startWorkspace(input: StartWorkspaceInput): Promise<Worksp
   const backend = input.sourceBackend ?? (await resolveConfiguredDefaultBackend(transcriptsPath, audioHash));
   if (!backend) {
     throw new CorrectionError("SOURCE_MISSING", "This recording has no machine transcript to correct");
-  }
-  if (existing && existing.sourceBackend === backend) {
-    throw new CorrectionError("WORKSPACE_EXISTS", `Correction has already been started from ${backend}`);
   }
   if (!input.sourceBackend && input.expectedBackend && input.expectedBackend !== backend) {
     throw new CorrectionError(

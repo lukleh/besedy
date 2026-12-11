@@ -286,7 +286,7 @@ source registration is an explicit operator command; see
 | POST | `/api/internal/ingest/:intakeId/complete` | Job service bearer | Worker completion callback; re-syncs the catalog on success |
 | POST | `/api/internal/ingest/:intakeId/progress` | Job service bearer | Worker step report for an active ingest or removal; display only |
 | POST | `/api/internal/correction/index-sync/complete` | Job service bearer | Worker report after a correction index sync; moves the publication pointers once search holds the text |
-| POST | `/api/internal/correction/prepare` | Job service bearer | Start a recording's transcript check from a named machine transcript (`catalogId`, `audioHash`, `sourceBackend`, optional `archiveReason` to replace a workspace built on another source) |
+| POST | `/api/internal/correction/prepare` | Job service bearer | Start a recording's transcript check from a named machine transcript (`catalogId`, `audioHash`, `sourceBackend`, optional `archiveReason` to archive the recording's live workspace and replace it) |
 
 See [recording-ingest.md](recording-ingest.md) for the end-to-end flow.
 

@@ -79,6 +79,42 @@ way (ADR 0006).
 - People still start a check from the default transcript; choosing a source
   is an operator's act.
 
+## Amendment: words outside detected speech, and preparing a source again
+
+The first workspaces built this way showed text in the wrong span, for two
+reasons.
+
+**The service writes speech the VAD did not mark.** Quiet questions from the
+audience are in its transcript although no region covers them. Sent to the
+nearest region, those words appeared in a span whose audio does not hold them.
+On three recordings this was 0.1%, 0.3% and 3.4% of the words, and up to 11%
+of the spans. A decoded source cannot have such words: the model is only given
+the regions.
+
+**The service's word times are sometimes wrong.** Runs of words share one
+time, and stretches run several seconds late: of the words faster-whisper
+wrote as well, 4 to 5% were more than a second from faster-whisper's time for
+them, some by 25 s.
+
+The decision is amended as follows.
+
+- **A word that starts more than one second from every region goes to no
+  span,** and neither do the untimed words after it. Up to a second, it still
+  goes to the nearest region, which covers a late or early time at a region's
+  edge. That speech is then not part of the check, exactly as for a decoded
+  source. The frozen source still holds the words. This changes where the
+  words of a source without decoded chunks are placed and nothing about the
+  audio cut, so the segmentation version stays; workspaces built on such a
+  source before the change are prepared again.
+- **Word times are the writer's responsibility,** like the regions. The cut
+  trusts each word's start. Whoever supplies `vad_segments` may also correct
+  the word times, for example from another transcript of the same audio; the
+  cut does not look at a second transcript.
+- **A prepare call with a reason replaces the live workspace whatever it was
+  built on,** including the same source prepared again after the transcript
+  or the placement rule changed. Without a reason an existing workspace still
+  refuses the call.
+
 ## Not decided here
 
 - Which backend writes `vad_segments`, and when. The remote worker does not

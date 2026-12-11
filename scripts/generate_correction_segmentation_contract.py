@@ -475,10 +475,30 @@ vad_case(
     [[("first", None, None), ("timed", 15, 15.5), ("untimed", "x", 16), ("last.", 34, 35)]],
 )
 vad_case(
-    "vad_words_outside_all_regions",
-    "Words before the first region and after the last one go to those regions.",
+    "vad_words_just_outside_all_regions",
+    "Words that start up to a second before the first region or after the last one go to those "
+    "regions.",
     VAD_REGIONS,
-    [[("before", 0.2, 0.5), ("after", 40, 41)]],
+    [[("before", 0.2, 0.5), ("after", 37, 38)]],
+)
+vad_case(
+    "vad_word_far_from_speech_goes_to_no_span",
+    "A word that starts more than a second from every region was said where no speech was "
+    "detected, so no span's audio holds it. It goes to no span, before the first region, in a "
+    "long pause and after the last region alike; a word exactly a second away is still placed.",
+    [(2, 6), (20, 26)],
+    [
+        [("early", 0.5, 0.8), ("One.", 2.5, 3)],
+        [("edge", 7, 7.2), ("quiet", 10, 10.5), ("question?", 11, 11.4)],
+        [("Two.", 21, 22), ("late", 27.5, 28)],
+    ],
+)
+vad_case(
+    "vad_untimed_word_after_left_out_word",
+    "A word without a time stays with the word before it, so after a word that goes to no span "
+    "it goes to none either, until the next timed word.",
+    [(2, 6), (20, 26)],
+    [[("One.", 2.5, 3), ("quiet", 10, 10.5), ("untimed", None, None), ("Two.", 21, 22)]],
 )
 vad_case(
     "vad_seconds_round_to_samples",
@@ -572,7 +592,8 @@ doc = {
     "description": (
         "Correction spans cut from VAD regions (ADR 0012): from the chunks a transcript was decoded in, "
         "or, for a source that only carries the regions as vad_segments, with its words placed by their "
-        "start. besedy/lib/correction_segmentation.py "
+        "start and those said more than a second from every region left out. "
+        "besedy/lib/correction_segmentation.py "
         "and web/src/lib/correction/segmentation.ts must both turn every case's transcript into its "
         "expected output; tests/test_correction_segmentation.py and "
         "web/tests/unit/correction-segmentation-contract.test.ts check that. Change all three together "

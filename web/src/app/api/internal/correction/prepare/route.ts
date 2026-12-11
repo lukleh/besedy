@@ -17,7 +17,7 @@ const PrepareSchema = z
     audioHash: HashSchema,
     /** The transcript to build the workspace on, as `<workflow>/<output component>` */
     sourceBackend: z.string().trim().min(3).max(255),
-    /** Archives a live workspace built on another source; without it that workspace refuses the start */
+    /** Archives the recording's live workspace, whatever it was built on; without it that workspace refuses the start */
     archiveReason: z.string().trim().min(1).max(500).optional(),
   })
   .strict();

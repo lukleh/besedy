@@ -1,5 +1,5 @@
 {
-  "description": "Correction spans cut from VAD regions (ADR 0012): from the chunks a transcript was decoded in, or, for a source that only carries the regions as vad_segments, with its words placed by their start. besedy/lib/correction_segmentation.py and web/src/lib/correction/segmentation.ts must both turn every case's transcript into its expected output; tests/test_correction_segmentation.py and web/tests/unit/correction-segmentation-contract.test.ts check that. Change all three together and bump the version when the output changes.",
+  "description": "Correction spans cut from VAD regions (ADR 0012): from the chunks a transcript was decoded in, or, for a source that only carries the regions as vad_segments, with its words placed by their start and those said more than a second from every region left out. besedy/lib/correction_segmentation.py and web/src/lib/correction/segmentation.ts must both turn every case's transcript into its expected output; tests/test_correction_segmentation.py and web/tests/unit/correction-segmentation-contract.test.ts check that. Change all three together and bump the version when the output changes.",
   "version": "chunks-v1",
   "params": {
     "sampleRate": 16000,
@@ -2790,8 +2790,8 @@
       }
     },
     {
-      "name": "vad_words_outside_all_regions",
-      "why": "Words before the first region and after the last one go to those regions.",
+      "name": "vad_words_just_outside_all_regions",
+      "why": "Words that start up to a second before the first region or after the last one go to those regions.",
       "transcript": {
         "meta": {
           "generation_params": {}
@@ -2829,8 +2829,8 @@
               },
               {
                 "word": "after",
-                "start": 40,
-                "end": 41
+                "start": 37,
+                "end": 38
               }
             ]
           }
@@ -2869,6 +2869,178 @@
               1
             ],
             "text": "after"
+          }
+        ]
+      }
+    },
+    {
+      "name": "vad_word_far_from_speech_goes_to_no_span",
+      "why": "A word that starts more than a second from every region was said where no speech was detected, so no span's audio holds it. It goes to no span, before the first region, in a long pause and after the last region alike; a word exactly a second away is still placed.",
+      "transcript": {
+        "meta": {
+          "generation_params": {}
+        },
+        "vad_segments": [
+          {
+            "start": 2,
+            "end": 6
+          },
+          {
+            "start": 20,
+            "end": 26
+          }
+        ],
+        "segments": [
+          {
+            "text": "early One.",
+            "words": [
+              {
+                "word": "early",
+                "start": 0.5,
+                "end": 0.8
+              },
+              {
+                "word": "One.",
+                "start": 2.5,
+                "end": 3
+              }
+            ]
+          },
+          {
+            "text": "edge quiet question?",
+            "words": [
+              {
+                "word": "edge",
+                "start": 7,
+                "end": 7.2
+              },
+              {
+                "word": "quiet",
+                "start": 10,
+                "end": 10.5
+              },
+              {
+                "word": "question?",
+                "start": 11,
+                "end": 11.4
+              }
+            ]
+          },
+          {
+            "text": "Two. late",
+            "words": [
+              {
+                "word": "Two.",
+                "start": 21,
+                "end": 22
+              },
+              {
+                "word": "late",
+                "start": 27.5,
+                "end": 28
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "chunkCount": 1,
+        "spans": [
+          {
+            "chunk": 0,
+            "firstRegion": 0,
+            "lastRegion": 0,
+            "startSample": 32000,
+            "endSample": 96000,
+            "wordIndices": [
+              1,
+              2
+            ],
+            "text": "One. edge"
+          },
+          {
+            "chunk": 0,
+            "firstRegion": 1,
+            "lastRegion": 1,
+            "startSample": 320000,
+            "endSample": 416000,
+            "wordIndices": [
+              5
+            ],
+            "text": "Two."
+          }
+        ]
+      }
+    },
+    {
+      "name": "vad_untimed_word_after_left_out_word",
+      "why": "A word without a time stays with the word before it, so after a word that goes to no span it goes to none either, until the next timed word.",
+      "transcript": {
+        "meta": {
+          "generation_params": {}
+        },
+        "vad_segments": [
+          {
+            "start": 2,
+            "end": 6
+          },
+          {
+            "start": 20,
+            "end": 26
+          }
+        ],
+        "segments": [
+          {
+            "text": "One. quiet untimed Two.",
+            "words": [
+              {
+                "word": "One.",
+                "start": 2.5,
+                "end": 3
+              },
+              {
+                "word": "quiet",
+                "start": 10,
+                "end": 10.5
+              },
+              {
+                "word": "untimed",
+                "start": null,
+                "end": null
+              },
+              {
+                "word": "Two.",
+                "start": 21,
+                "end": 22
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "chunkCount": 1,
+        "spans": [
+          {
+            "chunk": 0,
+            "firstRegion": 0,
+            "lastRegion": 0,
+            "startSample": 32000,
+            "endSample": 96000,
+            "wordIndices": [
+              0
+            ],
+            "text": "One."
+          },
+          {
+            "chunk": 0,
+            "firstRegion": 1,
+            "lastRegion": 1,
+            "startSample": 320000,
+            "endSample": 416000,
+            "wordIndices": [
+              3
+            ],
+            "text": "Two."
           }
         ]
       }

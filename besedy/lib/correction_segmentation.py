@@ -23,7 +23,9 @@ A source that only transcribes (a remote service) has no decoded chunks: its
 segments are sentences. It carries the regions the same VAD found in the
 staged audio as top-level ``vad_segments``, in seconds. Its audio is cut by
 the same three rules, so its chunks are what faster-whisper would be given,
-and each of its words goes to the region holding the word's start.
+and each of its words goes to the region holding the word's start. A word
+said more than a second from every region goes to no span: no span's audio
+holds it.
 
 The web application imports workspaces with a TypeScript port of this module
 (``web/src/lib/correction/segmentation.ts``). Both are checked against the
@@ -47,6 +49,9 @@ MAX_CHUNK_SPEECH_SAMPLES = 30 * SAMPLE_RATE
 SPLIT_GAP_SAMPLES = 1 * SAMPLE_RATE
 MAX_SPAN_SAMPLES = 30 * SAMPLE_RATE
 MERGE_BELOW_SAMPLES = 2 * SAMPLE_RATE
+# A word of a source without decoded chunks that starts further than this from
+# every VAD region was said where no speech was detected. It goes to no span.
+MAX_WORD_DISTANCE_SECONDS = 1.0
 
 # JavaScript's \s plus the extra characters web/src/lib/correction/text.ts
 # collapses. Python's own \s differs (it includes \x1c-\x1f and \x85, and
@@ -372,6 +377,11 @@ def _place_words_in_chunks(
     start is used and not the midpoint because such a source may stretch a
     word's end across the pause that follows it. A word without a time stays
     with the word before it. A segment with text and no words is refused.
+
+    A word that starts more than ``MAX_WORD_DISTANCE_SECONDS`` from every
+    region goes to no span, and neither do the untimed words after it: it was
+    said where the VAD found no speech, so no span's audio holds it. A decoded
+    source has no such words, because the model is only given the regions.
     """
     if any(not chunk for chunk in chunks):
         raise SegmentationError(
@@ -393,21 +403,26 @@ def _place_words_in_chunks(
         words.extend(own)
     starts = [region.start / SAMPLE_RATE for region in regions]
     words_of_region: list[list[int]] = [[] for _ in regions]
-    previous = 0
+    previous: int | None = 0
     for index, word in enumerate(words):
         time = _seconds(word.get("start"), math.nan)
         if not math.isnan(time):
             after = bisect.bisect_right(starts, time)
             before = after - 1
             if before < 0:
-                previous = 0
+                nearest = 0
             else:
                 end = regions[before].end / SAMPLE_RATE
                 if time <= end or after >= len(regions) or time - end <= starts[after] - time:
-                    previous = before
+                    nearest = before
                 else:
-                    previous = after
-        words_of_region[previous].append(index)
+                    nearest = after
+            distance = max(
+                starts[nearest] - time, time - regions[nearest].end / SAMPLE_RATE, 0.0
+            )
+            previous = nearest if distance <= MAX_WORD_DISTANCE_SECONDS else None
+        if previous is not None:
+            words_of_region[previous].append(index)
 
     spans: list[Span] = []
     for chunk_index, chunk in enumerate(chunks):
