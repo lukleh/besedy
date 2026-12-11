@@ -26,7 +26,7 @@ import { activityEventsSql } from "@/lib/correction/overview";
 import {
   CARRIED_APPROVE_COMMAND,
   CARRIED_OVER_ACTOR_KEY,
-  isSystemActor,
+  isCarriedOverActor,
 } from "@/lib/correction/system-actor";
 
 beforeEach(() => {
@@ -35,9 +35,9 @@ beforeEach(() => {
 
 describe("system actor", () => {
   it("tells the system's key from an account's", () => {
-    expect(isSystemActor(CARRIED_OVER_ACTOR_KEY)).toBe(true);
-    expect(isSystemActor("user-1")).toBe(false);
-    expect(isSystemActor(null)).toBe(false);
+    expect(isCarriedOverActor(CARRIED_OVER_ACTOR_KEY)).toBe(true);
+    expect(isCarriedOverActor("user-1")).toBe(false);
+    expect(isCarriedOverActor(null)).toBe(false);
   });
 
   // The overviews build their people, a recording's contributors and its last

@@ -34,7 +34,7 @@ import {
   PlaybackTracker,
   speechRegionsInSeconds,
 } from "@/lib/correction/playback-coverage";
-import { isSystemActor } from "@/lib/correction/system-actor";
+import { isCarriedOverActor } from "@/lib/correction/system-actor";
 import { CorrectionStrip } from "./correction-strip";
 import { PersonChip } from "./person-chip";
 import { useCorrectionPresence } from "./use-correction-presence";
@@ -1528,7 +1528,7 @@ export function CorrectionSurface({
                       <span className="font-medium text-foreground">
                         {entry.actorName ?? (entry.kind === "revision" && entry.userId === null
                           ? t("machineTranscript")
-                          : isSystemActor(entry.userId)
+                          : isCarriedOverActor(entry.userId)
                             ? t("carriedOverActor")
                             : t("unknownActor"))}
                       </span>{" "}
