@@ -2361,6 +2361,40 @@ async function main() {
         here.every((person, index) => index === 0 || here[index - 1].lastActivityAt >= person.lastActivityAt),
       here
     );
+
+    // A fix carried into a rebuilt check is credited in a note the system
+    // wrote. It is the newest thing in the workspace and nobody's action.
+    const { CARRIED_OVER_ACTOR_KEY } = await import("@/lib/correction/system-actor");
+    await prisma.transcriptSpanComment.create({
+      data: {
+        workspaceId: restarted.id,
+        spanId: renewed.id,
+        revisionId: renewed.currentRevisionId!,
+        actorKey: CARRIED_OVER_ACTOR_KEY,
+        body: "Převzato z dřívější kontroly přepisu (Alice): „tuhle“ → „tudle“.",
+      },
+    });
+    const withNote = await loadCorrectionAdminOverview({
+      catalogId: CATALOG_ID,
+      actorKey: alice.id,
+      canSeeUnreleased: true,
+    });
+    const rowOf = (overview: typeof admin) =>
+      overview.workspaces.find((item) => item.workspaceId === restarted.id);
+    check(
+      "a note the system wrote adds no person and is not a recording's last activity",
+      withNote.people.length === admin.people.length &&
+        (withNote.contributors[restarted.id] ?? []).length === here.length &&
+        rowOf(withNote)?.contributorNames.length === rowOf(admin)?.contributorNames.length &&
+        rowOf(withNote)?.lastActivity?.at.getTime() === rowOf(admin)?.lastActivity?.at.getTime(),
+      { people: withNote.people, row: rowOf(withNote) }
+    );
+    const carried = (await listSpanHistory(restarted.id, renewed.id)).at(-1);
+    check(
+      "the note stays in the segment's history under the system's key",
+      carried?.kind === "comment" && carried.userId === CARRIED_OVER_ACTOR_KEY && carried.actorName === null,
+      carried
+    );
   }
 
   // --- preparing from a named, word-only source ------------------------------

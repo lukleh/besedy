@@ -8,6 +8,7 @@ import { IN_FLIGHT_PUBLICATION_STATUSES } from "@/lib/correction/publication-sta
 import { eligibilityOfAggregate } from "@/lib/correction/publication-eligibility";
 import { loadWorkspaceAggregates, type WorkspaceAggregate } from "@/lib/correction/span-queries";
 import type { SpanState } from "@/lib/correction/span-state";
+import { CARRIED_OVER_ACTOR_KEY } from "@/lib/correction/system-actor";
 import {
   deriveReaderState,
   deriveWorkStage,
@@ -416,6 +417,8 @@ export function activityEventsSql(workspaceIds: readonly string[]): Prisma.Sql {
     SELECT workspace_id, actor_key, created_at
     FROM transcript_span_comment
     WHERE workspace_id = ANY(${ids}::uuid[])
+      -- A note the system wrote is nobody's action.
+      AND actor_key <> ${CARRIED_OVER_ACTOR_KEY}
   `;
 }
 
