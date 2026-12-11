@@ -79,12 +79,20 @@ JOINED_WORDS_CASES = {
 }
 
 
+# Cases with words said where no speech was detected, which go to no span.
+LEFT_OUT_WORDS_CASES = {
+    "vad_word_far_from_speech_goes_to_no_span",
+    "vad_untimed_word_after_left_out_word",
+}
+
+
 @pytest.mark.parametrize(
     "case",
     [
         case
         for case in CONTRACT["cases"]
-        if "error" not in case["expected"] and case["name"] not in JOINED_WORDS_CASES
+        if "error" not in case["expected"]
+        and case["name"] not in JOINED_WORDS_CASES | LEFT_OUT_WORDS_CASES
     ],
     ids=lambda case: case["name"],
 )
@@ -175,6 +183,16 @@ def test_span_text_is_cut_from_the_segment_text() -> None:
     assert _texts(_run("word_order_regresses_across_spans")) == ["Jedna tři.", "dva"]
     assert _texts(_run("text_without_words_goes_to_first_span")) == ["Bez časů slov.", ""]
     assert _texts(_run("empty_segment")) == ["", ""]
+
+
+def test_words_far_from_detected_speech_go_to_no_span() -> None:
+    assert _texts(_run("vad_words_just_outside_all_regions"))[0] == "before"
+    assert _texts(_run("vad_words_just_outside_all_regions"))[-1] == "after"
+    result = _run("vad_word_far_from_speech_goes_to_no_span")
+    assert _texts(result) == ["One. edge", "Two."]
+    # Indices are into all the transcript's words, the left-out ones included
+    assert [span.word_indices for span in result.spans] == [(1, 2), (5,)]
+    assert _texts(_run("vad_untimed_word_after_left_out_word")) == ["One.", "Two."]
 
 
 def test_sources_that_cannot_be_segmented_are_refused() -> None:

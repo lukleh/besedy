@@ -76,7 +76,14 @@ def workspace(tmp_path: Path) -> tuple[dict, Path]:
         "staged_audio_size": audio.stat().st_size,
         "staged_audio_sha256": audio_sha,
         "spans": [
-            [s.chunk, s.first_region, s.last_region, s.start_sample, s.end_sample]
+            [
+                s.chunk,
+                s.first_region,
+                s.last_region,
+                s.start_sample,
+                s.end_sample,
+                hashlib.sha256(s.text.encode("utf-8")).hexdigest(),
+            ]
             for s in segmentation.spans
         ],
         "bad_revision_hashes": 0,
@@ -149,6 +156,8 @@ def test_equivalent_staged_audio_paths_pass_with_path_mapping(workspace, tmp_pat
         (lambda row, root: row.update(source_fingerprint="0" * 64), "fingerprint"),
         (lambda row, root: row["spans"].pop(), "stored spans"),
         (lambda row, root: row["spans"][0].__setitem__(4, 1), "stored spans"),
+        (lambda row, root: row["spans"][0].__setitem__(5, "0" * 64), "original text of 1 span"),
+        (lambda row, root: row["spans"][0].pop(), "original text of 1 span"),
         (lambda row, root: row.update(source_chunk_count=5), "chunk count"),
         (lambda row, root: row["segmentation_params"].update(splitGapSamples=1), "parameters"),
         (lambda row, root: row.update(bad_revision_hashes=2), "revisions"),

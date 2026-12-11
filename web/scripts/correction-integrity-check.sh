@@ -3,7 +3,8 @@
 #
 # Correction work cannot be redone, so this checks every night that what it
 # depends on is intact: the frozen source and its fingerprint, the stored
-# spans against a fresh segmentation of that source, the staged audio's size
+# spans and their original text against a fresh segmentation of that source,
+# the staged audio's size
 # (its SHA-256 once per AUDIO_HASH_EVERY_DAYS), the workspace manifest the
 # Python guards read, and every text revision against its hash. It also
 # reports orphan manifests that keep staged audio for no live workspace. The
@@ -82,7 +83,8 @@ WORKSPACES_JSON="$(docker exec -i "$DB_CONTAINER_ID" psql -U "$DB_USER" -d "$DB_
       ws.staged_audio_sha256,
       (
         SELECT COALESCE(json_agg(json_build_array(
-          s.chunk_ordinal, s.first_region_index, s.last_region_index, s.start_sample, s.end_sample
+          s.chunk_ordinal, s.first_region_index, s.last_region_index, s.start_sample, s.end_sample,
+          s.original_text_hash
         ) ORDER BY s.ordinal), '[]'::json)
         FROM transcript_span s WHERE s.workspace_id = ws.id
       ) AS spans,

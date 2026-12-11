@@ -21,6 +21,13 @@ export const SEGMENTATION_PARAMS = {
   mergeBelowSamples: 2 * SAMPLE_RATE,
 } as const;
 
+/**
+ * A word of a source without decoded chunks that starts further than this
+ * from every VAD region was said where no speech was detected. It goes to no
+ * span.
+ */
+const MAX_WORD_DISTANCE_SECONDS = 1;
+
 const {
   maxChunkSpeechSamples,
   splitGapSamples,
@@ -397,6 +404,11 @@ function regionIndexAt(regions: readonly Region[], time: number): number {
  * the midpoint because such a source may stretch a word's end across the
  * pause that follows it. For the same reason a word's stored times are kept
  * inside its region, so it is never shown sounding through a silence.
+ *
+ * A word that starts more than MAX_WORD_DISTANCE_SECONDS from every region
+ * goes to no span, and neither do the untimed words after it: it was said
+ * where the VAD found no speech, so no span's audio holds it. A decoded
+ * source has no such words, because the model is only given the regions.
  */
 function placeWordsInChunks(
   regions: readonly Region[],
@@ -428,12 +440,21 @@ function placeWordsInChunks(
     words.push(...own);
   });
   const wordsOfRegion = regions.map(() => [] as number[]);
-  let previous = 0;
+  let previous: number | null = 0;
   words.forEach((word, index) => {
     const start = toSeconds(word.start, Number.NaN);
     // A word without a time stays with the word before it
-    if (!Number.isNaN(start)) previous = regionIndexAt(regions, start);
-    wordsOfRegion[previous].push(index);
+    if (!Number.isNaN(start)) {
+      const nearest = regionIndexAt(regions, start);
+      const distance = Math.max(
+        regions[nearest].start / SAMPLE_RATE - start,
+        start - regions[nearest].end / SAMPLE_RATE,
+        0,
+      );
+      // Said where no speech was detected: no span's audio holds it
+      previous = distance <= MAX_WORD_DISTANCE_SECONDS ? nearest : null;
+    }
+    if (previous !== null) wordsOfRegion[previous].push(index);
   });
 
   const spans: SegmentedSpan[] = [];

@@ -76,6 +76,16 @@ describe("internal correction prepare route", () => {
 
     expect(start.mock.calls[0][0].replaceExisting).toEqual({
       reason: "Prepared on another transcript",
+      includingHumanWork: false,
+    });
+  });
+
+  it("replaces a workspace that holds human work only when asked to", async () => {
+    await call({ ...BODY, archiveReason: "Switching source", archiveHumanWork: true });
+
+    expect(start.mock.calls[0][0].replaceExisting).toEqual({
+      reason: "Switching source",
+      includingHumanWork: true,
     });
   });
 
@@ -86,6 +96,7 @@ describe("internal correction prepare route", () => {
       { ...BODY, sourceBackend: "x" },
       { ...BODY, audioHash: "abc" },
       { ...BODY, userId: "someone" },
+      { ...BODY, archiveHumanWork: true },
       { catalogId: CATALOG_ID, audioHash: AUDIO_HASH },
     ];
     for (const body of bad) {

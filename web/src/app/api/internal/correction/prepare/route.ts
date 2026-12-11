@@ -17,10 +17,16 @@ const PrepareSchema = z
     audioHash: HashSchema,
     /** The transcript to build the workspace on, as `<workflow>/<output component>` */
     sourceBackend: z.string().trim().min(3).max(255),
-    /** Archives a live workspace built on another source; without it that workspace refuses the start */
+    /** Archives the recording's live workspace, whatever it was built on; without it that workspace refuses the start */
     archiveReason: z.string().trim().min(1).max(500).optional(),
+    /** With archiveReason: also replace a workspace that holds text, decisions, comments or flags by people */
+    archiveHumanWork: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .refine((body) => !body.archiveHumanWork || body.archiveReason !== undefined, {
+    message: "archiveHumanWork needs archiveReason",
+    path: ["archiveHumanWork"],
+  });
 
 /**
  * POST /api/internal/correction/prepare
@@ -38,7 +44,7 @@ export async function POST(request: NextRequest) {
 
     const bodyResult = await validateRequestBody(request, PrepareSchema);
     if (!bodyResult.success) return bodyResult.response;
-    const { catalogId, audioHash, sourceBackend, archiveReason } = bodyResult.data;
+    const { catalogId, audioHash, sourceBackend, archiveReason, archiveHumanWork } = bodyResult.data;
     await assertArchiveCatalogId(catalogId);
 
     const workspace = await startWorkspace({
@@ -47,7 +53,9 @@ export async function POST(request: NextRequest) {
       transcriptsPath: resolveTranscriptsPath(catalogId),
       userId: null,
       sourceBackend,
-      replaceExisting: archiveReason ? { reason: archiveReason } : null,
+      replaceExisting: archiveReason
+        ? { reason: archiveReason, includingHumanWork: archiveHumanWork === true }
+        : null,
     });
     return NextResponse.json({ workspace }, { status: 201 });
   } catch (error) {

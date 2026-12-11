@@ -119,7 +119,8 @@ configuration error.
 
 Correction spans are cut from the chunks a transcript was decoded in
 (ADR 0012). A source that only carries the VAD regions, as top-level
-`vad_segments`, is cut the same way, with each word placed by its start
+`vad_segments`, is cut the same way, with each word placed by its start; a
+word that starts more than a second from every region goes to no span
 (ADR 0016). `contracts/correction-segmentation.json` holds the algorithm
 version, its parameters, text-normalization examples and worked cases.
 `tests/test_correction_segmentation.py` checks the Python reference
@@ -438,9 +439,12 @@ restore.
 People start a workspace from the default machine transcript. A host job can
 start one from a named transcript with `POST /api/internal/correction/prepare`
 (job-service secret; `catalogId`, `audioHash`, `sourceBackend`). It runs the
-same start with no person as the starter. With `archiveReason` it archives a
-live workspace built on another source in the same transaction that creates
-the new one, so a failed start leaves the old workspace live (ADR 0016).
+same start with no person as the starter. With `archiveReason` it archives the
+recording's live workspace, whatever that was built on, in the same
+transaction that creates the new one, so a failed start leaves the old
+workspace live (ADR 0016). A workspace that holds text, decisions, comments or
+flags by people is replaced only when the call also sets `archiveHumanWork`;
+otherwise it answers `WORKSPACE_HAS_WORK`.
 
 Two more guards keep the correction data as it was recorded:
 
@@ -455,7 +459,8 @@ Two more guards keep the correction data as it was recorded:
   check that protected work aborts the upgrade and current workspaces survive.
 - `web/scripts/correction-integrity-check.sh`, run nightly from the host's
   cron, checks every live workspace: the frozen source against its
-  fingerprint, the stored spans against a fresh segmentation of it, the staged
+  fingerprint, the stored spans and their original text against a fresh
+  segmentation of it, the staged
   audio's size (and its SHA-256 on one night a week per workspace,
   `AUDIO_HASH_EVERY_DAYS`), the manifest, and every revision against its text
   hash. An unsupported segmentation version fails and requires migration.

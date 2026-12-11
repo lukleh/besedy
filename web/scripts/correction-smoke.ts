@@ -2417,7 +2417,7 @@ async function main() {
     ]);
     writeRemote("no-regions@lang-cs", undefined);
 
-    const prepare = async (sourceBackend: string, reason?: string) => {
+    const prepare = async (sourceBackend: string, reason?: string, includingHumanWork = false) => {
       try {
         return await startWorkspace({
           catalogId: CATALOG_ID,
@@ -2425,7 +2425,7 @@ async function main() {
           transcriptsPath,
           userId: null,
           sourceBackend,
-          replaceExisting: reason ? { reason } : null,
+          replaceExisting: reason ? { reason, includingHumanWork } : null,
         });
       } catch (error) {
         return (error as { code?: string }).code ?? String(error);
@@ -2447,7 +2447,21 @@ async function main() {
         (await liveId()) === restarted.id
     );
 
-    const prepared = await prepare(REMOTE_BACKEND, "switching source");
+    // The live workspace holds decisions and text by people. Replacing it has
+    // to be asked for explicitly, so a batch run twice cannot archive work.
+    const workspaceDirCount = () =>
+      fs
+        .readdirSync(path.join(correctionsDir, `corrections_${CATALOG_ID}`), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory()).length;
+    const dirsBeforeRefusal = workspaceDirCount();
+    check(
+      "a workspace that holds human work refuses a replacement with only a reason",
+      (await prepare(REMOTE_BACKEND, "switching source")) === "WORKSPACE_HAS_WORK" &&
+        (await liveId()) === restarted.id
+    );
+    check("the refused replacement leaves no workspace files behind", workspaceDirCount() === dirsBeforeRefusal);
+
+    const prepared = await prepare(REMOTE_BACKEND, "switching source", true);
     if (typeof prepared === "string") {
       check("a job prepares a workspace from a named source", false, prepared);
     } else {
@@ -2477,8 +2491,20 @@ async function main() {
         spans[0].machineWords[2]?.end === 5 && spans[0].endSeconds === 5 && spans[1].startSeconds === 6,
         spans[0].machineWords
       );
-      check("the same source cannot be prepared twice",
-        (await prepare(REMOTE_BACKEND, "again")) === "WORKSPACE_EXISTS" && (await liveId()) === prepared.id);
+      check("without a reason the same source is refused a second time",
+        (await prepare(REMOTE_BACKEND)) === "WORKSPACE_EXISTS" && (await liveId()) === prepared.id);
+      const again = await prepare(REMOTE_BACKEND, "prepared again");
+      const firstRound = await prisma.transcriptWorkspace.findUniqueOrThrow({ where: { id: prepared.id } });
+      check(
+        "with a reason the same source is prepared again and the earlier workspace archived",
+        typeof again !== "string" &&
+          again.id !== prepared.id &&
+          firstRound.status === "ARCHIVED" &&
+          firstRound.archiveReason === "prepared again" &&
+          (await liveId()) === again.id,
+        again
+      );
+      const current = typeof again === "string" ? prepared : again;
 
       const manifestStatus = (workspaceId: string) =>
         JSON.parse(
@@ -2488,8 +2514,10 @@ async function main() {
           )
         ).status as string;
       check(
-        "the manifests follow: the replaced one archived, the new one active",
-        manifestStatus(restarted.id) === "archived" && manifestStatus(prepared.id) === "active"
+        "the manifests follow: the replaced ones archived, the new one active",
+        manifestStatus(restarted.id) === "archived" &&
+          manifestStatus(prepared.id) === "archived" &&
+          manifestStatus(current.id) === "active"
       );
 
       // Two identical calls at once: the archive and the new workspace are one
@@ -2513,7 +2541,7 @@ async function main() {
         where: { audioHash: AUDIO_HASH, status: "ACTIVE" },
         select: { id: true, sourceBackend: true },
       });
-      const previous = await prisma.transcriptWorkspace.findUniqueOrThrow({ where: { id: prepared.id } });
+      const previous = await prisma.transcriptWorkspace.findUniqueOrThrow({ where: { id: current.id } });
       check(
         "of two simultaneous replacements exactly one wins",
         winners.length === 1 &&

@@ -181,10 +181,13 @@ export interface StartWorkspaceInput {
   /** Start from this backend's transcript rather than the default one */
   sourceBackend?: string | null;
   /**
-   * Archive a live workspace built on another source to make room. Without
-   * it an existing workspace refuses the start, as always.
+   * Archive the live workspace to make room, whatever it was built on: another
+   * source, or the same one prepared again after the source or the span rule
+   * changed. Without it an existing workspace refuses the start, as always.
+   * A workspace that holds anything a person did is replaced only with
+   * `includingHumanWork`, so a repeated batch cannot archive work by mistake.
    */
-  replaceExisting?: { reason: string } | null;
+  replaceExisting?: { reason: string; includingHumanWork?: boolean } | null;
 }
 
 /**
@@ -220,12 +223,19 @@ export async function startWorkspace(input: StartWorkspaceInput): Promise<Worksp
 
   const existing = await prisma.transcriptWorkspace.findFirst({
     where: { workflowGroupId: catalogId, audioHash, status: "ACTIVE" },
-    select: { id: true, sourceBackend: true },
+    select: { id: true },
   });
   if (existing && !input.replaceExisting) {
     throw new CorrectionError("WORKSPACE_EXISTS", "Correction has already been started for this recording");
   }
-  const replaced = existing && input.replaceExisting ? { id: existing.id, reason: input.replaceExisting.reason.trim() } : null;
+  const replaced =
+    existing && input.replaceExisting
+      ? {
+          id: existing.id,
+          reason: input.replaceExisting.reason.trim(),
+          keepHumanWork: !input.replaceExisting.includingHumanWork,
+        }
+      : null;
   if (replaced && !replaced.reason) {
     throw new CorrectionError("EMPTY_TEXT", "Archiving a workspace needs a reason, because nothing else records why");
   }
@@ -233,9 +243,6 @@ export async function startWorkspace(input: StartWorkspaceInput): Promise<Worksp
   const backend = input.sourceBackend ?? (await resolveConfiguredDefaultBackend(transcriptsPath, audioHash));
   if (!backend) {
     throw new CorrectionError("SOURCE_MISSING", "This recording has no machine transcript to correct");
-  }
-  if (existing && existing.sourceBackend === backend) {
-    throw new CorrectionError("WORKSPACE_EXISTS", `Correction has already been started from ${backend}`);
   }
   if (!input.sourceBackend && input.expectedBackend && input.expectedBackend !== backend) {
     throw new CorrectionError(
@@ -297,7 +304,11 @@ export async function startWorkspace(input: StartWorkspaceInput): Promise<Worksp
         // that creates it, under its lock: either both happen or neither, and
         // a second caller finds it archived instead of archiving the new one.
         if (replaced) {
-          await archiveLockedWorkspace(tx, replaced.id, { userId, reason: replaced.reason });
+          await archiveLockedWorkspace(tx, replaced.id, {
+            userId,
+            reason: replaced.reason,
+            keepHumanWork: replaced.keepHumanWork,
+          });
         }
 
         await tx.transcriptWorkspace.create({
@@ -592,9 +603,27 @@ export async function archiveWorkspace(input: ArchiveWorkspaceInput): Promise<Wo
 async function archiveLockedWorkspace(
   tx: Prisma.TransactionClient,
   workspaceId: string,
-  by: { userId: string | null; reason: string }
+  by: { userId: string | null; reason: string; keepHumanWork?: boolean }
 ) {
   await lockWorkspace(tx, workspaceId);
+
+  if (by.keepHumanWork) {
+    const work = {
+      revisions: await tx.transcriptSpanRevision.count({
+        where: { workspaceId, origin: { not: "MACHINE" } },
+      }),
+      decisions: await tx.transcriptSpanDecision.count({ where: { workspaceId } }),
+      comments: await tx.transcriptSpanComment.count({ where: { workspaceId } }),
+      flags: await tx.transcriptSpanFlagEvent.count({ where: { workspaceId } }),
+    };
+    if (Object.values(work).some((count) => count > 0)) {
+      throw new CorrectionError(
+        "WORKSPACE_HAS_WORK",
+        "This workspace holds work by people; replacing it has to be asked for explicitly",
+        work
+      );
+    }
+  }
 
   const workspace = await tx.transcriptWorkspace.findUniqueOrThrow({
     where: { id: workspaceId },
