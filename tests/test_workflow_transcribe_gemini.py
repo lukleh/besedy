@@ -1,0 +1,283 @@
+"""Tests for besedy/workflows/transcribe_gemini.py."""
+
+from __future__ import annotations
+
+import json
+import sys
+import wave
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from besedy.lib.validation.schema import validate_canonical_schema
+from besedy.workflows import transcribe_gemini as gemini_module
+from besedy.workflows.transcribe_gemini import (
+    GeminiTranscribeError,
+    build_payload,
+    build_segments,
+    extract_words,
+    transcribe_file,
+)
+from tests.helpers.workflows import make_workflow_config
+
+AUDIO_HASH = "d" * 64
+
+
+def _annotation(text: str, start: float, end: float, language_code: str | None = None):
+    return SimpleNamespace(
+        type="word_info",
+        text=text,
+        start_offset=f"{start}s",
+        end_offset=f"{end}s",
+        language_code=language_code,
+    )
+
+
+def _interaction(annotations, *, status: str = "completed", text: str = "text"):
+    return SimpleNamespace(
+        id="interaction-1",
+        status=status,
+        output_text=text,
+        usage=SimpleNamespace(total_input_tokens=250, total_output_tokens=12, total_tokens=262),
+        steps=[
+            SimpleNamespace(content=[SimpleNamespace(annotations=None)]),
+            SimpleNamespace(content=[SimpleNamespace(annotations=annotations)]),
+        ],
+    )
+
+
+WORDS = [
+    _annotation("Dobrý", 0.1, 0.4),
+    _annotation("den.", 0.4, 0.8),
+    _annotation("Jak", 0.9, 1.1),
+    _annotation("se", 1.1, 1.1),
+    _annotation("máte", 3.0, 3.4),
+]
+
+
+class FakeClient:
+    """Stands in for the google-genai client."""
+
+    def __init__(self, interactions: list) -> None:
+        self._pending = list(interactions)
+        self.created: list[dict] = []
+        self.deleted: list[str] = []
+        self.cancelled: list[str] = []
+        self.files = SimpleNamespace(upload=self._upload, get=None, delete=self._delete)
+        self.interactions = SimpleNamespace(create=self._create, get=self._get, cancel=self._cancel)
+
+    def _upload(self, *, file: str):
+        return SimpleNamespace(
+            name="files/abc", uri="https://example.invalid/files/abc", mime_type="audio/x-wav"
+        )
+
+    def _delete(self, *, name: str) -> None:
+        self.deleted.append(name)
+
+    def _create(self, **kwargs):
+        self.created.append(kwargs)
+        return self._pending.pop(0)
+
+    def _get(self, _interaction_id: str):
+        return self._pending.pop(0)
+
+    def _cancel(self, *, id: str) -> None:
+        self.cancelled.append(id)
+
+
+def _write_wav(path: Path, seconds: float = 4.0) -> Path:
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"\0\0" * int(16000 * seconds))
+    return path
+
+
+def test_extract_words_reads_timed_word_annotations() -> None:
+    annotations = [
+        *WORDS,
+        SimpleNamespace(type="other", text="x"),
+        SimpleNamespace(type="word_info", text="untimed", start_offset=None, end_offset=None),
+    ]
+
+    words = extract_words(_interaction(annotations))
+
+    assert [word["word"] for word in words] == ["Dobrý", "den.", "Jak", "se", "máte"]
+    assert words[0]["start"] == 0.1
+    assert words[1]["end"] == 0.8
+
+
+def test_build_segments_splits_after_a_sentence_and_before_a_pause() -> None:
+    segments = build_segments(extract_words(_interaction(WORDS)))
+
+    assert [segment["text"] for segment in segments] == ["Dobrý den.", "Jak se", "máte"]
+    assert (segments[0]["start"], segments[0]["end"]) == (0.1, 0.8)
+    assert len(segments[1]["words"]) == 2
+
+
+def test_build_segments_caps_segment_length(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gemini_module, "SEGMENT_MAX_SECONDS", 2.0)
+    words = [{"word": f"w{i}", "start": i * 0.5, "end": i * 0.5 + 0.4} for i in range(10)]
+
+    segments = build_segments(words)
+
+    assert len(segments) > 1
+    assert all(segment["end"] - segment["start"] <= 2.0 for segment in segments)
+
+
+def test_build_payload_is_a_valid_canonical_transcript(tmp_path: Path) -> None:
+    audio_path = _write_wav(tmp_path / f"{AUDIO_HASH}.wav")
+
+    payload = build_payload(
+        audio_path,
+        model_name="gemini-transcribe-1",
+        language="cs",
+        language_code="cs-CZ",
+        words=extract_words(_interaction(WORDS)),
+        usage={"total_tokens": 262},
+    )
+
+    assert validate_canonical_schema(payload) == []
+    meta = payload["meta"]
+    assert meta["backend"] == "gemini-transcribe"
+    assert meta["duration"] == 4.0
+    assert meta["num_words"] == 5
+    assert meta["generation_params"]["language"] == "cs"
+    assert meta["generation_params"]["language_code"] == "cs-CZ"
+    assert payload["segments"][0]["confidence"] is None
+    assert payload["segments"][0]["words"][0]["confidence"] is None
+
+
+def test_build_payload_records_the_detected_language_for_auto(tmp_path: Path) -> None:
+    audio_path = _write_wav(tmp_path / f"{AUDIO_HASH}.wav")
+    words = extract_words(
+        _interaction([_annotation("Hello", 0.0, 0.5, "en-US"), _annotation("ahoj", 0.6, 0.9, "en")])
+    )
+
+    payload = build_payload(
+        audio_path,
+        model_name="gemini-transcribe-1",
+        language=None,
+        language_code=None,
+        words=words,
+        usage=None,
+    )
+
+    assert payload["meta"]["generation_params"]["language"] == "en"
+    assert "language_code" not in payload["meta"]["generation_params"]
+
+
+def test_transcribe_file_polls_until_done_and_deletes_the_upload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gemini_module.time, "sleep", lambda _seconds: None)
+    done = _interaction(WORDS)
+    client = FakeClient([_interaction([], status="in_progress"), done])
+
+    result = transcribe_file(
+        client, tmp_path / "a.wav", model_name="gemini-transcribe-1", language_code="cs-CZ"
+    )
+
+    assert result is done
+    assert client.deleted == ["files/abc"]
+    request = client.created[0]
+    assert request["model"] == "gemini-transcribe-1"
+    assert request["background"] is True
+    assert request["generation_config"]["transcription_config"] == {
+        "mode": {"type": "verbatim", "timestamp_granularities": ["word"]},
+        "language_codes": ["cs-CZ"],
+    }
+
+
+def test_transcribe_file_omits_the_language_for_auto(tmp_path: Path) -> None:
+    client = FakeClient([_interaction(WORDS)])
+
+    transcribe_file(
+        client, tmp_path / "a.wav", model_name="gemini-transcribe-1", language_code=None
+    )
+
+    config = client.created[0]["generation_config"]["transcription_config"]
+    assert "language_codes" not in config
+
+
+def test_transcribe_file_fails_on_an_unfinished_interaction(tmp_path: Path) -> None:
+    client = FakeClient([_interaction([], status="failed")])
+
+    with pytest.raises(GeminiTranscribeError, match="ended as failed"):
+        transcribe_file(
+            client, tmp_path / "a.wav", model_name="gemini-transcribe-1", language_code=None
+        )
+
+    assert client.deleted == ["files/abc"]
+
+
+def test_transcribe_file_cancels_a_stuck_interaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gemini_module, "TRANSCRIBE_TIMEOUT_SECONDS", -1.0)
+    client = FakeClient([_interaction([], status="in_progress")])
+
+    with pytest.raises(GeminiTranscribeError, match="no result"):
+        transcribe_file(
+            client, tmp_path / "a.wav", model_name="gemini-transcribe-1", language_code=None
+        )
+
+    assert client.cancelled == ["interaction-1"]
+    assert client.deleted == ["files/abc"]
+
+
+def test_create_client_requires_the_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    with pytest.raises(GeminiTranscribeError, match="GEMINI_API_KEY is not set"):
+        gemini_module.create_client()
+
+
+def _drive_main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, interaction) -> Path:
+    audio_path = _write_wav(tmp_path / f"{AUDIO_HASH}.wav")
+    workflow = make_workflow_config(
+        workflow_id="gemini-transcribe",
+        workflow_label="gemini-transcribe",
+        model_name="gemini-transcribe-1",
+        vad_model=None,
+    )
+    monkeypatch.setattr(
+        gemini_module, "select_transcription_workflow", lambda *_args, **_kwargs: workflow
+    )
+    monkeypatch.setattr(gemini_module, "create_client", lambda: FakeClient([interaction]))
+    output_dir = tmp_path / "gemini-transcribe"
+    monkeypatch.setattr(
+        sys, "argv", ["prog", "--audio", str(audio_path), "--output-dir", str(output_dir)]
+    )
+
+    assert gemini_module.main() == 0
+    return output_dir / "gemini-transcribe-1@lang-cs" / AUDIO_HASH / "transcript.json"
+
+
+def test_main_publishes_a_valid_transcript_under_the_language_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = _drive_main(monkeypatch, tmp_path, _interaction(WORDS))
+
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert validate_canonical_schema(payload) == []
+    assert payload["meta"]["transcript_text"] == "Dobrý den. Jak se máte"
+    assert payload["meta"]["generation_params"]["usage"]["total_tokens"] == 262
+    assert [p.name for p in out.parent.iterdir()] == ["transcript.json"]
+
+
+def test_main_accepts_a_recording_without_speech(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = _drive_main(monkeypatch, tmp_path, _interaction([], text=""))
+
+    assert json.loads(out.read_text(encoding="utf-8"))["segments"] == []
+
+
+def test_main_rejects_text_without_word_timings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with pytest.raises(GeminiTranscribeError, match="without word timings"):
+        _drive_main(monkeypatch, tmp_path, _interaction([], text="Dobrý den."))

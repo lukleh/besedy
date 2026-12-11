@@ -102,6 +102,7 @@ Runs speech-to-text transcription using one or more backends:
   faster-whisper  Optimized Whisper implementation (multi-language)
   whisperx        Whisper + alignment (word timestamps, VAD support)
   qwen3-asr       Qwen3-ASR with external Silero VAD segmentation
+  gemini-transcribe  Gemini Transcribe (remote Google API; sends audio off the host)
 
 Requires staged audio: run 'catalog stage-audio' first.
 

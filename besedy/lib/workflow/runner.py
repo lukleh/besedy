@@ -19,6 +19,7 @@ from besedy.core.paths import (
 )
 from besedy.lib.audio.types import PreparedEntry
 from besedy.lib.runtime.backend_runtime import (
+    BackendRuntimeUnavailableError,
     build_python_backend_process,
     forward_host_env,
     resolve_local_model_path,
@@ -40,6 +41,7 @@ NEMO_WHISPERX_ALIGN_SCRIPT_PATH = (
 )
 FASTER_WHISPER_SCRIPT_PATH = PROJECT_ROOT / "besedy" / "workflows" / "transcribe_faster_whisper.py"
 QWEN3_ASR_SCRIPT_PATH = PROJECT_ROOT / "besedy" / "workflows" / "transcribe_qwen3_asr.py"
+GEMINI_SCRIPT_PATH = PROJECT_ROOT / "besedy" / "workflows" / "transcribe_gemini.py"
 WHISPERX_SCRIPT_PATH = PROJECT_ROOT / "besedy" / "workflows" / "transcribe_whisperx.py"
 PYANNOTE_DIARIZATION_SCRIPT_PATH = PROJECT_ROOT / "besedy" / "workflows" / "diarize_pyannote.py"
 
@@ -174,6 +176,9 @@ def build_workflows(
     whisperx_jobs = [job for job in transcription_jobs if job.config.workflow_id == "whisperx"]
     faster_jobs = [job for job in transcription_jobs if job.config.workflow_id == "faster-whisper"]
     qwen_jobs = [job for job in transcription_jobs if job.config.workflow_id == "qwen3-asr"]
+    gemini_jobs = [
+        job for job in transcription_jobs if job.config.workflow_id == "gemini-transcribe"
+    ]
 
     if nemo_jobs:
         for job in nemo_jobs:
@@ -436,6 +441,56 @@ def build_workflows(
             workflows.append(
                 _workflow_from_backend_process(
                     label=qwen_label,
+                    process=process,
+                )
+            )
+
+    if gemini_jobs:
+        for job in gemini_jobs:
+            cfg = job.config
+            gemini_entries = [
+                entry for entry in prepared if hash_component_from_sha(entry.audio_hash) in job.hashes
+            ]
+            if not gemini_entries:
+                continue
+
+            gemini_env = forward_host_env("GEMINI_API_KEY")
+            if not gemini_env:
+                raise BackendRuntimeUnavailableError(
+                    "gemini-transcribe needs a Gemini API key: set GEMINI_API_KEY."
+                )
+
+            output_component = cfg.output_component(sanitize_model_identifier)
+            gemini_label = f"{cfg.workflow_label}-{output_component}"
+
+            workflow_root = output_root / cfg.workflow_label
+            workflow_root.mkdir(parents=True, exist_ok=True)
+
+            staged_paths = [str(entry.staged) for entry in gemini_entries]
+            gemini_argv = [
+                "--output-dir",
+                str(workflow_root),
+                "--model",
+                str(cfg.model_name),
+                "--language",
+                cfg.language,
+                "--audio",
+                *staged_paths,
+            ]
+
+            process = build_python_backend_process(
+                backend_id="gemini-transcribe",
+                display_name="gemini-transcribe",
+                script_path=GEMINI_SCRIPT_PATH,
+                script_args=gemini_argv,
+                docker_service="gemini-transcribe",
+                extra_env=gemini_env,
+                input_paths=_as_path_args(*staged_paths),
+                output_paths=_as_path_args(workflow_root),
+            )
+            workflows.append(
+                _workflow_from_backend_process(
+                    label=gemini_label,
                     process=process,
                 )
             )

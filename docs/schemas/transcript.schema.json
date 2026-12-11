@@ -13,7 +13,7 @@
       "properties": {
         "backend": {
           "type": "string",
-          "enum": ["canary-nemo", "canary-nemo-beam", "faster-whisper", "whisperx", "qwen3-asr"]
+          "enum": ["canary-nemo", "canary-nemo-beam", "faster-whisper", "whisperx", "qwen3-asr", "gemini-transcribe"]
         },
         "model": { "type": "string" },
         "audio_filepath": { "type": "string" },

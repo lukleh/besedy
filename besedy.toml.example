@@ -149,6 +149,18 @@ expected_default = false
 # pipeline_default = false
 # expected_default = false
 
+# Optional: Gemini Transcribe, a remote Google service. It uploads each
+# recording to the Gemini API, so enable it only for audio that may leave this
+# host. Needs GEMINI_API_KEY and takes no vad_model or align_model. Keep it out
+# of the default pipeline: an API outage would otherwise fail every ingest.
+# [[transcription_workflows]]
+# workflow_id = "gemini-transcribe"
+# workflow_label = "gemini-transcribe"
+# model = "gemini-transcribe-1"
+# language = "cs"
+# pipeline_default = false
+# expected_default = false
+
 [vad]
 # Minimum silence duration (ms) between speech segments for VAD splitting.
 # Lower = more segments, higher = fewer, longer segments. Range: 100-2000.

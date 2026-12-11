@@ -42,7 +42,8 @@ overview of the current component and pipeline structure.
 │              ├── canary-nemo/{component}/{hash}/transcript.json │  │
 │              ├── faster-whisper/{component}/{hash}/transcript.json││
 │              ├── whisperx/{component}/{hash}/transcript.json    │  │
-│              └── qwen3-asr/{component}/{hash}/transcript.json   │  │
+│              ├── qwen3-asr/{component}/{hash}/transcript.json   │  │
+│              └── gemini-transcribe/{component}/{hash}/transcript.json│
 │                          │                                      │   │
 │                          ▼                                      │   │
 │                    ┌─────────────┐                              │   │
@@ -90,6 +91,7 @@ overview of the current component and pipeline structure.
 │  workflows/transcribe_faster_whisper.py  Faster-Whisper pipeline   │
 │  workflows/transcribe_whisperx.py     WhisperX (alignment + VAD)   │
 │  workflows/transcribe_qwen3_asr.py    Qwen3-ASR + external Silero  │
+│  workflows/transcribe_gemini.py       Gemini Transcribe (remote)   │
 │  workflows/diarize_pyannote.py        Pyannote speaker diarization │
 │                                                                     │
 ├─────────────────────────────────────────────────────────────────────┤

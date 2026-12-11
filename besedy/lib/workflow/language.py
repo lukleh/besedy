@@ -9,7 +9,8 @@ Single source of truth for how Besedy treats transcription languages:
   aligner combinations are safe) live in :func:`validate_workflow_language`
   so the config loader and the workflow CLIs enforce identical rules.
 - Backends that expect a different language representation translate at
-  their inference boundary (:func:`qwen_language_name` for Qwen3-ASR);
+  their inference boundary (:func:`qwen_language_name` for Qwen3-ASR,
+  :func:`gemini_language_code` for Gemini Transcribe);
   configured values and output paths stay uniform ISO codes.
 
 This module must stay free of besedy imports so ``besedy.config.settings``
@@ -63,6 +64,85 @@ QWEN_LANGUAGE_NAMES_BY_CODE: dict[str, str] = {
     "yue": "Cantonese",
     "zh": "Chinese",
 }
+# Gemini Transcribe takes BCP-47 codes with a region ("cs-CZ", not "cs").
+# From the supported-languages table of the Gemini API transcription guide
+# (December 2026). Languages the table lists under several regions are left
+# out, except English; add the region you need when you need one.
+GEMINI_LANGUAGE_CODES_BY_CODE: dict[str, str] = {
+    "af": "af-ZA",
+    "am": "am-ET",
+    "as": "as-IN",
+    "az": "az-AZ",
+    "be": "be-BY",
+    "bg": "bg-BG",
+    "bs": "bs-BA",
+    "ca": "ca-ES",
+    "ceb": "ceb",
+    "cmn": "cmn-Hans-CN",
+    "cs": "cs-CZ",
+    "da": "da-DK",
+    "de": "de-DE",
+    "el": "el-GR",
+    "en": "en-US",
+    "et": "et-EE",
+    "fa": "fa-IR",
+    "fi": "fi-FI",
+    "fil": "fil-PH",
+    "fr": "fr-FR",
+    "gl": "gl-ES",
+    "gu": "gu-IN",
+    "ha": "ha-NG",
+    "he": "he-IL",
+    "hi": "hi-IN",
+    "hr": "hr-HR",
+    "hu": "hu-HU",
+    "hy": "hy-AM",
+    "id": "id-ID",
+    "is": "is-IS",
+    "it": "it-IT",
+    "ja": "ja-JP",
+    "jv": "jv-ID",
+    "ka": "ka-GE",
+    "kea": "kea-CV",
+    "kk": "kk-KZ",
+    "km": "km-KH",
+    "kn": "kn-IN",
+    "ko": "ko-KR",
+    "ky": "ky-KG",
+    "ln": "ln-CD",
+    "lt": "lt-LT",
+    "lv": "lv-LV",
+    "mk": "mk-MK",
+    "ml": "ml-IN",
+    "mn": "mn-MN",
+    "mr": "mr-IN",
+    "ms": "ms-MY",
+    "mt": "mt-MT",
+    "my": "my-MM",
+    "nb": "nb-NO",
+    "ne": "ne-NP",
+    "nl": "nl-NL",
+    "or": "or-IN",
+    "pl": "pl-PL",
+    "ro": "ro-RO",
+    "ru": "ru-RU",
+    "rup": "rup-BG",
+    "sd": "sd-Arab-IN",
+    "sk": "sk-SK",
+    "sl": "sl-SI",
+    "sr": "sr-RS",
+    "sv": "sv-SE",
+    "sw": "sw-KE",
+    "te": "te-IN",
+    "tg": "tg-TJ",
+    "th": "th-TH",
+    "tr": "tr-TR",
+    "uk": "uk-UA",
+    "uz": "uz-UZ",
+    "vi": "vi-VN",
+    "yue": "yue-Hant-HK",
+}
+
 _QWEN_CODES_BY_NAME = {name.casefold(): code for code, name in QWEN_LANGUAGE_NAMES_BY_CODE.items()}
 
 
@@ -152,6 +232,24 @@ def validate_workflow_language(
             qwen_language_name(normalized_language)
         except ValueError as exc:
             raise ValueError(f"{context} {exc}") from None
+    if workflow_id == "gemini-transcribe" and normalized_language != AUTO_LANGUAGE:
+        try:
+            gemini_language_code(normalized_language)
+        except ValueError as exc:
+            raise ValueError(f"{context} {exc}") from None
+
+
+def gemini_language_code(language: str | None) -> str | None:
+    """Translate an ISO 639 code to the BCP-47 code Gemini Transcribe expects."""
+    if language is None:
+        return None
+    code = language.strip().casefold()
+    if code in GEMINI_LANGUAGE_CODES_BY_CODE:
+        return GEMINI_LANGUAGE_CODES_BY_CODE[code]
+    supported = ", ".join(sorted(GEMINI_LANGUAGE_CODES_BY_CODE))
+    raise ValueError(
+        f"Gemini Transcribe has no mapped language {language!r}; supported ISO codes: {supported}"
+    )
 
 
 def qwen_language_name(language: str | None) -> str | None:

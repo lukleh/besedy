@@ -99,6 +99,7 @@ PUBLISHING_WORKFLOWS = [
     "align_nemo_with_whisperx.py",
     "diarize_pyannote.py",
     "transcribe_faster_whisper.py",
+    "transcribe_gemini.py",
     "transcribe_nemo.py",
     "transcribe_qwen3_asr.py",
     "transcribe_whisperx.py",

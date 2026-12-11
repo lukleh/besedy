@@ -27,6 +27,7 @@ const metaSchema = z.looseObject({
     'faster-whisper',
     'whisperx',
     'qwen3-asr',
+    'gemini-transcribe',
   ]),
   audio_filepath: z.string(),
   duration: z.number().min(0),

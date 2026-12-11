@@ -74,6 +74,7 @@ copying command tables or test-user matrices into provider-specific files.
   - `docker compose -f backends/docker-compose.yml build nemo`
   - `docker compose -f backends/docker-compose.yml build faster-whisper`
   - `docker compose -f backends/docker-compose.yml build qwen3-asr`
+  - `docker compose -f backends/docker-compose.yml build gemini-transcribe`
   - `docker compose -f backends/docker-compose.yml build pyannote`
 
 ### Web App (Docker)
@@ -227,7 +228,7 @@ documentation call the shared content the catalog.
 ## Data & Workflow Notes
 
 - Workflow IDs: `canary-nemo`, `canary-nemo-beam`, `faster-whisper`,
-  `whisperx`, `qwen3-asr`, `pyannote`;
+  `whisperx`, `qwen3-asr`, `gemini-transcribe`, `pyannote`;
   source of truth: `besedy/lib/backend_ids.py`.
 - Transcripts live under
   `<workflow>/<output-component>/<audio_hash>/transcript.json` (sidecars

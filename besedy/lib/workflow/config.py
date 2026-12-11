@@ -116,6 +116,13 @@ _TRANSCRIPTION_DEFAULTS: dict[str, WorkflowDefaults] = {
         "default_parallel": 1,
         "aggressive_fill": False,
     },
+    # Remote API: the worker container uses no GPU memory.
+    "gemini-transcribe": {
+        "vram_per_instance_gb": 0.0,
+        "safety_margin_gb": 0.0,
+        "default_parallel": 1,
+        "aggressive_fill": False,
+    },
 }
 
 _DIARIZATION_CONFIGS: list[WorkflowConfig] = [

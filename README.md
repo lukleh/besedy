@@ -312,6 +312,9 @@ are heavier:
 - **faster-whisper** (`faster-whisper`): CTranslate2-based Whisper with GPU acceleration
 - **WhisperX** (`whisperx`): Whisper + alignment pipeline (word timestamps, VAD support)
 - **Qwen3-ASR** (`qwen3-asr`): Qwen3-ASR with external Silero VAD segmentation
+- **Gemini Transcribe** (`gemini-transcribe`): Google's remote transcription
+  service. Optional and off by default: it uploads the audio to the Gemini API
+  and needs `GEMINI_API_KEY` (see [docs/backends.md](docs/backends.md#gemini-transcribe-remote-service))
 
 ### Diarization
 - **pyannote** (`pyannote`): Neural speaker diarization (recommended)
@@ -355,6 +358,7 @@ transcripts/
 ├── faster-whisper/<output-component>/<audio_hash>/transcript.json
 ├── whisperx/<output-component>/<audio_hash>/transcript.json
 ├── qwen3-asr/<output-component>/<audio_hash>/transcript.json
+├── gemini-transcribe/<output-component>/<audio_hash>/transcript.json
 └── speaker_diarization/<output-component>/<audio_hash>/speakers.json
 ```
 
