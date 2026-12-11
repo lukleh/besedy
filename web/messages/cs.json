@@ -522,6 +522,7 @@
     "historyKind": {
       "revision": "Text",
       "APPROVE": "Schváleno",
+      "carriedApprove": "Schválení převzato z dřívější kontroly",
       "DISAPPROVE": "Neschváleno",
       "WITHDRAW": "Rozhodnutí vzato zpět",
       "comment": "Komentář"

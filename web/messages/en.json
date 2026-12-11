@@ -522,6 +522,7 @@
     "historyKind": {
       "revision": "Text",
       "APPROVE": "Approved",
+      "carriedApprove": "Approval carried over from an earlier check",
       "DISAPPROVE": "Disapproved",
       "WITHDRAW": "Withdrew a decision",
       "comment": "Comment"

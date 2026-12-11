@@ -1540,7 +1540,11 @@ export function CorrectionSurface({
                             ? t("carriedOverActor")
                             : t("unknownActor"))}
                       </span>{" "}
-                      <span>· {t(`historyKind.${entry.kind === "decision" && entry.decision ? entry.decision : entry.kind}`)}</span>
+                      <span>· {t(`historyKind.${
+                        entry.carriedOver
+                          ? "carriedApprove"
+                          : entry.kind === "decision" && entry.decision ? entry.decision : entry.kind
+                      }`)}</span>
                       {entry.body ? ` · ${entry.body}` : ""}
                       {entry.kind === "revision" && entry.text !== undefined && (
                         <span className="block whitespace-pre-wrap pl-4 text-foreground">

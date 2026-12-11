@@ -1032,6 +1032,39 @@ describe("CorrectionSurface", () => {
     expect(history).toHaveTextContent("Převzato z dřívější kontroly přepisu (Jana): „tuhle“ → „tudle“.");
   });
 
+  // An approval copied from the archived check keeps its author and its time;
+  // the history says where it came from instead of showing a plain approval.
+  it("labels an approval carried over from an earlier check", async () => {
+    fetchJsonMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/spans?offset=0")) return page(0, 1, 1);
+      if (/\/spans\/span-0$/.test(url)) {
+        return {
+          spanId: "span-0",
+          history: [
+            {
+              kind: "decision",
+              at: "2026-09-20T10:00:00.000Z",
+              userId: "user-2",
+              actorName: "Jana",
+              revisionId: "rev-0-0",
+              decision: "APPROVE",
+              carriedOver: true,
+            },
+          ],
+        };
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+
+    renderSurface(null);
+
+    const history = await screen.findByTestId("correction-history");
+    expect(history).toHaveTextContent("Jana");
+    expect(history).toHaveTextContent("historyKind.carriedApprove");
+    expect(history).not.toHaveTextContent("historyKind.APPROVE");
+  });
+
   // A person's own save is not a conflict, including when the server
   // canonicalizes the submitted text. Visible on the last span, where nothing
   // advances.

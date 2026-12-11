@@ -2395,6 +2395,64 @@ async function main() {
       carried?.kind === "comment" && carried.userId === CARRIED_OVER_ACTOR_KEY && carried.actorName === null,
       carried
     );
+
+    // What a person did in a check that was archived since is still theirs.
+    // The first workspace of this recording was archived above.
+    const { CARRIED_APPROVE_COMMAND } = await import("@/lib/correction/system-actor");
+    const gina = await prisma.user.create({
+      data: { id: `gina-${randomUUID()}`, email: `gina-${randomUUID()}@example.test`, name: "Gina", status: "ACTIVE" },
+    });
+    const oldSpan = await prisma.transcriptSpan.findFirstOrThrow({
+      where: { workspaceId: workspace.id, currentRevisionId: { not: null } },
+      orderBy: { ordinal: "asc" },
+    });
+    const approvedAt = daysAgo(2);
+    const approveAs = (span: typeof oldSpan, commandName: string) =>
+      prisma.transcriptSpanDecision.create({
+        data: {
+          workspaceId: span.workspaceId, spanId: span.id, revisionId: span.currentRevisionId!,
+          actorKey: gina.id, userId: gina.id, kind: "APPROVE",
+          commandName, commandDigest: "0".repeat(64), createdAt: approvedAt, ...HEARD,
+        },
+      });
+    const ginaIn = (overview: typeof admin) => overview.people.find((person) => person.name === "Gina");
+    const reload = () =>
+      loadCorrectionAdminOverview({ catalogId: CATALOG_ID, actorKey: alice.id, canSeeUnreleased: true });
+    const oldSeconds = Math.max(oldSpan.endSeconds - oldSpan.startSeconds, 0);
+
+    await approveAs(oldSpan, "approve");
+    const withArchived = await reload();
+    check(
+      "work in an archived check still counts for the person",
+      ginaIn(withArchived)?.lastAudioHash === AUDIO_HASH &&
+        Math.abs((ginaIn(withArchived)?.approvedSeconds7d ?? 0) - oldSeconds) < 1e-6 &&
+        Math.abs((ginaIn(withArchived)?.approvedSeconds30d ?? 0) - oldSeconds) < 1e-6,
+      ginaIn(withArchived)
+    );
+    check(
+      "and says nothing about the recording's live check",
+      !(withArchived.contributors[restarted.id] ?? []).some((person) => person.name === "Gina") &&
+        !(workspace.id in withArchived.contributors) &&
+        rowOf(withArchived)?.progress?.seconds.done === rowOf(withNote)?.progress?.seconds.done &&
+        rowOf(withArchived)?.lastActivity?.at.getTime() === rowOf(withNote)?.lastActivity?.at.getTime(),
+      { contributors: withArchived.contributors, row: rowOf(withArchived) }
+    );
+
+    // The rebuild copied that approval into the new check: the same listening.
+    await approveAs(renewed, CARRIED_APPROVE_COMMAND);
+    const withCarried = await reload();
+    check(
+      "an approval carried into the rebuilt check is not counted a second time",
+      Math.abs((ginaIn(withCarried)?.approvedSeconds30d ?? 0) - oldSeconds) < 1e-6 &&
+        (withCarried.contributors[restarted.id] ?? []).some((person) => person.name === "Gina"),
+      ginaIn(withCarried)
+    );
+    const copied = (await listSpanHistory(restarted.id, renewed.id)).find((entry) => entry.userId === gina.id);
+    check(
+      "the history tells the carried approval from one made in this check",
+      copied?.decision === "APPROVE" && copied.carriedOver === true && copied.actorName === "Gina",
+      copied
+    );
   }
 
   // --- preparing from a named, word-only source ------------------------------
