@@ -211,6 +211,7 @@ def _build_docker_mounts(
     backend_id: str,
     include_project_root: bool,
     include_config: bool,
+    config_files: dict[Path, Path] | None = None,
     input_paths: list[Path | str],
     output_paths: list[Path | str],
     temp_paths: list[Path | str],
@@ -234,6 +235,19 @@ def _build_docker_mounts(
             make_mount(
                 host_path=config_path,
                 container_path=DEFAULT_CONTAINER_CONFIG_PATH,
+                mode="ro",
+                kind="config",
+                preserve_host_path=False,
+            )
+        )
+
+    # Extra config files are mounted one by one at a fixed container path, so
+    # nothing else in their folder (env files with secrets) becomes visible.
+    for host_file, container_file in (config_files or {}).items():
+        mounts.append(
+            make_mount(
+                host_path=host_file,
+                container_path=container_file,
                 mode="ro",
                 kind="config",
                 preserve_host_path=False,
@@ -266,6 +280,7 @@ def build_python_backend_process(
     script_args: list[str],
     docker_service: str | None = None,
     extra_env: dict[str, str] | None = None,
+    config_files: dict[Path, Path] | None = None,
     input_paths: list[Path | str] | None = None,
     output_paths: list[Path | str] | None = None,
     temp_paths: list[Path | str] | None = None,
@@ -298,6 +313,7 @@ def build_python_backend_process(
         backend_id=backend_id,
         include_project_root=True,
         include_config=True,
+        config_files=config_files,
         input_paths=input_paths or [],
         output_paths=output_paths or [],
         temp_paths=temp_paths or [],

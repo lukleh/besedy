@@ -405,7 +405,7 @@ def test_main_rejects_text_without_word_timings(
 
 def test_load_vocabulary_skips_comments_blanks_and_repeats(tmp_path: Path) -> None:
     path = tmp_path / "terms.txt"
-    path.write_text("# Names\nNovák\n\n  Horní Lhota  \nNovák\n", encoding="utf-8")
+    path.write_text("# Names\nNovák\n\n  Horní Lhota  \nNovák\n", encoding="utf-8-sig")
     assert load_vocabulary(path) == ["Novák", "Horní Lhota"]
 
 

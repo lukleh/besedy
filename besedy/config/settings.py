@@ -361,7 +361,7 @@ def _load_config() -> Config:
             + ". Remove them from besedy.toml."
         )
 
-    transcription_workflows = _load_transcription_workflows(data, config_path.parent)
+    transcription_workflows = _load_transcription_workflows(data, config_path.absolute().parent)
 
     return Config(
         paths=PathsConfig(**data["paths"]),

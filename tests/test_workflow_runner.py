@@ -330,9 +330,11 @@ def test_build_workflows_gemini_passes_and_mounts_the_vocabulary_file(
 
     argv = list(_gemini_build(tmp_path, str(vocabulary))[0].argv)
 
-    assert argv[argv.index("--vocabulary-file") + 1] == str(vocabulary)
-    mounted = [arg.split(":")[0] for arg in argv if arg.endswith(":ro")]
-    assert any(vocabulary.is_relative_to(host_path) for host_path in mounted)
+    container_path = "/run/besedy/config/gemini-vocabulary.txt"
+    assert argv[argv.index("--vocabulary-file") + 1] == container_path
+    assert f"{vocabulary.resolve()}:{container_path}:ro" in argv
+    # Only the file is mounted: its folder may hold env files with secrets.
+    assert not any(arg.startswith(f"{config_dir.resolve()}:") for arg in argv)
     assert argv[-1] == str(tmp_path / "dddddddd.wav")
 
 
@@ -344,8 +346,9 @@ def test_build_workflows_gemini_rejects_an_empty_vocabulary_before_launch(
     vocabulary = tmp_path / "terms.txt"
     vocabulary.write_text("# empty\n", encoding="utf-8")
 
-    with pytest.raises(ValueError, match="lists no terms"):
+    with pytest.raises(BackendRuntimeUnavailableError, match="lists no terms"):
         _gemini_build(tmp_path, str(vocabulary))
+    assert not (tmp_path / "transcripts").exists()
 
 
 def test_build_workflows_gemini_without_api_key_is_unavailable(

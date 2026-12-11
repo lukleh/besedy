@@ -16,15 +16,12 @@ class VocabularyFileError(ValueError):
 def load_vocabulary(path: Path) -> list[str]:
     """Return the terms of a vocabulary file: one per line, `#` starts a comment line."""
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
     except (OSError, UnicodeDecodeError) as exc:
         raise VocabularyFileError(f"Cannot read vocabulary file {path}: {exc}") from exc
 
-    terms: list[str] = []
-    for line in lines:
-        term = line.strip()
-        if term and not term.startswith("#") and term not in terms:
-            terms.append(term)
+    stripped = (line.strip() for line in lines)
+    terms = list(dict.fromkeys(term for term in stripped if term and not term.startswith("#")))
     if not terms:
         raise VocabularyFileError(f"Vocabulary file {path} lists no terms")
     if len(terms) > MAX_VOCABULARY_TERMS:

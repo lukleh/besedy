@@ -185,7 +185,8 @@ for the transcript and deletes the upload. See
 - **Vocabulary.** `vocabulary_file` names a UTF-8 text file of names and terms
   the service should favour: one per line, written as it should appear, at
   most 1,000; blank lines and lines starting with `#` are ignored. A relative
-  path is relative to `besedy.toml`. The list is a hint, not a dictionary. Each
+  path is relative to `besedy.toml`. Only that file is mounted into the worker
+  container, not its folder. The list is a hint, not a dictionary. Each
   transcript records the number of terms and a SHA-256 of the list in
   `meta.generation_params`. Changing the list does not change the output
   folder, so existing transcripts are redone only with `--overwrite`.
