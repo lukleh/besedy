@@ -190,6 +190,7 @@ describe("RecordingAudioSection lock-screen metadata", () => {
         onDurationChange={noop}
         onPlayingChange={noop}
         onSeek={noop}
+        playerRef={null}
         permissions={{}}
         recording={recording}
       />,
@@ -220,6 +221,7 @@ describe("RecordingAudioSection metadata edit", () => {
         onDurationChange={noop}
         onPlayingChange={noop}
         onSeek={noop}
+        playerRef={null}
         permissions={{ canEditMetadata: true }}
         recording={recording}
       />,

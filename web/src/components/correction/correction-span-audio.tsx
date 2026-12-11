@@ -14,6 +14,7 @@ import type { AudioPlayerControls } from "@/components/player/audio-player-types
 import { formatClockTenths } from "@/lib/correction/format";
 import { speechRegionsInSeconds } from "@/lib/correction/playback-coverage";
 import { regionIndexForMidpoint } from "@/lib/correction/segmentation";
+import { secondsToWordChange, stalledSince, wordFollowDelay, wordIndexAt } from "@/lib/word-follow";
 import type { SpanView } from "./correction-types";
 
 export type TimeSubscription = (listener: (time: number) => void) => () => void;
@@ -71,6 +72,12 @@ interface CorrectionSpanAudioProps {
   playRequested: boolean;
   onTogglePlay: () => void;
   subscribeTime: TimeSubscription;
+  /**
+   * The audio's exact position while it plays, else null. Time updates come
+   * about four times a second, slower than words are spoken; with this the
+   * word highlight changes when each word does.
+   */
+  readPlayingTime?: () => number | null;
   rate: number;
   onPlayRange: (start: number, end: number) => void;
   onRegion: (direction: "previous" | "current" | "next") => void;
@@ -152,18 +159,46 @@ function SpanWords({
   words,
   spanEnd,
   subscribeTime,
+  readPlayingTime,
+  rate,
   onPlayRange,
 }: {
   words: NonNullable<SpanView["machineWords"]>;
   spanEnd: number;
   subscribeTime: TimeSubscription;
+  readPlayingTime?: () => number | null;
+  rate: number;
   onPlayRange: (start: number, end: number) => void;
 }) {
   const [current, setCurrent] = useState(-1);
-  useEffect(
-    () => subscribeTime((time) => setCurrent(words.findIndex((word) => time >= word.start && time < word.end))),
-    [subscribeTime, words]
-  );
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let armedAt: number | null = null;
+    // A time update lights the word at that time. While audio plays, one
+    // timer then waits for the moment the word changes and looks again, so a
+    // word shorter than the gap between two updates is still lit, on time.
+    const follow = (reported: number, fromTimer = false) => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      const playing = readPlayingTime?.() ?? null;
+      const time = playing ?? reported;
+      setCurrent(wordIndexAt(words, time));
+      const stalled = fromTimer && stalledSince(armedAt, time);
+      armedAt = null;
+      // Nothing is drawn while the page is hidden; the next time update
+      // after it is shown starts the wait again.
+      if (playing === null || stalled || document.visibilityState === "hidden") return;
+      const wait = secondsToWordChange(words, time);
+      if (wait === null) return;
+      armedAt = time;
+      timer = setTimeout(() => follow(time, true), wordFollowDelay(wait, rate));
+    };
+    const unsubscribe = subscribeTime((time) => follow(time));
+    return () => {
+      unsubscribe();
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, [subscribeTime, readPlayingTime, rate, words]);
   return (
     <p className="text-sm leading-relaxed text-muted-foreground">
       {words.map((word, index) => (
@@ -187,6 +222,7 @@ export function CorrectionSpanAudio({
   playRequested,
   onTogglePlay,
   subscribeTime,
+  readPlayingTime,
   rate,
   onPlayRange,
   onRegion,
@@ -310,7 +346,14 @@ export function CorrectionSpanAudio({
       )}
 
       {words.length > 0 && (
-        <SpanWords words={words} spanEnd={span.endSeconds} subscribeTime={subscribeTime} onPlayRange={onPlayRange} />
+        <SpanWords
+          words={words}
+          spanEnd={span.endSeconds}
+          subscribeTime={subscribeTime}
+          readPlayingTime={readPlayingTime}
+          rate={rate}
+          onPlayRange={onPlayRange}
+        />
       )}
     </div>
   );

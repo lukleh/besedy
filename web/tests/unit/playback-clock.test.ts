@@ -67,4 +67,37 @@ describe("createPlaybackClock", () => {
     unsubscribeSecond();
     expect(removeListener).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
   });
+
+  it("reads the player's position while audio plays", () => {
+    let position: number | null = 10.1;
+    const clock = createPlaybackClock(0, () => position);
+    clock.set(10);
+    expect(clock.playingTime()).toBeNull();
+
+    clock.setPlaying(true);
+    expect(clock.playingTime()).toBe(10.1);
+    position = 10.3;
+    expect(clock.playingTime()).toBe(10.3);
+
+    clock.setPlaying(false);
+    expect(clock.playingTime()).toBeNull();
+    expect(clock.get()).toBe(10);
+    expect(createPlaybackClock().playingTime()).toBeNull();
+  });
+
+  it("tells subscribers when audio starts playing, once", () => {
+    const clock = createPlaybackClock();
+    const listener = vi.fn();
+    const unsubscribe = clock.subscribe(listener);
+
+    clock.setPlaying(true);
+    clock.setPlaying(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+    clock.setPlaying(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    clock.setPlaying(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
 });

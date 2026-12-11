@@ -1,12 +1,13 @@
 "use client";
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, type Ref } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { ArrowLeft, Download, FileAudio, Mic, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AudioPlayer } from "@/components/player/audio-player";
+import type { AudioPlayerHandle } from "@/components/player/audio-player-types";
 import { TranscriptViewer, type Transcript } from "@/components/transcript/transcript-viewer";
 import { CorrectionLink } from "@/components/correction/correction-link";
 import {
@@ -76,6 +77,7 @@ interface RecordingAudioSectionProps {
   onDurationChange: (duration: number) => void;
   onPlayingChange: (playing: boolean) => void;
   onSeek: (time: number) => void;
+  playerRef: Ref<AudioPlayerHandle>;
   permissions: RecordingPermissions;
   recording: CatalogEntryResponse;
   seekRequest?: RecordingSeekRequest;
@@ -250,6 +252,7 @@ export function RecordingAudioSection({
   onDurationChange,
   onPlayingChange,
   onSeek,
+  playerRef,
   permissions,
   recording,
   seekRequest,
@@ -263,6 +266,7 @@ export function RecordingAudioSection({
       {beforeAudioPlayer}
 
       <AudioPlayer
+        ref={playerRef}
         src={audioUrl}
         recordingHash={hash}
         catalogId={catalogId}
