@@ -515,6 +515,7 @@
     "youApproved": "Schváleno vámi",
     "noText": "(bez textu)",
     "machineTranscript": "Strojový přepis",
+    "carriedOverActor": "Dřívější kontrola",
     "disapprovedBy": "Neschváleno: {names}",
     "disapprovedByYou": "Tento text jste neschválili. Opravte ho a schvalte, nebo své rozhodnutí vezměte zpět.",
     "historyCount": "Historie ({count})",
