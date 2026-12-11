@@ -1,5 +1,5 @@
 {
-  "description": "Correction spans cut from decoded VAD chunks (ADR 0012). besedy/lib/correction_segmentation.py and web/src/lib/correction/segmentation.ts must both turn every case's transcript into its expected output; tests/test_correction_segmentation.py and web/tests/unit/correction-segmentation-contract.test.ts check that. Change all three together and bump the version when the output changes.",
+  "description": "Correction spans cut from VAD regions (ADR 0012): from the chunks a transcript was decoded in, or, for a source that only carries the regions as vad_segments, with its words placed by their start. besedy/lib/correction_segmentation.py and web/src/lib/correction/segmentation.ts must both turn every case's transcript into its expected output; tests/test_correction_segmentation.py and web/tests/unit/correction-segmentation-contract.test.ts check that. Change all three together and bump the version when the output changes.",
   "version": "chunks-v1",
   "params": {
     "sampleRate": 16000,
@@ -2404,6 +2404,771 @@
       },
       "expected": {
         "error": "NO_REGIONS"
+      }
+    },
+    {
+      "name": "vad_words_placed_by_start",
+      "why": "A source without decoded chunks carries the VAD regions as vad_segments. Its audio is cut as for a decoded source; its segments are sentences, so every word goes to the region holding its start, whichever sentence it is in. The second word's end is stretched across the pause, which must not move it.",
+      "transcript": {
+        "meta": {
+          "generation_params": {}
+        },
+        "vad_segments": [
+          {
+            "start": 1,
+            "end": 6
+          },
+          {
+            "start": 6.4,
+            "end": 12
+          },
+          {
+            "start": 14,
+            "end": 20
+          },
+          {
+            "start": 20.3,
+            "end": 31
+          },
+          {
+            "start": 33,
+            "end": 36
+          }
+        ],
+        "segments": [
+          {
+            "text": "One two.",
+            "words": [
+              {
+                "word": "One",
+                "start": 1.2,
+                "end": 2
+              },
+              {
+                "word": "two.",
+                "start": 2,
+                "end": 13.9
+              }
+            ]
+          },
+          {
+            "text": "Three four five.",
+            "words": [
+              {
+                "word": "Three",
+                "start": 14.1,
+                "end": 15
+              },
+              {
+                "word": "four",
+                "start": 15,
+                "end": 20.3
+              },
+              {
+                "word": "five.",
+                "start": 20.3,
+                "end": 21
+              }
+            ]
+          },
+          {
+            "text": "Six.",
+            "words": [
+              {
+                "word": "Six.",
+                "start": 33.5,
+                "end": 34
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "chunkCount": 2,
+        "spans": [
+          {
+            "chunk": 0,
+            "firstRegion": 0,
+            "lastRegion": 1,
+            "startSample": 16000,
+            "endSample": 192000,
+            "wordIndices": [
+              0,
+              1
+            ],
+            "text": "One two."
+          },
+          {
+            "chunk": 0,
+            "firstRegion": 2,
+            "lastRegion": 3,
+            "startSample": 224000,
+            "endSample": 496000,
+            "wordIndices": [
+              2,
+              3,
+              4
+            ],
+            "text": "Three four five."
+          },
+          {
+            "chunk": 1,
+            "firstRegion": 4,
+            "lastRegion": 4,
+            "startSample": 528000,
+            "endSample": 576000,
+            "wordIndices": [
+              5
+            ],
+            "text": "Six."
+          }
+        ]
+      }
+    },
+    {
+      "name": "vad_word_in_pause_goes_to_nearest_region",
+      "why": "A word starting in a pause goes to the nearest region by distance, the earlier one on a tie.",
+      "transcript": {
+        "meta": {
+          "generation_params": {}
+        },
+        "vad_segments": [
+          {
+            "start": 1,
+            "end": 6
+          },
+          {
+            "start": 6.4,
+            "end": 12
+          },
+          {
+            "start": 14,
+            "end": 20
+          },
+          {
+            "start": 20.3,
+            "end": 31
+          },
+          {
+            "start": 33,
+            "end": 36
+          }
+        ],
+        "segments": [
+          {
+            "text": "late tie early",
+            "words": [
+              {
+                "word": "late",
+                "start": 12.5,
+                "end": 12.8
+              },
+              {
+                "word": "tie",
+                "start": 13,
+                "end": 13.2
+              },
+              {
+                "word": "early",
+                "start": 13.6,
+                "end": 14.2
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "chunkCount": 2,
+        "spans": [
+          {
+            "chunk": 0,
+            "firstRegion": 0,
+            "lastRegion": 1,
+            "startSample": 16000,
+            "endSample": 192000,
+            "wordIndices": [
+              0,
+              1
+            ],
+            "text": "late tie"
+          },
+          {
+            "chunk": 0,
+            "firstRegion": 2,
+            "lastRegion": 3,
+            "startSample": 224000,
+            "endSample": 496000,
+            "wordIndices": [
+              2
+            ],
+            "text": "early"
+          },
+          {
+            "chunk": 1,
+            "firstRegion": 4,
+            "lastRegion": 4,
+            "startSample": 528000,
+            "endSample": 576000,
+            "wordIndices": [],
+            "text": ""
+          }
+        ]
+      }
+    },
+    {
+      "name": "vad_span_without_words_is_empty",
+      "why": "Speech the source wrote nothing for still gets its spans, with empty text.",
+      "transcript": {
+        "meta": {
+          "generation_params": {}
+        },
+        "vad_segments": [
+          {
+            "start": 1,
+            "end": 6
+          },
+          {
+            "start": 6.4,
+            "end": 12
+          },
+          {
+            "start": 14,
+            "end": 20
+          },
+          {
+            "start": 20.3,
+            "end": 31
+          },
+          {
+            "start": 33,
+            "end": 36
+          }
+        ],
+        "segments": [
+          {
+            "text": "only",
+            "words": [
+              {
+                "word": "only",
+                "start": 34,
+                "end": 35
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "chunkCount": 2,
+        "spans": [
+          {
+            "chunk": 0,
+            "firstRegion": 0,
+            "lastRegion": 1,
+            "startSample": 16000,
+            "endSample": 192000,
+            "wordIndices": [],
+            "text": ""
+          },
+          {
+            "chunk": 0,
+            "firstRegion": 2,
+            "lastRegion": 3,
+            "startSample": 224000,
+            "endSample": 496000,
+            "wordIndices": [],
+            "text": ""
+          },
+          {
+            "chunk": 1,
+            "firstRegion": 4,
+            "lastRegion": 4,
+            "startSample": 528000,
+            "endSample": 576000,
+            "wordIndices": [
+              0
+            ],
+            "text": "only"
+          }
+        ]
+      }
+    },
+    {
+      "name": "vad_word_without_time_stays_with_previous",
+      "why": "A word without a usable start stays with the word before it; before any timed word it goes to the first region.",
+      "transcript": {
+        "meta": {
+          "generation_params": {}
+        },
+        "vad_segments": [
+          {
+            "start": 1,
+            "end": 6
+          },
+          {
+            "start": 6.4,
+            "end": 12
+          },
+          {
+            "start": 14,
+            "end": 20
+          },
+          {
+            "start": 20.3,
+            "end": 31
+          },
+          {
+            "start": 33,
+            "end": 36
+          }
+        ],
+        "segments": [
+          {
+            "text": "first timed untimed last.",
+            "words": [
+              {
+                "word": "first",
+                "start": null,
+                "end": null
+              },
+              {
+                "word": "timed",
+                "start": 15,
+                "end": 15.5
+              },
+              {
+                "word": "untimed",
+                "start": "x",
+                "end": 16
+              },
+              {
+                "word": "last.",
+                "start": 34,
+                "end": 35
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "chunkCount": 2,
+        "spans": [
+          {
+            "chunk": 0,
+            "firstRegion": 0,
+            "lastRegion": 1,
+            "startSample": 16000,
+            "endSample": 192000,
+            "wordIndices": [
+              0
+            ],
+            "text": "first"
+          },
+          {
+            "chunk": 0,
+            "firstRegion": 2,
+            "lastRegion": 3,
+            "startSample": 224000,
+            "endSample": 496000,
+            "wordIndices": [
+              1,
+              2
+            ],
+            "text": "timed untimed"
+          },
+          {
+            "chunk": 1,
+            "firstRegion": 4,
+            "lastRegion": 4,
+            "startSample": 528000,
+            "endSample": 576000,
+            "wordIndices": [
+              3
+            ],
+            "text": "last."
+          }
+        ]
+      }
+    },
+    {
+      "name": "vad_words_outside_all_regions",
+      "why": "Words before the first region and after the last one go to those regions.",
+      "transcript": {
+        "meta": {
+          "generation_params": {}
+        },
+        "vad_segments": [
+          {
+            "start": 1,
+            "end": 6
+          },
+          {
+            "start": 6.4,
+            "end": 12
+          },
+          {
+            "start": 14,
+            "end": 20
+          },
+          {
+            "start": 20.3,
+            "end": 31
+          },
+          {
+            "start": 33,
+            "end": 36
+          }
+        ],
+        "segments": [
+          {
+            "text": "before after",
+            "words": [
+              {
+                "word": "before",
+                "start": 0.2,
+                "end": 0.5
+              },
+              {
+                "word": "after",
+                "start": 40,
+                "end": 41
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "chunkCount": 2,
+        "spans": [
+          {
+            "chunk": 0,
+            "firstRegion": 0,
+            "lastRegion": 1,
+            "startSample": 16000,
+            "endSample": 192000,
+            "wordIndices": [
+              0
+            ],
+            "text": "before"
+          },
+          {
+            "chunk": 0,
+            "firstRegion": 2,
+            "lastRegion": 3,
+            "startSample": 224000,
+            "endSample": 496000,
+            "wordIndices": [],
+            "text": ""
+          },
+          {
+            "chunk": 1,
+            "firstRegion": 4,
+            "lastRegion": 4,
+            "startSample": 528000,
+            "endSample": 576000,
+            "wordIndices": [
+              1
+            ],
+            "text": "after"
+          }
+        ]
+      }
+    },
+    {
+      "name": "vad_seconds_round_to_samples",
+      "why": "Region times are seconds and round to whole samples.",
+      "transcript": {
+        "meta": {
+          "generation_params": {}
+        },
+        "vad_segments": [
+          {
+            "start": 0.50003,
+            "end": 2.49997
+          },
+          {
+            "start": 2.5,
+            "end": 4.00003
+          }
+        ],
+        "segments": [
+          {
+            "text": "a b",
+            "words": [
+              {
+                "word": "a",
+                "start": 1,
+                "end": 2
+              },
+              {
+                "word": "b",
+                "start": 3,
+                "end": 4
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "chunkCount": 1,
+        "spans": [
+          {
+            "chunk": 0,
+            "firstRegion": 0,
+            "lastRegion": 1,
+            "startSample": 8000,
+            "endSample": 64000,
+            "wordIndices": [
+              0,
+              1
+            ],
+            "text": "a b"
+          }
+        ]
+      }
+    },
+    {
+      "name": "vad_segments_ignored_for_decoded_source",
+      "why": "A source that records clip_timestamps is cut from its decoded chunks even when vad_segments is present.",
+      "transcript": {
+        "meta": {
+          "generation_params": {
+            "transcription_options": {
+              "clip_timestamps": [
+                {
+                  "start": 16000,
+                  "end": 96000
+                }
+              ]
+            }
+          }
+        },
+        "segments": [
+          {
+            "text": "Dobrý den.",
+            "words": [
+              {
+                "word": "Dobrý",
+                "start": 1.1,
+                "end": 1.5
+              },
+              {
+                "word": "den.",
+                "start": 1.5,
+                "end": 2.0
+              }
+            ]
+          }
+        ],
+        "vad_segments": [
+          {
+            "start": 10,
+            "end": 12
+          }
+        ]
+      },
+      "expected": {
+        "chunkCount": 1,
+        "spans": [
+          {
+            "chunk": 0,
+            "firstRegion": 0,
+            "lastRegion": 0,
+            "startSample": 16000,
+            "endSample": 96000,
+            "wordIndices": [
+              0,
+              1
+            ],
+            "text": "Dobrý den."
+          }
+        ]
+      }
+    },
+    {
+      "name": "refuse_vad_region_over_30s",
+      "why": "A region of more than 30 s of speech cannot be one model input, so the source is refused.",
+      "transcript": {
+        "meta": {
+          "generation_params": {}
+        },
+        "vad_segments": [
+          {
+            "start": 0,
+            "end": 31
+          },
+          {
+            "start": 32,
+            "end": 33
+          }
+        ],
+        "segments": [
+          {
+            "text": "a",
+            "words": [
+              {
+                "word": "a",
+                "start": 1,
+                "end": 2
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "error": "NO_REGIONS"
+      }
+    },
+    {
+      "name": "refuse_vad_negative_time",
+      "why": "A region time is a non-negative number of seconds.",
+      "transcript": {
+        "meta": {
+          "generation_params": {}
+        },
+        "vad_segments": [
+          {
+            "start": -1,
+            "end": 2
+          }
+        ],
+        "segments": [
+          {
+            "text": "a",
+            "words": [
+              {
+                "word": "a",
+                "start": 1,
+                "end": 2
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "error": "NO_REGIONS"
+      }
+    },
+    {
+      "name": "refuse_vad_empty_region",
+      "why": "A region that ends where it starts holds no speech and is refused.",
+      "transcript": {
+        "meta": {
+          "generation_params": {}
+        },
+        "vad_segments": [
+          {
+            "start": 5,
+            "end": 5
+          }
+        ],
+        "segments": [
+          {
+            "text": "a",
+            "words": [
+              {
+                "word": "a",
+                "start": 1,
+                "end": 2
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "error": "NO_REGIONS"
+      }
+    },
+    {
+      "name": "refuse_vad_overlapping_regions",
+      "why": "Regions must be in audio order and must not overlap.",
+      "transcript": {
+        "meta": {
+          "generation_params": {}
+        },
+        "vad_segments": [
+          {
+            "start": 1,
+            "end": 5
+          },
+          {
+            "start": 4,
+            "end": 8
+          }
+        ],
+        "segments": [
+          {
+            "text": "a",
+            "words": [
+              {
+                "word": "a",
+                "start": 1,
+                "end": 2
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "error": "NO_REGIONS"
+      }
+    },
+    {
+      "name": "refuse_empty_vad_segments",
+      "why": "An empty vad_segments list records no regions.",
+      "transcript": {
+        "meta": {
+          "generation_params": {}
+        },
+        "vad_segments": [],
+        "segments": [
+          {
+            "text": "a",
+            "words": [
+              {
+                "word": "a",
+                "start": 1,
+                "end": 2
+              }
+            ]
+          }
+        ]
+      },
+      "expected": {
+        "error": "NO_REGIONS"
+      }
+    },
+    {
+      "name": "refuse_vad_text_without_words",
+      "why": "Only words can be placed in the regions. A segment that has text and no words would lose it, so the source is refused.",
+      "transcript": {
+        "meta": {
+          "generation_params": {}
+        },
+        "vad_segments": [
+          {
+            "start": 1,
+            "end": 6
+          }
+        ],
+        "segments": [
+          {
+            "text": "One.",
+            "words": [
+              {
+                "word": "One.",
+                "start": 1.2,
+                "end": 2
+              }
+            ]
+          },
+          {
+            "text": "Two.",
+            "words": []
+          }
+        ]
+      },
+      "expected": {
+        "error": "TEXT_WITHOUT_WORDS"
       }
     },
     {

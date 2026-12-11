@@ -28,7 +28,10 @@ const {
   mergeBelowSamples,
 } = SEGMENTATION_PARAMS;
 
-export type SegmentationErrorCode = 'NO_REGIONS' | 'CHUNK_MISMATCH';
+export type SegmentationErrorCode =
+  | 'NO_REGIONS'
+  | 'CHUNK_MISMATCH'
+  | 'TEXT_WITHOUT_WORDS';
 
 export class SegmentationError extends Error {
   constructor(
@@ -53,7 +56,7 @@ export interface SegmentedSpan {
   startSample: number;
   endSample: number;
   regions: Region[];
-  /** Indices into the chunk's segment words */
+  /** Indices into the chunk's segment words, or into all of the transcript's words when its segments are not chunks */
   wordIndices: number[];
   /** Those words, as the source stored them */
   words: Record<string, unknown>[];
@@ -293,6 +296,13 @@ function sampleOf(value: unknown): number {
   return value;
 }
 
+function secondsToSample(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0)
+    throw new TypeError(String(value));
+  // Half up, as the Python reference rounds
+  return Math.floor(value * SAMPLE_RATE + 0.5);
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -302,25 +312,41 @@ function recordOf(value: unknown): Record<string, unknown> {
   return isRecord(value) ? value : {};
 }
 
-function regionsOf(transcript: Record<string, unknown>): Region[] {
+/**
+ * The VAD regions of the staged audio, and whether the source's segments are
+ * the chunks a model decoded from them.
+ *
+ * faster-whisper records the regions it decoded as `clip_timestamps`, in
+ * samples, and writes one segment per chunk. A source that only transcribes
+ * (a remote service) carries the same VAD's regions as `vad_segments`, in
+ * seconds, and its segments have nothing to do with them.
+ */
+function regionsOf(transcript: Record<string, unknown>): {
+  regions: Region[];
+  decoded: boolean;
+} {
   const meta = recordOf(transcript.meta);
   const params = recordOf(meta.generation_params);
   const options = recordOf(params.transcription_options);
-  const clips = options.clip_timestamps;
+  const decoded = 'clip_timestamps' in options;
+  const clips = decoded ? options.clip_timestamps : transcript.vad_segments;
+  const field = decoded ? 'clip_timestamps' : 'vad_segments';
   if (!Array.isArray(clips) || clips.length === 0) {
     throw new SegmentationError(
       'NO_REGIONS',
-      'The source transcript records no VAD regions (clip_timestamps)',
+      'The source transcript records no VAD regions (clip_timestamps or vad_segments)',
     );
   }
   const regions = clips.map((clip) => {
     try {
       const { start, end } = clip as { start?: unknown; end?: unknown };
-      return { start: sampleOf(start), end: sampleOf(end) };
+      return decoded
+        ? { start: sampleOf(start), end: sampleOf(end) }
+        : { start: secondsToSample(start), end: secondsToSample(end) };
     } catch {
       throw new SegmentationError(
         'NO_REGIONS',
-        `Malformed clip_timestamps entry: ${JSON.stringify(clip)}`,
+        `Malformed ${field} entry: ${JSON.stringify(clip)}`,
       );
     }
   });
@@ -332,21 +358,125 @@ function regionsOf(transcript: Record<string, unknown>): Region[] {
     if (region.start < previousEnd || region.end <= region.start) {
       throw new SegmentationError(
         'NO_REGIONS',
-        'Malformed clip_timestamps: regions must be ordered and non-empty ' +
+        `Malformed ${field}: regions must be ordered and non-empty ` +
           `(region ${index} spans samples ${region.start}-${region.end})`,
       );
     }
     previousEnd = region.end;
   });
-  return regions;
+  return { regions, decoded };
+}
+
+/**
+ * The region holding a word's start, else the nearest one by distance, the
+ * earlier on a tie. Where two regions touch, a start exactly on the boundary
+ * belongs to the later one: the word begins there. `regionIndexForMidpoint`
+ * gives a midpoint on the boundary to the earlier region.
+ */
+function regionIndexAt(regions: readonly Region[], time: number): number {
+  let low = 0;
+  let high = regions.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (regions[middle].start / SAMPLE_RATE <= time) low = middle + 1;
+    else high = middle;
+  }
+  const before = low - 1;
+  if (before < 0) return 0;
+  const end = regions[before].end / SAMPLE_RATE;
+  if (time <= end || low >= regions.length) return before;
+  return time - end <= regions[low].start / SAMPLE_RATE - time ? before : low;
+}
+
+/**
+ * Spans for a source whose segments are not the decoded chunks.
+ *
+ * The audio is cut exactly as for a decoded source: the same regions, chunks
+ * and runs. Only the text differs: every word of the transcript goes to the
+ * region holding its start, else the nearest one. The start is used and not
+ * the midpoint because such a source may stretch a word's end across the
+ * pause that follows it. For the same reason a word's stored times are kept
+ * inside its region, so it is never shown sounding through a silence.
+ */
+function placeWordsInChunks(
+  regions: readonly Region[],
+  chunks: readonly number[][],
+  segments: readonly unknown[],
+): Segmentation {
+  if (chunks.some((chunk) => chunk.length === 0)) {
+    throw new SegmentationError(
+      'NO_REGIONS',
+      'Malformed vad_segments: a region holds more than 30 s of speech',
+    );
+  }
+  const words: MachineWord[] = [];
+  segments.forEach((segment, index) => {
+    if (!isRecord(segment)) return;
+    const own = Array.isArray(segment.words)
+      ? (segment.words.filter(isRecord) as MachineWord[])
+      : [];
+    // Only words can be placed. Text that came without any would vanish.
+    if (
+      normalizeSpanText(stringOf(segment.text)) &&
+      !own.some((word) => normalizeSpanText(stringOf(word.word)))
+    ) {
+      throw new SegmentationError(
+        'TEXT_WITHOUT_WORDS',
+        `Segment ${index} has text but no words to place it by`,
+      );
+    }
+    words.push(...own);
+  });
+  const wordsOfRegion = regions.map(() => [] as number[]);
+  let previous = 0;
+  words.forEach((word, index) => {
+    const start = toSeconds(word.start, Number.NaN);
+    // A word without a time stays with the word before it
+    if (!Number.isNaN(start)) previous = regionIndexAt(regions, start);
+    wordsOfRegion[previous].push(index);
+  });
+
+  const spans: SegmentedSpan[] = [];
+  chunks.forEach((chunk, chunkIndex) => {
+    for (const run of splitChunk(regions, chunk)) {
+      const placed = run.flatMap((region) =>
+        wordsOfRegion[region].map((index) => {
+          const lo = regions[region].start / SAMPLE_RATE;
+          const hi = regions[region].end / SAMPLE_RATE;
+          const word = words[index];
+          const start = Math.min(Math.max(toSeconds(word.start, lo), lo), hi);
+          const end = Math.min(Math.max(toSeconds(word.end, start), start), hi);
+          return { index, word: { ...word, start, end } };
+        }),
+      );
+      spans.push({
+        chunk: chunkIndex,
+        firstRegion: run[0],
+        lastRegion: run[run.length - 1],
+        startSample: regions[run[0]].start,
+        endSample: regions[run[run.length - 1]].end,
+        regions: run.map((i) => regions[i]),
+        wordIndices: placed.map((entry) => entry.index),
+        words: placed.map((entry) => entry.word),
+        text: normalizeSpanText(
+          placed
+            .map((entry) => normalizeSpanText(stringOf(entry.word.word)))
+            .filter(Boolean)
+            .join(' '),
+        ),
+      });
+    }
+  });
+  return { version: SEGMENTATION_VERSION, chunkCount: chunks.length, spans };
 }
 
 /** Correction spans for one canonical `transcript.json` document. */
 export function segmentTranscript(transcript: unknown): Segmentation {
   const document = isRecord(transcript) ? transcript : {};
-  const regions = regionsOf(document);
+  const { regions, decoded } = regionsOf(document);
   const segments = Array.isArray(document.segments) ? document.segments : [];
   const chunks = buildChunks(regions);
+  if (!decoded) return placeWordsInChunks(regions, chunks, segments);
   if (
     chunks.length !== segments.length ||
     chunks.some((chunk) => chunk.length === 0)

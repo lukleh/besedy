@@ -118,7 +118,9 @@ configuration error.
 ### Correction Segmentation Contract
 
 Correction spans are cut from the chunks a transcript was decoded in
-(ADR 0012). `contracts/correction-segmentation.json` holds the algorithm
+(ADR 0012). A source that only carries the VAD regions, as top-level
+`vad_segments`, is cut the same way, with each word placed by its start
+(ADR 0016). `contracts/correction-segmentation.json` holds the algorithm
 version, its parameters, text-normalization examples and worked cases.
 `tests/test_correction_segmentation.py` checks the Python reference
 (`besedy/lib/correction_segmentation.py`, used by training export), and
@@ -432,6 +434,13 @@ is finished the next time the workspace is locked: `lockWorkspace` rewrites a
 read stops those commands for every catalog, not only its own, because nothing
 could then tell which audio it protects; the error names the manifest to fix or
 restore.
+
+People start a workspace from the default machine transcript. A host job can
+start one from a named transcript with `POST /api/internal/correction/prepare`
+(job-service secret; `catalogId`, `audioHash`, `sourceBackend`). It runs the
+same start with no person as the starter. With `archiveReason` it archives a
+live workspace built on another source in the same transaction that creates
+the new one, so a failed start leaves the old workspace live (ADR 0016).
 
 Two more guards keep the correction data as it was recorded:
 

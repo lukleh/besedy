@@ -174,9 +174,17 @@ export interface StartWorkspaceInput {
   catalogId: string;
   audioHash: string;
   transcriptsPath: string;
-  userId: string;
+  /** The person starting it, or null when a host job prepares the workspace */
+  userId: string | null;
   /** Guards against starting a different source than the one that was offered */
   expectedBackend?: string | null;
+  /** Start from this backend's transcript rather than the default one */
+  sourceBackend?: string | null;
+  /**
+   * Archive a live workspace built on another source to make room. Without
+   * it an existing workspace refuses the start, as always.
+   */
+  replaceExisting?: { reason: string } | null;
 }
 
 /**
@@ -194,7 +202,9 @@ export interface StartWorkspaceInput {
 export async function startWorkspace(input: StartWorkspaceInput): Promise<WorkspaceSummary> {
   const { catalogId, audioHash, transcriptsPath, userId } = input;
 
-  await requireContributorConsent(prisma, userId);
+  // A job contributes no text of its own: the spans it imports are machine
+  // revisions without an author. A person agrees to the terms first.
+  if (userId !== null) await requireContributorConsent(prisma, userId);
 
   if (!(await isCorrectionEligibleRecording(catalogId, audioHash))) {
     throw new CorrectionError("NOT_ELIGIBLE", "Only the primary recording of an event can be corrected");
@@ -210,17 +220,24 @@ export async function startWorkspace(input: StartWorkspaceInput): Promise<Worksp
 
   const existing = await prisma.transcriptWorkspace.findFirst({
     where: { workflowGroupId: catalogId, audioHash, status: "ACTIVE" },
-    select: { id: true },
+    select: { id: true, sourceBackend: true },
   });
-  if (existing) {
+  if (existing && !input.replaceExisting) {
     throw new CorrectionError("WORKSPACE_EXISTS", "Correction has already been started for this recording");
   }
+  const replaced = existing && input.replaceExisting ? { id: existing.id, reason: input.replaceExisting.reason.trim() } : null;
+  if (replaced && !replaced.reason) {
+    throw new CorrectionError("EMPTY_TEXT", "Archiving a workspace needs a reason, because nothing else records why");
+  }
 
-  const backend = await resolveConfiguredDefaultBackend(transcriptsPath, audioHash);
+  const backend = input.sourceBackend ?? (await resolveConfiguredDefaultBackend(transcriptsPath, audioHash));
   if (!backend) {
     throw new CorrectionError("SOURCE_MISSING", "This recording has no machine transcript to correct");
   }
-  if (input.expectedBackend && input.expectedBackend !== backend) {
+  if (existing && existing.sourceBackend === backend) {
+    throw new CorrectionError("WORKSPACE_EXISTS", `Correction has already been started from ${backend}`);
+  }
+  if (!input.sourceBackend && input.expectedBackend && input.expectedBackend !== backend) {
     throw new CorrectionError(
       "REVISION_CONFLICT",
       `The default machine transcript is now ${backend}, not ${input.expectedBackend}`,
@@ -276,6 +293,13 @@ export async function startWorkspace(input: StartWorkspaceInput): Promise<Worksp
   try {
     await prisma.$transaction(
       async (tx) => {
+        // The workspace this one replaces is archived in the same transaction
+        // that creates it, under its lock: either both happen or neither, and
+        // a second caller finds it archived instead of archiving the new one.
+        if (replaced) {
+          await archiveLockedWorkspace(tx, replaced.id, { userId, reason: replaced.reason });
+        }
+
         await tx.transcriptWorkspace.create({
           data: {
             id: workspaceId,
@@ -352,6 +376,7 @@ export async function startWorkspace(input: StartWorkspaceInput): Promise<Worksp
   }
 
   await writeManifest("active");
+  if (replaced) await markManifestArchived(catalogId, replaced.id);
 
   return requireActiveWorkspace(catalogId, audioHash);
 }
@@ -515,7 +540,8 @@ export async function computeProgress(workspaceId: string): Promise<CorrectionPr
 export interface ArchiveWorkspaceInput {
   catalogId: string;
   audioHash: string;
-  userId: string;
+  /** The administrator archiving it, or null for a host job */
+  userId: string | null;
   reason: string;
 }
 
@@ -551,60 +577,78 @@ export async function archiveWorkspace(input: ArchiveWorkspaceInput): Promise<Wo
     throw new CorrectionError("NO_WORKSPACE", "Correction has not been started for this recording");
   }
 
-  const archived = await prisma.$transaction(async (tx) => {
-    await lockWorkspace(tx, existing.id);
+  const archived = await prisma.$transaction((tx) =>
+    archiveLockedWorkspace(tx, existing.id, { userId: input.userId, reason })
+  );
+  await markManifestArchived(input.catalogId, existing.id);
 
-    const workspace = await tx.transcriptWorkspace.findUniqueOrThrow({
-      where: { id: existing.id },
-      select: WORKSPACE_SELECT,
-    });
+  return toSummary(archived);
+}
 
-    // Looked up before the transaction, so a second administrator archiving at
-    // the same moment must not overwrite the first one's reason and name.
-    if (workspace.status !== "ACTIVE") {
-      throw new CorrectionError("WORKSPACE_ARCHIVED", "This correction workspace has already been archived");
-    }
-    if (workspace.publications.length > 0) {
-      throw new CorrectionError(
-        "WORKSPACE_LOCKED",
-        "A publication is in progress; it has to finish or be rolled back first",
-        { publicationId: workspace.publications[0].id }
-      );
-    }
-    if (workspace.searchWithdrawalId) {
-      throw new CorrectionError(
-        "WORKSPACE_LOCKED",
-        "Withdrawal from search must finish before this workspace can be archived"
-      );
-    }
-    if (workspace.readerPublicationId || workspace.searchPublicationId) {
-      throw new CorrectionError(
-        "PUBLICATION_ACTIVE",
-        "This workspace still backs a published transcript; unpublish it first"
-      );
-    }
+/**
+ * Archive one workspace inside the caller's transaction, under its lock. The
+ * caller marks the manifest once the transaction has committed.
+ */
+async function archiveLockedWorkspace(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  by: { userId: string | null; reason: string }
+) {
+  await lockWorkspace(tx, workspaceId);
 
-    return tx.transcriptWorkspace.update({
-      where: { id: existing.id },
-      data: {
-        status: "ARCHIVED",
-        archivedAt: new Date(),
-        archivedById: input.userId,
-        archiveReason: reason,
-      },
-      select: WORKSPACE_SELECT,
-    });
+  const workspace = await tx.transcriptWorkspace.findUniqueOrThrow({
+    where: { id: workspaceId },
+    select: WORKSPACE_SELECT,
   });
 
-  // After the commit: if this write fails, the staged audio stays protected,
-  // which is the safe direction. Workspaces from before ADR 0012 have none.
-  const manifestPath = resolveWorkspaceManifestPath(input.catalogId, existing.id);
-  const manifest = await readJsonFile<CorrectionWorkspaceManifest>(manifestPath);
+  // Looked up before the transaction, so a second caller archiving at the
+  // same moment must not overwrite the first one's reason and name.
+  if (workspace.status !== "ACTIVE") {
+    throw new CorrectionError("WORKSPACE_ARCHIVED", "This correction workspace has already been archived");
+  }
+  if (workspace.publications.length > 0) {
+    throw new CorrectionError(
+      "WORKSPACE_LOCKED",
+      "A publication is in progress; it has to finish or be rolled back first",
+      { publicationId: workspace.publications[0].id }
+    );
+  }
+  if (workspace.searchWithdrawalId) {
+    throw new CorrectionError(
+      "WORKSPACE_LOCKED",
+      "Withdrawal from search must finish before this workspace can be archived"
+    );
+  }
+  if (workspace.readerPublicationId || workspace.searchPublicationId) {
+    throw new CorrectionError(
+      "PUBLICATION_ACTIVE",
+      "This workspace still backs a published transcript; unpublish it first"
+    );
+  }
+
+  return tx.transcriptWorkspace.update({
+    where: { id: workspaceId },
+    data: {
+      status: "ARCHIVED",
+      archivedAt: new Date(),
+      archivedById: by.userId,
+      archiveReason: by.reason,
+    },
+    select: WORKSPACE_SELECT,
+  });
+}
+
+/**
+ * After the commit: if this write fails, the staged audio stays protected,
+ * which is the safe direction. Workspaces from before ADR 0012 have none.
+ */
+async function markManifestArchived(catalogId: string, workspaceId: string): Promise<void> {
+  const manifest = await readJsonFile<CorrectionWorkspaceManifest>(
+    resolveWorkspaceManifestPath(catalogId, workspaceId)
+  );
   if (manifest) {
     await writeWorkspaceManifest({ ...manifest, status: "archived", updated_at: new Date().toISOString() });
   }
-
-  return toSummary(archived);
 }
 
 export type ResumePosition = SpanPosition;
