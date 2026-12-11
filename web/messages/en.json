@@ -515,6 +515,7 @@
     "youApproved": "You approved",
     "noText": "(no text)",
     "machineTranscript": "Machine transcript",
+    "carriedOverActor": "Earlier check",
     "disapprovedBy": "Disapproved by {names}",
     "disapprovedByYou": "You disapproved this text. Fix it and approve, or withdraw your decision.",
     "historyCount": "History ({count})",

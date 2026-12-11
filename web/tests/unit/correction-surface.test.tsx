@@ -1000,6 +1000,38 @@ describe("CorrectionSurface", () => {
     expect(screen.getByText("emptyRevision")).toBeInTheDocument();
   });
 
+  // A fix carried into a rebuilt check is credited in a note the system
+  // wrote. Its body names the person; its author is not a missing account.
+  it("labels a note carried over from an earlier check instead of an unknown account", async () => {
+    fetchJsonMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("/spans?offset=0")) return page(0, 1, 1);
+      if (/\/spans\/span-0$/.test(url)) {
+        return {
+          spanId: "span-0",
+          history: [
+            {
+              kind: "comment",
+              at: "2026-09-27T10:00:00.000Z",
+              userId: "system:carried-over",
+              actorName: null,
+              revisionId: "rev-0-0",
+              body: "Převzato z dřívější kontroly přepisu (Jana): „tuhle“ → „tudle“.",
+            },
+          ],
+        };
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+
+    renderSurface(null);
+
+    const history = await screen.findByTestId("correction-history");
+    expect(history).toHaveTextContent("carriedOverActor");
+    expect(history).not.toHaveTextContent("unknownActor");
+    expect(history).toHaveTextContent("Převzato z dřívější kontroly přepisu (Jana): „tuhle“ → „tudle“.");
+  });
+
   // A person's own save is not a conflict, including when the server
   // canonicalizes the submitted text. Visible on the last span, where nothing
   // advances.
