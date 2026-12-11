@@ -1,0 +1,135 @@
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { CorrectionStrip, stripPlacement } from "@/components/correction/correction-strip";
+import type { StripSpan } from "@/components/correction/correction-types";
+
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
+}));
+
+function strip(ordinal: number, start: number, end: number, state: StripSpan["state"]): StripSpan {
+  return {
+    spanId: `span-${ordinal}`,
+    ordinal,
+    startSeconds: start,
+    endSeconds: end,
+    state,
+    wantsMe: false,
+  };
+}
+
+function pieces(): HTMLButtonElement[] {
+  return [...screen.getByTestId("correction-strip").querySelectorAll<HTMLButtonElement>("button[data-state]")];
+}
+
+/** The stacking class of a piece, as a number. */
+function layer(piece: HTMLElement): number {
+  return Number(/\bz-(\d+)\b/.exec(piece.className)?.[1]);
+}
+
+describe("stripPlacement", () => {
+  it("places a segment along the recording by time", () => {
+    expect(stripPlacement({ startSeconds: 50, endSeconds: 75 }, null, 100)).toMatchObject({
+      left: "min(50%, calc(100% - 2px))",
+      width: "25%",
+    });
+  });
+
+  it("draws a short pause as part of the segment before it", () => {
+    expect(stripPlacement({ startSeconds: 50, endSeconds: 75 }, 80, 100).width).toBe("30%");
+  });
+
+  it("leaves a long silence empty", () => {
+    expect(stripPlacement({ startSeconds: 50, endSeconds: 75 }, 90, 100).width).toBe("25%");
+  });
+
+  it("never draws a segment narrower than two pixels", () => {
+    expect(stripPlacement({ startSeconds: 0, endSeconds: 0.01 }, 0.01, 10000).minWidth).toBe(2);
+  });
+});
+
+describe("CorrectionStrip", () => {
+  // Scattered single approvals among unchecked segments: each has a piece of
+  // its own, in its own colour, however short it is next to the recording.
+  it("draws every segment in the colour of its own state", () => {
+    const spans = Array.from({ length: 300 }, (_, i) =>
+      strip(i, i * 20, i * 20 + 20, i % 10 === 0 ? "needs_second_approval" : "not_reviewed")
+    );
+
+    render(<CorrectionStrip spans={spans} selectedOrdinal={null} onJump={() => {}} />);
+
+    expect(pieces().map((piece) => piece.dataset.state)).toEqual(spans.map((span) => span.state));
+    expect(pieces().filter((piece) => piece.className.includes("bg-amber-500"))).toHaveLength(30);
+    // 20 s of a 100 minute recording is a third of a percent of the bar.
+    expect(pieces()[10].style.width).toBe(stripPlacement(spans[10], spans[11].startSeconds, 6000).width);
+    expect(pieces()[10].style.minWidth).toBe("2px");
+  });
+
+  // Where pieces overlap at their minimum width, what still wants somebody
+  // is on top, and unchecked is above finished.
+  it("keeps a dispute and a single approval above their neighbours", () => {
+    render(
+      <CorrectionStrip
+        spans={[
+          strip(0, 0, 10, "done"),
+          strip(1, 10, 20, "not_reviewed"),
+          strip(2, 20, 30, "needs_second_approval"),
+          strip(3, 30, 40, "needs_attention"),
+        ]}
+        selectedOrdinal={0}
+        onJump={() => {}}
+      />
+    );
+
+    const [done, unchecked, once, disputed] = pieces().map(layer);
+    expect(done).toBeLessThan(unchecked);
+    expect(unchecked).toBeLessThan(once);
+    expect(once).toBeLessThan(disputed);
+    // The position marker is above all of them.
+    expect(layer(screen.getByTestId("correction-strip-marker"))).toBeGreaterThan(disputed);
+  });
+
+  it("jumps to the segment that was clicked", async () => {
+    const spans = [strip(0, 0, 10, "done"), strip(1, 10, 20, "needs_second_approval")];
+    const onJump = vi.fn();
+
+    render(<CorrectionStrip spans={spans} selectedOrdinal={null} onJump={onJump} />);
+    await userEvent.click(pieces()[1]);
+
+    expect(onJump).toHaveBeenCalledWith(spans[1]);
+  });
+
+  it("does nothing on a click between segments", async () => {
+    const onJump = vi.fn();
+    render(
+      <CorrectionStrip
+        spans={[strip(0, 0, 10, "done"), strip(1, 90, 100, "done")]}
+        selectedOrdinal={null}
+        onJump={onJump}
+      />
+    );
+
+    await userEvent.click(pieces()[0].parentElement!);
+
+    expect(onJump).not.toHaveBeenCalled();
+  });
+
+  it("leaves stretches no segment covers empty", () => {
+    render(
+      <CorrectionStrip
+        spans={[strip(0, 0, 10, "done"), strip(1, 90, 100, "done")]}
+        selectedOrdinal={null}
+        onJump={() => {}}
+      />
+    );
+
+    expect(pieces().map((piece) => piece.style.width)).toEqual(["10%", "10%"]);
+  });
+
+  it("draws nothing for a recording with no length", () => {
+    render(<CorrectionStrip spans={[strip(0, 0, 0, "done")]} selectedOrdinal={null} onJump={() => {}} />);
+
+    expect(screen.queryByTestId("correction-strip")).toBeNull();
+  });
+});

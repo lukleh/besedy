@@ -1211,9 +1211,9 @@ describe("CorrectionSurface", () => {
     await screen.findByDisplayValue("machine 0");
     await screen.findByTestId("correction-strip");
 
-    // The last bucket belongs to the disputed segment at the end.
-    const buckets = screen.getByTestId("correction-strip").querySelectorAll("button");
-    await userEvent.click(buckets[buckets.length - 1]);
+    // The last piece of the bar is the disputed segment at the end.
+    const pieces = screen.getByTestId("correction-strip").querySelectorAll("button");
+    await userEvent.click(pieces[pieces.length - 1]);
 
     expect(await screen.findByDisplayValue("machine 2")).toBeInTheDocument();
     await waitFor(() => expect(lastPlayerProps().autoPlayOnSeek).toBe(false));
