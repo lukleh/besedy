@@ -18,7 +18,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { usePlaybackTime } from "@/hooks/use-playback-time";
 import { createPlaybackClock, type PlaybackClock } from "@/lib/playback-clock";
-import { secondsToWordChange, stalledBefore, wordFollowDelay, wordIndexAt } from "@/lib/word-follow";
+import { secondsToWordChange, stalledSince, wordFollowDelay, wordIndexAt } from "@/lib/word-follow";
 import { createTranscriptPlayhead } from "@/lib/transcript-playhead";
 import { formatTimestamp } from "@/lib/utils";
 import {
@@ -717,7 +717,7 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
     let playing = -1;
     let word: Element | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let awaited: number | null = null;
+    let armedAt: number | null = null;
     const mark = (fromTimer = false) => {
       if (timer !== null) clearTimeout(timer);
       timer = null;
@@ -734,12 +734,15 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
       }
       // Nothing is drawn while the page is hidden; the clock reports again
       // when it is shown.
-      const stalled = fromTimer && stalledBefore(awaited, time);
-      awaited = null;
+      const stalled = fromTimer && stalledSince(armedAt, time);
+      armedAt = null;
+      // Past the segment's end this row stops. The next row starts following
+      // when the next time report makes it the active one, so its first word
+      // can be marked up to one report late.
       if (playingTime === null || stalled || !inside || document.visibilityState === "hidden") return;
       const wait = secondsToWordChange(words, time);
       if (wait === null) return;
-      awaited = time + wait;
+      armedAt = time;
       timer = setTimeout(() => mark(true), wordFollowDelay(wait));
     };
     mark();

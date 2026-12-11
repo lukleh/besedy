@@ -198,11 +198,21 @@ describe("CorrectionSpanAudio controls", () => {
       act(() => { vi.advanceTimersByTime(100); });
       expect(screen.getByRole("button", { name: "hezky" })).toHaveClass("bg-primary/20");
 
-      // Stalled audio is not asked again until the next time update.
+      // Audio that moved on but trails the timer is waited for again.
       position = 10.7;
       act(() => { vi.advanceTimersByTime(800); });
+      expect(vi.getTimerCount()).toBe(1);
+
+      // Stalled audio is not asked again until the next time update.
+      act(() => { vi.advanceTimersByTime(700); });
       expect(screen.getByRole("button", { name: "hezky" })).toHaveClass("bg-primary/20");
       expect(vi.getTimerCount()).toBe(0);
+
+      // Nothing waits while the page is hidden.
+      const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+      publish(10.72);
+      expect(vi.getTimerCount()).toBe(0);
+      visibility.mockRestore();
 
       // Paused: the update's own time decides, and nothing waits.
       position = null;

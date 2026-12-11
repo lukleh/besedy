@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   WORD_FOLLOW_MIN_MS,
   secondsToWordChange,
-  stalledBefore,
+  stalledSince,
   wordFollowDelay,
   wordIndexAt,
 } from "@/lib/word-follow";
@@ -51,16 +51,22 @@ describe("wordFollowDelay", () => {
     expect(wordFollowDelay(0.3, 0.6)).toBeCloseTo(500);
   });
 
+  it("rounds up, since a timer drops the fraction and would wake before the word changes", () => {
+    expect(wordFollowDelay(10.5 - 10.4)).toBe(100);
+    expect(wordFollowDelay(0.2347)).toBe(235);
+  });
+
   it("never waits less than the minimum", () => {
     expect(wordFollowDelay(0.001)).toBe(WORD_FOLLOW_MIN_MS);
   });
 });
 
-describe("stalledBefore", () => {
-  it("tells audio that fell short of the awaited moment from audio that reached it", () => {
-    expect(stalledBefore(2, 1.9)).toBe(true);
-    expect(stalledBefore(2, 1.999)).toBe(false);
-    expect(stalledBefore(2, 2.1)).toBe(false);
-    expect(stalledBefore(null, 0)).toBe(false);
+describe("stalledSince", () => {
+  it("tells audio that stood still from audio that moved on, however little", () => {
+    expect(stalledSince(2, 2)).toBe(true);
+    expect(stalledSince(2, 2.0005)).toBe(true);
+    expect(stalledSince(2, 2.01)).toBe(false);
+    expect(stalledSince(2, 2.5)).toBe(false);
+    expect(stalledSince(null, 0)).toBe(false);
   });
 });

@@ -14,7 +14,7 @@ import type { AudioPlayerControls } from "@/components/player/audio-player-types
 import { formatClockTenths } from "@/lib/correction/format";
 import { speechRegionsInSeconds } from "@/lib/correction/playback-coverage";
 import { regionIndexForMidpoint } from "@/lib/correction/segmentation";
-import { secondsToWordChange, stalledBefore, wordFollowDelay, wordIndexAt } from "@/lib/word-follow";
+import { secondsToWordChange, stalledSince, wordFollowDelay, wordIndexAt } from "@/lib/word-follow";
 import type { SpanView } from "./correction-types";
 
 export type TimeSubscription = (listener: (time: number) => void) => () => void;
@@ -173,7 +173,7 @@ function SpanWords({
   const [current, setCurrent] = useState(-1);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let awaited: number | null = null;
+    let armedAt: number | null = null;
     // A time update lights the word at that time. While audio plays, one
     // timer then waits for the moment the word changes and looks again, so a
     // word shorter than the gap between two updates is still lit, on time.
@@ -183,12 +183,14 @@ function SpanWords({
       const playing = readPlayingTime?.() ?? null;
       const time = playing ?? reported;
       setCurrent(wordIndexAt(words, time));
-      const stalled = fromTimer && stalledBefore(awaited, time);
-      awaited = null;
-      if (playing === null || stalled) return;
+      const stalled = fromTimer && stalledSince(armedAt, time);
+      armedAt = null;
+      // Nothing is drawn while the page is hidden; the next time update
+      // after it is shown starts the wait again.
+      if (playing === null || stalled || document.visibilityState === "hidden") return;
       const wait = secondsToWordChange(words, time);
       if (wait === null) return;
-      awaited = time + wait;
+      armedAt = time;
       timer = setTimeout(() => follow(time, true), wordFollowDelay(wait, rate));
     };
     const unsubscribe = subscribeTime((time) => follow(time));
