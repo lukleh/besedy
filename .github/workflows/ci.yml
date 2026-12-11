@@ -51,12 +51,19 @@ jobs:
           ffmpeg -version >/dev/null
           ffprobe -version >/dev/null
           uv run pytest tests/test_pipeline_end_to_end.py -q
+      # orjson is locked only as a dependency of prefect (the jobs extra). The
+      # three ignored advisories (published 2026-12-10) have no fixed release:
+      # they list the newest version, 3.13.0, as affected, and 3.13.0 adds a
+      # fourth. Remove each ignore, and upgrade orjson, once a fix is released.
       - name: Audit locked Python dependencies
         run: |
           uv export --locked --quiet --all-extras --no-hashes --no-emit-project --output-file /tmp/requirements.txt
           uvx pip-audit==2.10.1 \
             --no-deps \
             --disable-pip \
+            --ignore-vuln PYSEC-2026-4403 \
+            --ignore-vuln PYSEC-2026-4405 \
+            --ignore-vuln PYSEC-2026-4406 \
             -r /tmp/requirements.txt
 
   python-311-syntax:
