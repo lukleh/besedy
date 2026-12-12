@@ -21,6 +21,7 @@ from besedy.commands.catalog import (
     diarize,
     duplicates,
     extract,
+    gemini_finish,
     join,
     loudness,
     merge,
@@ -73,6 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     join.register_parser(subparsers, BesedyDefaultsHelpFormatter)
     hash_cmd.register_parser(subparsers, BesedyDefaultsHelpFormatter)
     rag_colbert_index.register_parser(subparsers, BesedyDefaultsHelpFormatter)
+    gemini_finish.register_parser(subparsers, BesedyDefaultsHelpFormatter)
     training_export.register_parser(subparsers, BesedyDefaultsHelpFormatter)
     training_eval.register_parser(subparsers, BesedyDefaultsHelpFormatter)
 

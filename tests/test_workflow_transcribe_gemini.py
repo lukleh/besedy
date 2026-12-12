@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from besedy.lib.validation.schema import validate_canonical_schema
+from besedy.lib.workflow import gemini_segments
 from besedy.lib.workflow.gemini_vocabulary import VocabularyFileError, load_vocabulary
 from besedy.workflows import transcribe_gemini as gemini_module
 from besedy.workflows.transcribe_gemini import (
@@ -127,7 +128,7 @@ def test_build_segments_splits_after_a_sentence_and_before_a_pause() -> None:
 
 
 def test_build_segments_caps_segment_length(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(gemini_module, "SEGMENT_MAX_SECONDS", 2.0)
+    monkeypatch.setattr(gemini_segments, "SEGMENT_MAX_SECONDS", 2.0)
     words = [{"word": f"w{i}", "start": i * 0.5, "end": i * 0.5 + 0.4} for i in range(10)]
 
     segments = build_segments(words)

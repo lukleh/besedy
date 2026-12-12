@@ -1,0 +1,251 @@
+"""Put the words of separately transcribed stretches into a Gemini transcript.
+
+``fill_gap`` inserts a stretch's words into the hole the whole-recording run
+left; the words before and after the hole stay as they were. ``stitch`` joins
+the pieces of a recording the service could not finish in one request.
+Both rebuild the segments with the workflow's own segment builder.
+"""
+
+from __future__ import annotations
+
+import copy
+import difflib
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from besedy.lib.data.transcript_conversion import normalize_segments
+from besedy.lib.workflow.gemini_segments import build_segments
+
+MIN_HOLE_SECONDS = 20.0
+SEAM_RATIO = 0.75
+MIN_WORDS_PER_SECOND = (
+    0.35  # fewer words than this for the hole's length: the stretch came back thin
+)
+FILL_NOTE = (
+    "the service returned no words for this stretch of the whole recording; "
+    "these words come from a separate request for the stretch alone"
+)
+PIECES_NOTE = "the recording was sent in pieces cut at pauses and the pieces were joined"
+
+
+class SpliceError(ValueError):
+    """The stretch cannot be put in safely; the message says why."""
+
+    def __init__(self, message: str, report: FillReport | None = None) -> None:
+        super().__init__(message)
+        self.report = report
+
+
+def _norm(word: str) -> str:
+    return re.sub(r"[^\w]", "", word.lower())
+
+
+def _words(transcript: Mapping[str, Any], offset: float = 0.0) -> list[dict[str, Any]]:
+    return [
+        {
+            "word": w["word"],
+            "start": round(float(w["start"]) + offset, 3),
+            "end": round(float(w["end"]) + offset, 3),
+        }
+        for s in transcript.get("segments") or []
+        for w in s.get("words") or []
+    ]
+
+
+def _rebuild(transcript: dict[str, Any], words: list[dict[str, Any]]) -> None:
+    segments, text, total = normalize_segments(build_segments(words), confidence_field="confidence")
+    if total != len(words):
+        raise SpliceError(f"{len(words)} words in, {total} out")
+    meta = transcript["meta"]
+    meta["num_segments"], meta["num_words"], meta["transcript_text"] = len(segments), total, text
+    transcript["segments"] = segments
+
+
+@dataclass
+class FillReport:
+    hole_start: float
+    hole_end: float
+    inserted: int
+    longest_pause_left: float | None
+    seam_before: tuple[float, int, int]  # agreement ratio, transcript words, clip words
+    seam_after: tuple[float, int, int]
+    words_before: list[str] = field(default_factory=list)
+    words_after: list[str] = field(default_factory=list)
+    seams_agree: bool = False
+    total_words: int = 0
+
+    def lines(self) -> list[str]:
+        gap = self.hole_end - self.hole_start
+        pause = "-" if self.longest_pause_left is None else f"{self.longest_pause_left:.1f} s"
+        b, a = self.seam_before, self.seam_after
+        return [
+            f"hole {self.hole_start:.1f}-{self.hole_end:.1f} s ({gap:.0f} s) | words to insert "
+            f"{self.inserted} | longest pause left {pause} | seam before {b[0]:.2f} "
+            f"({b[1]}/{b[2]} words), after {a[0]:.2f} ({a[1]}/{a[2]})",
+            "   before: " + " ".join(self.words_before),
+            "   after:  " + " ".join(self.words_after),
+            f"   seams {'agree' if self.seams_agree else 'DISAGREE'}; words then {self.total_words}",
+        ]
+
+
+def fill_gap(
+    full: Mapping[str, Any],
+    clip: Mapping[str, Any],
+    offset: float,
+    *,
+    tail: bool = False,
+    drop_lead: int = 0,
+    drop_tail: int = 0,
+    seam_checked: bool = False,
+) -> tuple[dict[str, Any], FillReport]:
+    """The transcript with the clip's words put into the longest pause inside the clip.
+
+    ``offset`` is where the clip starts in the recording. ``tail`` treats the end
+    of the clip as the end of the recording (a hole at the very end).
+    ``drop_lead`` / ``drop_tail`` leave out that many words the transcript
+    already has right before / after the hole. ``seam_checked`` accepts joins a
+    person has looked at. Raises :class:`SpliceError` when the joins disagree or
+    the stretch came back thin.
+    """
+    if "vad_segments" in full:
+        raise SpliceError("the transcript is already cut into segments; fill before applying")
+    fw = _words(full)
+    cw = _words(clip, offset)
+    clip_end = offset + float(clip["meta"]["duration"])
+    if tail:
+        fw.append({"word": "", "start": clip_end, "end": clip_end})
+    candidates = [
+        (fw[k + 1]["start"] - fw[k]["end"], k)
+        for k in range(len(fw) - 1)
+        if fw[k]["end"] >= offset and fw[k + 1]["start"] <= clip_end
+    ]
+    if not candidates:
+        raise SpliceError("no pause of the transcript lies inside the clip")
+    gap, i = max(candidates)
+    j = i + 1
+    a, b = fw[i]["end"], fw[j]["start"]
+    if gap < MIN_HOLE_SECONDS:
+        raise SpliceError(f"the longest pause inside the clip is only {gap:.1f} s")
+
+    def agree(lo: float, hi: float) -> tuple[float, int, int]:
+        f = [_norm(w["word"]) for w in fw if lo <= w["start"] < hi]
+        c = [_norm(w["word"]) for w in cw if lo <= w["start"] < hi]
+        return difflib.SequenceMatcher(None, f, c, autojunk=False).ratio(), len(f), len(c)
+
+    before, after = agree(offset + 2, a), agree(b, clip_end - 2)
+    ins = [w for w in cw if w["start"] >= a - 0.05 and w["end"] <= b + 0.05]
+    # the transcript's last word before the hole, or its first after, heard again by the clip
+    while ins and _norm(ins[0]["word"]) == _norm(fw[i]["word"]) and ins[0]["start"] < a + 0.3:
+        ins.pop(0)
+    while ins and _norm(ins[-1]["word"]) == _norm(fw[j]["word"]) and ins[-1]["end"] > b - 0.3:
+        ins.pop()
+    ins = ins[drop_lead : len(ins) - drop_tail]
+
+    def same_word(w: Mapping[str, Any]) -> bool:
+        return any(
+            _norm(c["word"]) == _norm(w["word"]) and abs(c["start"] - w["start"]) < 0.6 for c in cw
+        )
+
+    def near(ws: Sequence[Mapping[str, Any]]) -> bool:
+        return sum(same_word(w) for w in ws) >= 4
+
+    # few words next to the hole make a ratio say little: then the neighbouring
+    # word itself, or most of the six next to the hole, must stand in the clip
+    ok_before = (
+        before[0] >= SEAM_RATIO
+        or (before[1] < 10 and same_word(fw[i]))
+        or near(fw[max(i - 5, 0) : i + 1])
+    )
+    ok_after = after[0] >= SEAM_RATIO or (after[1] < 10 and same_word(fw[j])) or near(fw[j : j + 6])
+    pauses = [ins[k + 1]["start"] - ins[k]["end"] for k in range(len(ins) - 1)]
+    longest = max(pauses + [ins[0]["start"] - a, b - ins[-1]["end"]]) if ins else None
+    if tail:
+        fw.pop()
+    words = fw[:j] + ins + fw[j:]
+    report = FillReport(
+        hole_start=a,
+        hole_end=b,
+        inserted=len(ins),
+        longest_pause_left=longest,
+        seam_before=before,
+        seam_after=after,
+        words_before=[w["word"] for w in fw[max(i - 7, 0) : i + 1]]
+        + ["‖"]
+        + [w["word"] for w in ins[:8]],
+        words_after=[w["word"] for w in ins[-8:]] + ["‖"] + [w["word"] for w in fw[j : j + 8]],
+        seams_agree=ok_before and ok_after,
+        total_words=len(words),
+    )
+    if not (report.seams_agree or seam_checked):
+        raise SpliceError(
+            "the clip and the transcript disagree around the hole; look at the seams", report
+        )
+    if len(ins) < MIN_WORDS_PER_SECOND * gap:
+        raise SpliceError(
+            f"only {len(ins)} words for {gap:.0f} s: the stretch came back thin", report
+        )
+    if any(words[k]["start"] > words[k + 1]["start"] + 0.5 for k in range(len(words) - 1)):
+        raise SpliceError("words out of order", report)
+    out = copy.deepcopy(dict(full))
+    _rebuild(out, words)
+    out["meta"].setdefault("filled_holes", []).append(
+        {"start": round(a, 3), "end": round(b, 3), "words": len(ins), "note": FILL_NOTE}
+    )
+    return out, report
+
+
+def seam_words(
+    full: Mapping[str, Any], clip: Mapping[str, Any], offset: float, lo: float, hi: float
+) -> tuple[list[str], list[str]]:
+    """``second:word`` for the transcript's and the clip's words between ``lo`` and ``hi``."""
+
+    def show(ws: list[dict[str, Any]]) -> list[str]:
+        return [f"{w['start']:.1f}:{w['word']}" for w in ws if lo <= w["start"] <= hi]
+
+    return show(_words(full)), show(_words(clip, offset))
+
+
+def stitch(
+    pieces: Sequence[tuple[float, float, Mapping[str, Any]]],
+    *,
+    duration: float,
+    audio_filepath: str,
+) -> dict[str, Any]:
+    """One transcript from pieces given as (start, end, piece transcript), in order."""
+    if not pieces:
+        raise SpliceError("no pieces")
+    words: list[dict[str, Any]] = []
+    usage: dict[str, Any] = {}
+    record = []
+    for k, (start, end, piece) in enumerate(pieces):
+        ws = _words(piece, start)
+        late = [w for w in ws if w["start"] > end + 0.5]
+        if late:
+            raise SpliceError(f"piece {k + 1}: {len(late)} words past its end")
+        piece_usage = piece["meta"].get("generation_params", {}).get("usage") or {}
+        for key, value in piece_usage.items():
+            if isinstance(value, int | float):
+                usage[key] = usage.get(key, 0) + value
+        record.append({"start": start, "end": round(end, 3), "words": len(ws)})
+        words += ws
+    if any(words[k]["start"] > words[k + 1]["start"] + 0.5 for k in range(len(words) - 1)):
+        raise SpliceError("words out of order")
+    first = pieces[0][2]["meta"]
+    params = dict(first.get("generation_params") or {})
+    params["usage"] = usage
+    out: dict[str, Any] = {
+        "meta": {
+            "backend": first["backend"],
+            "model": first["model"],
+            "audio_filepath": audio_filepath,
+            "duration": round(duration, 3),
+            "generation_params": params,
+            "assembled_from_pieces": record,
+            "note_pieces": PIECES_NOTE,
+        },
+        "segments": [],
+    }
+    _rebuild(out, words)
+    return out

@@ -30,6 +30,11 @@ from besedy.core.paths import (
 from besedy.lib.data.atomic_io import atomic_write_text
 from besedy.lib.data.transcript_conversion import normalize_segments
 from besedy.lib.workflow.config import select_transcription_workflow
+from besedy.lib.workflow.gemini_segments import (
+    SEGMENT_MAX_SECONDS,
+    SEGMENT_PAUSE_SECONDS,
+    build_segments,
+)
 from besedy.lib.workflow.gemini_vocabulary import load_vocabulary, vocabulary_fingerprint
 from besedy.lib.workflow.language import (
     gemini_language_code,
@@ -40,12 +45,6 @@ from besedy.lib.workflow.paths import sanitize_model_identifier
 
 WORKFLOW_ID = "gemini-transcribe"
 API_KEY_ENV = "GEMINI_API_KEY"
-
-# The service returns words only. A segment ends after sentence punctuation,
-# before a pause, or when it would grow past the maximum length.
-SENTENCE_END = (".", "?", "!", "…")
-SEGMENT_PAUSE_SECONDS = 1.0
-SEGMENT_MAX_SECONDS = 30.0
 
 # One HTTP request (an upload chunk, a status poll) may take this long.
 HTTP_TIMEOUT_MS = 20 * 60 * 1000
@@ -182,34 +181,6 @@ def extract_words(interaction: Any) -> list[dict[str, Any]]:
     if untimed:
         logging.warning("Left out %d word(s) the service returned without timings", untimed)
     return words
-
-
-def build_segments(words: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Group timed words into segments."""
-    groups: list[list[dict[str, Any]]] = []
-    current: list[dict[str, Any]] = []
-    for word in words:
-        if current:
-            sentence_ended = current[-1]["word"].endswith(SENTENCE_END)
-            paused = word["start"] - current[-1]["end"] > SEGMENT_PAUSE_SECONDS
-            too_long = word["end"] - current[0]["start"] > SEGMENT_MAX_SECONDS
-            if sentence_ended or paused or too_long:
-                groups.append(current)
-                current = []
-        current.append(word)
-    if current:
-        groups.append(current)
-    return [
-        {
-            "start": group[0]["start"],
-            "end": group[-1]["end"],
-            "text": " ".join(word["word"] for word in group),
-            "words": [
-                {"word": word["word"], "start": word["start"], "end": word["end"]} for word in group
-            ],
-        }
-        for group in groups
-    ]
 
 
 def detected_language(words: Iterable[dict[str, Any]]) -> str | None:

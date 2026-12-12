@@ -59,6 +59,7 @@ class TestCatalogParserStructure:
             "rag-colbert-index",
             "training-export",
             "training-eval",
+            "gemini-finish",
         }
         assert set(subparsers_action.choices.keys()) == expected
 

@@ -194,9 +194,12 @@ for the transcript and deletes the upload. See
   `confidence` is `null` throughout. Besedy builds the segments: one ends after
   sentence punctuation, before a pause of more than a second, or at 30 seconds.
 - **A transcript-check source only with VAD regions.** The check cuts spans
-  from the VAD regions of the staged audio. The worker does not write them
-  yet; a transcript that carries them as `vad_segments` can be the source of a
-  workspace ([ADR 0016](adr/0016-correction-source-without-decoded-chunks.md)).
+  from `vad_segments` ([ADR 0016](adr/0016-correction-source-without-decoded-chunks.md)).
+  The worker does not write them; `catalog gemini-finish apply` cuts them from
+  the transcript's own words as part of finishing it.
+- **Finishing.** The worker saves the transcript as it came back. Filling the
+  stretches it left out and applying a reviewed correction is a manual step:
+  [gemini-finish.md](gemini-finish.md).
 - **Not reproducible.** The model is served by Google and can change behind
   the same name; a rerun with `--overwrite` may differ.
 - **Cost.** Billed per token by Google; a 3.5 hour recording cost about
