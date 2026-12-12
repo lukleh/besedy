@@ -3,21 +3,21 @@
 
 Unlike the other backends this one runs no model locally: it uploads each
 staged recording to the Gemini API, which returns the words with their
-timings, and builds segments from those words. The API key is read from
+timings. The answer is stored first, as ``response.json``, written once and
+never changed; ``transcript.json`` is then built from it. See
+``besedy/lib/workflow/gemini_transcript.py``. The API key is read from
 ``GEMINI_API_KEY``.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import os
 import time
 import wave
-from collections import Counter
-from collections.abc import Iterable
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -28,13 +28,8 @@ from besedy.core.paths import (
     validate_mono_wav_16k,
 )
 from besedy.lib.data.atomic_io import atomic_write_text
-from besedy.lib.data.transcript_conversion import normalize_segments
+from besedy.lib.workflow import gemini_transcript as gt
 from besedy.lib.workflow.config import select_transcription_workflow
-from besedy.lib.workflow.gemini_segments import (
-    SEGMENT_MAX_SECONDS,
-    SEGMENT_PAUSE_SECONDS,
-    build_segments,
-)
 from besedy.lib.workflow.gemini_vocabulary import load_vocabulary, vocabulary_fingerprint
 from besedy.lib.workflow.language import (
     gemini_language_code,
@@ -153,8 +148,8 @@ def _offset_seconds(value: Any) -> float | None:
     return float(str(value).removesuffix("s"))
 
 
-def extract_words(interaction: Any) -> list[dict[str, Any]]:
-    """Collect the timed words from an interaction's ``word_info`` annotations."""
+def extract_words(interaction: Any) -> tuple[list[dict[str, Any]], int]:
+    """The timed words of an interaction's ``word_info`` annotations, and how many lacked timings."""
     words: list[dict[str, Any]] = []
     untimed = 0
     for step in getattr(interaction, "steps", None) or []:
@@ -180,59 +175,44 @@ def extract_words(interaction: Any) -> list[dict[str, Any]]:
                 )
     if untimed:
         logging.warning("Left out %d word(s) the service returned without timings", untimed)
-    return words
+    return words, untimed
 
 
-def detected_language(words: Iterable[dict[str, Any]]) -> str | None:
-    """Most common language the service reported for the words, as an ISO code."""
-    counts = Counter(
-        str(word["language_code"]).split("-")[0].lower()
-        for word in words
-        if word.get("language_code")
-    )
-    return counts.most_common(1)[0][0] if counts else None
-
-
-def build_payload(
+def build_response(
     audio_path: Path,
     *,
     model_name: str,
+    requested_at: datetime,
+    interaction: Any,
     language: str | None,
     language_code: str | None,
-    words: list[dict[str, Any]],
-    usage: Any,
     vocabulary: list[str] | None = None,
 ) -> dict[str, Any]:
-    segments, transcript_text, total_words = normalize_segments(
-        build_segments(words),
-        # The service reports no word or segment scores.
-        confidence_field="confidence",
+    """The stored form of the service's answer for one recording."""
+    words, untimed = extract_words(interaction)
+    if not words and (getattr(interaction, "output_text", None) or "").strip():
+        raise GeminiTranscribeError(
+            f"{audio_path.name}: the service returned text without word timings"
+        )
+    return gt.build_response(
+        model=model_name,
+        requested_at=requested_at,
+        interaction_id=getattr(interaction, "id", None),
+        audio_filepath=str(audio_path),
+        duration=wav_duration_seconds(audio_path),
+        language=language,
+        language_code=language_code,
+        vocabulary_terms=len(vocabulary) if vocabulary else None,
+        vocabulary_sha256=vocabulary_fingerprint(vocabulary) if vocabulary else None,
+        usage=_usage_dict(interaction),
+        untimed_words=untimed,
+        words=words,
     )
-    generation_params: dict[str, Any] = {
-        "language": language or detected_language(words),
-        "language_code": language_code,
-        "mode": "verbatim",
-        "timestamp_granularities": ["word"],
-        "segment_pause_seconds": SEGMENT_PAUSE_SECONDS,
-        "segment_max_seconds": SEGMENT_MAX_SECONDS,
-        "usage": usage,
-    }
-    if vocabulary:
-        generation_params["vocabulary_terms"] = len(vocabulary)
-        generation_params["vocabulary_sha256"] = vocabulary_fingerprint(vocabulary)
-    return {
-        "meta": {
-            "backend": WORKFLOW_ID,
-            "model": model_name,
-            "audio_filepath": str(audio_path),
-            "duration": round(wav_duration_seconds(audio_path), 3),
-            "num_segments": len(segments),
-            "num_words": total_words,
-            "transcript_text": transcript_text,
-            "generation_params": {k: v for k, v in generation_params.items() if v is not None},
-        },
-        "segments": segments,
-    }
+
+
+def _publish(path: Path, payload: dict[str, Any]) -> None:
+    """Write the transcript atomically, in the same bytes as every Gemini file."""
+    atomic_write_text(path, gt.dump(payload).decode("utf-8"), encoding="utf-8")
 
 
 def create_client() -> Any:
@@ -342,7 +322,17 @@ def main() -> int:
 
     for audio_path in audio_files:
         hash_component = require_valid_hash_stem(audio_path)
+        target_dir = bundle_root / hash_component
+        stored = target_dir / gt.RESPONSE_FILE
+        if stored.exists() and not (target_dir / gt.TRANSCRIPT_FILE).exists():
+            # an answer paid for whose transcript was never written: build it, do not ask again
+            digest = gt.sha256_of(stored)
+            payload = gt.transcript_from_response(gt.read_response(stored), sha256=digest)
+            _publish(target_dir / gt.TRANSCRIPT_FILE, payload)
+            logging.info("Built %s from its stored answer", target_dir / gt.TRANSCRIPT_FILE)
+            continue
         logging.info("Transcribing %s with %s", audio_path, model_name)
+        requested_at = datetime.now(UTC)
         interaction = transcribe_file(
             client,
             audio_path,
@@ -350,26 +340,22 @@ def main() -> int:
             language_code=language_code,
             vocabulary=vocabulary,
         )
-        words = extract_words(interaction)
-        if not words and (getattr(interaction, "output_text", None) or "").strip():
-            raise GeminiTranscribeError(
-                f"{audio_path.name}: the service returned text without word timings"
-            )
-        payload = build_payload(
+        response = build_response(
             audio_path,
             model_name=model_name,
+            requested_at=requested_at,
+            interaction=interaction,
             language=language,
             language_code=language_code,
-            words=words,
-            usage=_usage_dict(interaction),
             vocabulary=vocabulary,
         )
-
-        target_dir = bundle_root / hash_component
         target_dir.mkdir(parents=True, exist_ok=True)
-        target_path = target_dir / "transcript.json"
-        serialized = json.dumps(payload, ensure_ascii=False, indent=2)
-        atomic_write_text(target_path, serialized, encoding="utf-8")
+        # the answer is paid for: keep any earlier one, store the new one first
+        gt.keep_previous(target_dir)
+        digest = gt.store_response(target_dir, response)
+        payload = gt.transcript_from_response(response, sha256=digest)
+        target_path = target_dir / gt.TRANSCRIPT_FILE
+        _publish(target_path, payload)
         logging.info(
             "Completed %s -> %s (%d segments)",
             audio_path.name,

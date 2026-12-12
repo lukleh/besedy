@@ -9,8 +9,12 @@ this repository.
 
 When `gemini-transcribe` is a pipeline workflow (see
 [backends.md](backends.md#gemini-transcribe-remote-service)), `run-pipeline`
-sends each new staged recording to Gemini with the configured vocabulary and
-saves the transcript as it came back. If that backend is the search backend
+sends each new staged recording to Gemini with the configured vocabulary. It
+stores the service's answer as `response.json` and the transcript built from
+it as `transcript.json` (see [Files of a recording](#files-of-a-recording)).
+An answer already stored is never requested again: a missing transcript is
+built from it.
+If that backend is the search backend
 (`RAG_BACKEND_KEY`), the same run updates the search index. Nothing else
 happens automatically: the transcript is not checked, corrected or cut.
 
@@ -20,7 +24,9 @@ Until it is finished, readers see that raw transcript.
 
 A person starts this for one recording, usually with an AI agent doing the
 reading. It has two jobs, in this order, and produces one thing: the finished
-`transcript.json`, written in place.
+`transcript.json`. Every answer it gets from the service and the review it
+applies are kept as files next to the transcript, and the transcript records
+which files it was made from.
 
 All commands are `catalog gemini-finish <step> <audio hash>`; add
 `--transcripts-root` when the default does not point at the catalog.
@@ -55,8 +61,10 @@ where speech is; its text never goes into the Gemini transcript.
     has;
   - `--seam-checked` accepts joins a person has read.
 
-  `--tail` is for a hole at the end of the recording. An answer is saved and
-  reused, so a dry run and the apply cost one request.
+  `--tail` is for a hole at the end of the recording. The answer is kept in
+  `requests/<start>-<length>/response.json` and reused, so a dry run and the
+  apply cost one request, and a stretch is never sent twice. Fills come before
+  the review: `fill` refuses a reviewed transcript.
 - When a stretch comes back nearly empty again, do not force it. Smaller pieces
   have not helped. It is often a break with chatter, which is right to leave
   out. Ask someone to listen.
@@ -65,8 +73,9 @@ where speech is; its text never goes into the Gemini transcript.
   - Cut at pauses, about every 20 minutes.
   - Each piece is sent; a failed piece is retried once; two failures in a row
     stop.
-  - The pieces are joined into `joined.json`.
-  - `--apply` writes it only when the recording has no transcript yet.
+  - Each answer is kept under `requests/`, like a fill's.
+  - `--apply` writes the joined transcript only when the recording has none
+    yet; otherwise the answers are kept and nothing is replaced.
 
 ### 2. Autocorrection
 
@@ -79,14 +88,16 @@ The text is read for clear errors, and the fixes are applied word for word.
   proposes **replacements**: an exact run of words for the same number of
   words, in one segment or in every segment. It lists anything doubtful as
   **unsure**.
-- `review-merge` combines the answers into `review.json`:
+- `review-merge` combines the answers into one review (a draft in the state
+  folder):
   - it adds punctuation variants of one-word replacements;
   - it fits replacements that miss only by punctuation;
   - it reports any replacement that would not apply.
 - Read every replacement. `review-unsure "<from>" …` moves guesses to the unsure
   list.
 - `apply`:
-  - applies the review to the transcript as it was before any review;
+  - applies the review to the transcript as it was before any review, and
+    stores it as `review.json` next to the transcript;
   - cuts the text into regions of at most 30 s from its own word timings
     (`vad_segments`);
   - checks the cut against the transcript check's own segmentation, and checks
@@ -94,13 +105,9 @@ The text is read for clear errors, and the fixes are applied word for word.
   - writes the transcript.
 
   Every replacement must apply. `--dry-run` writes nothing. Running `apply`
-  again starts from the same pre-review copy.
-
-The transcript records what was done:
-
-- `meta.filled_holes`, `meta.assembled_from_pieces`;
-- `meta.generation_params.review` (counts and the review's SHA-256);
-- `meta.generation_params.segmentation`, `removed_repeats`.
+  again starts from the same files; a review it replaces moves to `previous/`.
+- `verify` rebuilds the transcript from its files and compares it with the
+  stored one.
 
 The unsure notes stay in `review.json`; they do not reach the transcript check.
 
@@ -114,12 +121,51 @@ The unsure notes stay in `review.json`; they do not reach the transcript check.
   corrections live in the check and never change the transcript. A transcript
   that is finished again later reaches people only through a new check.
 
+## Files of a recording
+
+Like every backend's, the transcript lives at
+`<transcripts root>/gemini-transcribe/<model component>/<audio hash>/transcript.json`.
+The folder also keeps what it was made from. The service is paid per request,
+so an answer is written once and never changed or deleted:
+
+| File | What it is | Written by |
+|---|---|---|
+| `response.json` | the service's answer for the whole recording | the pipeline |
+| `requests/<start>-<length>/response.json` | an answer for a stretch sent again (a fill or a piece) | `fill`, `pieces` |
+| `review.json` | the applied review, with its unsure notes | `apply` |
+| `transcript.json` | the transcript everything reads; derived from the files above | the pipeline, `fill`, `pieces`, `apply` |
+| `previous/` | earlier answers, transcripts and reviews, named with their time | a new pipeline run, `apply` |
+
+An answer (`"format": "gemini-transcribe-response/1"`) holds every timed word
+as the service returned it (`word`, `start`, `end`, `language_code`), how many
+words came back without timings, and the request: model, language, vocabulary
+size and SHA-256, token usage, time and interaction ID. A stretch's answer adds
+`clip` (`start`, `length` in seconds of the recording); its word times are
+relative to the stretch.
+
+`meta.derivation` in `transcript.json` lists, in order, the steps it was made
+by. Each step names the files it read with their SHA-256:
+
+| Step | Reads | Does |
+|---|---|---|
+| `response` | `response.json` | builds segments from the answer's words |
+| `pieces` | each piece's answer, with its start and end | joins the pieces |
+| `legacy` | a stored transcript | stands for history made by earlier tools that cannot be replayed |
+| `fill` | a stretch's answer, with its options | puts its words into the hole |
+| `review` | `review.json`, and the SHA-256 of the text it was written against | applies the replacements (and `drop_repeat`, if any) |
+| `cut` | the parameters | cuts the regions (`vad_segments`) |
+
+Anyone can rebuild the transcript from the folder with
+`besedy/lib/gemini_finish/derive.py`; `gemini-finish verify` does that. A step
+that names a file whose SHA-256 differs fails.
+
 ## Where things live
 
 | What | Where |
 |---|---|
 | The commands and their rules: what a gap is, how a fill is checked, how replacements apply, how regions are cut | this repository (`besedy/lib/gemini_finish/`, `besedy/commands/catalog/gemini_finish.py`) |
-| Working files per recording: the untouched transcript, stretches sent again, the pre-review copy, the review with its unsure notes | `<state home>/gemini-finish/<catalog id>/<audio hash>/` |
+| What the service returned, the applied review, the transcript and how it was made | the recording's transcript folder, see [Files of a recording](#files-of-a-recording) |
+| Drafts: the numbered text, the briefs, the reviewers' answers, the merged review before `apply` | `<state home>/gemini-finish/<catalog id>/<audio hash>/` |
 | What counts as an error: the review brief, written for the recordings' language, speakers and topics | `gemini-finish/review-brief.md` next to `besedy.toml` (deployment knowledge, not in this repository) |
 | Names and terms the service and the reviewer should favour | the file named by the workflow's `vocabulary_file` |
 | The operator's runbook and notes about particular recordings | `gemini-finish/` next to `besedy.toml`, by the deployment's choice |

@@ -16,18 +16,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from besedy.lib.data.transcript_conversion import normalize_segments
-from besedy.lib.workflow.gemini_segments import build_segments
+from besedy.lib.workflow.gemini_transcript import build_segments
 
 MIN_HOLE_SECONDS = 20.0
 SEAM_RATIO = 0.75
 MIN_WORDS_PER_SECOND = (
     0.35  # fewer words than this for the hole's length: the stretch came back thin
 )
-FILL_NOTE = (
-    "the service returned no words for this stretch of the whole recording; "
-    "these words come from a separate request for the stretch alone"
-)
-PIECES_NOTE = "the recording was sent in pieces cut at pauses and the pieces were joined"
 
 
 class SpliceError(ValueError):
@@ -110,7 +105,9 @@ def fill_gap(
     the stretch came back thin.
     """
     if "vad_segments" in full:
-        raise SpliceError("the transcript is already cut into segments; fill before applying")
+        raise SpliceError(
+            "the transcript is already cut into regions; fills come before the review"
+        )
     fw = _words(full)
     cw = _words(clip, offset)
     clip_end = offset + float(clip["meta"]["duration"])
@@ -190,9 +187,6 @@ def fill_gap(
         raise SpliceError("words out of order", report)
     out = copy.deepcopy(dict(full))
     _rebuild(out, words)
-    out["meta"].setdefault("filled_holes", []).append(
-        {"start": round(a, 3), "end": round(b, 3), "words": len(ins), "note": FILL_NOTE}
-    )
     return out, report
 
 
@@ -218,7 +212,6 @@ def stitch(
         raise SpliceError("no pieces")
     words: list[dict[str, Any]] = []
     usage: dict[str, Any] = {}
-    record = []
     for k, (start, end, piece) in enumerate(pieces):
         ws = _words(piece, start)
         late = [w for w in ws if w["start"] > end + 0.5]
@@ -228,7 +221,6 @@ def stitch(
         for key, value in piece_usage.items():
             if isinstance(value, int | float):
                 usage[key] = usage.get(key, 0) + value
-        record.append({"start": start, "end": round(end, 3), "words": len(ws)})
         words += ws
     if any(words[k]["start"] > words[k + 1]["start"] + 0.5 for k in range(len(words) - 1)):
         raise SpliceError("words out of order")
@@ -242,8 +234,6 @@ def stitch(
             "audio_filepath": audio_filepath,
             "duration": round(duration, 3),
             "generation_params": params,
-            "assembled_from_pieces": record,
-            "note_pieces": PIECES_NOTE,
         },
         "segments": [],
     }

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import wave
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -12,11 +14,13 @@ from besedy.cli.catalog import build_parser
 from besedy.commands.catalog import gemini_finish as command
 from besedy.lib.data.transcript_conversion import normalize_segments
 from besedy.lib.gemini_finish import cut as cutting
+from besedy.lib.gemini_finish import derive as dv
 from besedy.lib.gemini_finish import review as rv
 from besedy.lib.gemini_finish import scan as scanning
 from besedy.lib.gemini_finish import splice
 from besedy.lib.validation.schema import validate_transcript_schema
-from besedy.lib.workflow.gemini_segments import build_segments
+from besedy.lib.workflow import gemini_transcript as gt
+from besedy.lib.workflow.gemini_transcript import build_segments
 from tests.helpers.workflows import make_workflow_config
 
 AUDIO_HASH = "e" * 64
@@ -46,6 +50,35 @@ def transcript(words: list[dict[str, Any]], duration: float) -> dict[str, Any]:
     }
 
 
+def response(words: list[dict[str, Any]], duration: float) -> dict[str, Any]:
+    return gt.build_response(
+        model="gemini-transcribe-1",
+        requested_at=datetime(2026, 12, 12, tzinfo=UTC),
+        interaction_id="i",
+        audio_filepath=f"/audio/{AUDIO_HASH}.wav",
+        duration=duration,
+        language="cs",
+        language_code="cs-CZ",
+        vocabulary_terms=None,
+        vocabulary_sha256=None,
+        usage={"total_tokens": 1},
+        untimed_words=0,
+        words=words,
+    )
+
+
+def shifted(words: list[dict[str, Any]], offset: float, length: float) -> list[dict[str, Any]]:
+    return [
+        {
+            "word": w["word"],
+            "start": round(w["start"] - offset, 3),
+            "end": round(w["end"] - offset, 3),
+        }
+        for w in words
+        if offset <= w["start"] and w["end"] <= offset + length
+    ]
+
+
 def sentence(n: int, tag: str) -> list[str]:
     return [f"{tag}{k}." if k % 8 == 7 else f"{tag}{k}" for k in range(n)]
 
@@ -59,16 +92,7 @@ RULER = transcript(BEFORE + MISSING + AFTER, 200.0)
 
 
 def clip_of(words: list[dict[str, Any]], offset: float, length: float) -> dict[str, Any]:
-    inside = [
-        {
-            "word": w["word"],
-            "start": round(w["start"] - offset, 3),
-            "end": round(w["end"] - offset, 3),
-        }
-        for w in words
-        if offset <= w["start"] and w["end"] <= offset + length
-    ]
-    return transcript(inside, length)
+    return transcript(shifted(words, offset, length), length)
 
 
 class TestScan:
@@ -111,8 +135,7 @@ class TestFill:
         assert words == [w["word"] for w in BEFORE + MISSING + AFTER]
         assert report.inserted == len(MISSING) and report.seams_agree
         assert filled["meta"]["num_words"] == len(words)
-        assert filled["meta"]["filled_holes"][0]["words"] == len(MISSING)
-        assert FULL["meta"].get("filled_holes") is None  # the input is not changed
+        assert FULL["meta"]["num_words"] == len(BEFORE + AFTER)  # the input is not changed
 
     def test_refuses_when_the_seams_disagree(self):
         other = timed(sentence(400, "x"), 0.0, step=0.4)
@@ -146,7 +169,6 @@ class TestStitch:
             w["word"] for w in everything
         ]
         assert joined["meta"]["generation_params"]["usage"] == {"total_tokens": 12}
-        assert [p["start"] for p in joined["meta"]["assembled_from_pieces"]] == [0.0, 100.0]
 
 
 TEMPLATE = "Read @TEXT_FILE@. @SCOPE@ Vocabulary: @VOCABULARY_FILE@. Write @OUTPUT_FILE@. Scratch: @WORK_DIR@.\n"
@@ -287,6 +309,36 @@ class TestCut:
             cutting.repeat_block(doc, 1, 1)
 
 
+def write_wav(path: Path, seconds: float) -> None:
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(b"\0\0" * int(16000 * seconds))
+
+
+def read(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def store_answer(folder: Path, words: list[dict[str, Any]], duration: float) -> None:
+    """What the pipeline leaves: the service's answer and the transcript built from it."""
+    digest = gt.store_response(folder, response(words, duration))
+    gt.write_json(
+        folder / gt.TRANSCRIPT_FILE,
+        gt.transcript_from_response(response(words, duration), sha256=digest),
+    )
+
+
+def store_request(
+    rec: command.Recording, start: int, length: int, words: list[dict[str, Any]]
+) -> None:
+    """An answer for a stretch, as if it had been sent already (nothing goes to the service)."""
+    answer = response(shifted(words, start, length), length)
+    answer["clip"] = {"start": start, "length": length}
+    gt.store_response((rec.folder / rec.request(start, length)).parent, answer)
+
+
 @pytest.fixture
 def recording(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> command.Recording:
     config = make_workflow_config(
@@ -300,13 +352,14 @@ def recording(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> command.Record
         audio_hash=AUDIO_HASH,
         catalog_id="20250101_000000",
         config=config,
-        transcript=tmp_path / "t" / "transcript.json",
+        folder=tmp_path / "t" / AUDIO_HASH,
         ruler=tmp_path / "r" / "transcript.json",
         audio=tmp_path / "a.wav",
-        work=tmp_path / "work",
+        drafts=tmp_path / "drafts",
     )
-    command._write(rec.transcript, transcript(BEFORE + MISSING + AFTER, 200.0))
-    command._write(rec.ruler, RULER)
+    rec.folder.mkdir(parents=True)
+    store_answer(rec.folder, BEFORE + AFTER, 200.0)
+    gt.write_json(rec.ruler, RULER)
     monkeypatch.setattr(command, "resolve_recording", lambda args: rec)
     monkeypatch.setattr(command, "resolve_config_path", lambda: tmp_path / "besedy.toml")
     (tmp_path / command.BRIEF_TEMPLATE).parent.mkdir()
@@ -319,45 +372,80 @@ def run(*argv: str) -> int:
     return args.func(args)
 
 
+ANSWER = {
+    "replacements": [
+        {"segment": 0, "from": "a0", "to": "A0", "why": "x"},
+        {"segment": 0, "from": "a1", "to": "A1", "why": "guess"},
+    ],
+    "unsure": [],
+}
+
+
 class TestCommand:
-    def test_review_and_apply(self, recording: command.Recording):
+    def test_fill_review_apply_and_verify(self, recording: command.Recording):
+        answer_bytes = (recording.folder / gt.RESPONSE_FILE).read_bytes()
         assert run("scan", AUDIO_HASH) == 0
-        assert recording.original.exists()
+        store_request(recording, 60, 100, BEFORE + MISSING + AFTER)
+        assert run("fill", AUDIO_HASH, "--start", "60", "--length", "100") == 0  # dry run
+        assert read(recording.transcript)["meta"]["num_words"] == len(BEFORE + AFTER)
+        assert run("fill", AUDIO_HASH, "--start", "60", "--length", "100", "--apply") == 0
+        filled = read(recording.transcript)
+        assert filled["meta"]["num_words"] == len(BEFORE + MISSING + AFTER)
+        assert [s["step"] for s in filled["meta"]["derivation"]["steps"]] == ["response", "fill"]
+
         assert run("review-prepare", AUDIO_HASH) == 0
-        assert (recording.review_dir / "text.txt").exists()
-        answer = {
-            "replacements": [
-                {"segment": 0, "from": "a0", "to": "A0", "why": "x"},
-                {"segment": 0, "from": "a1", "to": "A1", "why": "guess"},
-            ],
-            "unsure": [],
-        }
-        command._write(recording.review_dir / "review.raw.json", answer)
+        assert (recording.drafts / "text.txt").exists()
+        gt.write_json(recording.drafts / "review.raw.json", ANSWER)
         assert run("review-merge", AUDIO_HASH) == 0
         assert run("review-merge", AUDIO_HASH) == 1  # keeps the edited review unless forced
         assert run("review-unsure", AUDIO_HASH, "a1") == 0
         assert run("apply", AUDIO_HASH, "--dry-run") == 0
-        assert "vad_segments" not in json.loads(recording.transcript.read_text(encoding="utf-8"))
+        assert not recording.review.exists()
         assert run("apply", AUDIO_HASH) == 0
-        done = json.loads(recording.transcript.read_text(encoding="utf-8"))
+        done = read(recording.transcript)
         assert done["vad_segments"] and done["segments"][0]["words"][0]["word"] == "A0"
-        assert done["meta"]["generation_params"]["review"]["unsure"] == 1
-        assert recording.before_review.exists()
-        assert run("apply", AUDIO_HASH) == 0  # again, from the copy before the review
-        again = json.loads(recording.transcript.read_text(encoding="utf-8"))
-        assert again["segments"] == done["segments"]
-        assert run("fill", AUDIO_HASH, "--start", "60", "--length", "100") == 1  # no audio here
+        steps = done["meta"]["derivation"]["steps"]
+        assert [s["step"] for s in steps] == ["response", "fill", "review", "cut"]
+        assert steps[2]["unsure"] == 1 and steps[2]["sha256"] == gt.sha256_of(recording.review)
+        assert run("verify", AUDIO_HASH) == 0
+
+        assert run("apply", AUDIO_HASH) == 0  # again: made from the same files, same result
+        assert read(recording.transcript)["segments"] == done["segments"]
+        assert run("fill", AUDIO_HASH, "--start", "60", "--length", "100") == 1  # reviewed
+        # the service's answer is never rewritten
+        assert (recording.folder / gt.RESPONSE_FILE).read_bytes() == answer_bytes
+
+    def test_verify_notices_a_changed_file(self, recording: command.Recording):
+        assert run("verify", AUDIO_HASH) == 0
+        path = recording.folder / gt.RESPONSE_FILE
+        path.write_text(path.read_text(encoding="utf-8").replace("a0", "b0"), encoding="utf-8")
+        assert run("verify", AUDIO_HASH) == 1
+        with pytest.raises(dv.DerivationError, match="not the file"):
+            dv.derive(recording.folder, dv.steps_of(read(recording.transcript)))
+
+    def test_pieces_are_kept_and_joined(self, recording: command.Recording):
+        write_wav(recording.audio, 200.0)
+        everything = BEFORE + MISSING + AFTER
+        store_request(recording, 0, 100, everything)
+        store_request(recording, 100, 101, everything)
+        recording.transcript.unlink()
+        assert run("pieces", AUDIO_HASH, "--cuts", "0", "100", "--apply") == 0
+        joined = read(recording.transcript)
+        assert joined["meta"]["num_words"] == len(everything)
+        assert joined["meta"]["derivation"]["steps"][0]["step"] == "pieces"
+        assert run("verify", AUDIO_HASH) == 0
 
     def test_apply_refuses_a_review_that_does_not_fit(self, recording: command.Recording):
-        command._write(
-            recording.review,
+        assert run("review-prepare", AUDIO_HASH) == 0
+        gt.write_json(
+            recording.draft,
             {"replacements": [{"segment": 0, "from": "nic", "to": "x", "why": ""}], "unsure": []},
         )
         assert run("apply", AUDIO_HASH) == 1
-        assert "vad_segments" not in json.loads(recording.transcript.read_text(encoding="utf-8"))
+        assert "vad_segments" not in read(recording.transcript)
 
     def test_review_text_must_match(self, recording: command.Recording):
         assert run("review-prepare", AUDIO_HASH) == 0
-        command._write(recording.transcript, FULL)
-        command._write(recording.review, {"replacements": [], "unsure": []})
+        (recording.drafts / "text.txt").write_text("other\n", encoding="utf-8")
+        gt.write_json(recording.draft, {"replacements": [], "unsure": []})
         assert run("apply", AUDIO_HASH) == 1

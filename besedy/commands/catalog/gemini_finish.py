@@ -1,19 +1,16 @@
 """Finish one recording's Gemini transcript: gaps, then autocorrection.
 
-The pipeline only sends the audio to Gemini and saves the transcript. This
-command is the manual step after it; see ``docs/gemini-finish.md``.
+The pipeline stores the service's answer (``response.json``) and the
+transcript built from it. This command is the manual step after that; see
+``docs/gemini-finish.md``. Everything it keeps goes into the recording's own
+transcript folder, next to the answer (layout in
+``besedy/lib/workflow/gemini_transcript.py``); no answer is ever overwritten,
+and ``transcript.json`` records the steps it was made by
+(``besedy/lib/gemini_finish/derive.py``).
 
-Working files for a recording live under
-``<state home>/gemini-finish/<catalog id>/<audio hash>/``:
-
-- ``gemini-original.json``: the transcript as the pipeline saved it, kept on
-  first use;
-- ``requests/<start>-<length>/``: stretches sent to Gemini again, and the
-  answers (an answer is reused, not paid for twice);
-- ``before-review.json``: the transcript after gap work, before the review is
-  applied; ``apply`` always starts from it;
-- ``review/``: the text to read, the briefs, the reviewers' answers;
-- ``review.json``: the merged review, including its "unsure" notes.
+Only the reviewers' drafts (the text to read, the briefs, their answers and
+the merged review before it is applied) live outside it, under
+``<state home>/gemini-finish/<catalog id>/<audio hash>/``.
 """
 
 from __future__ import annotations
@@ -23,9 +20,9 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
+import tempfile
 import wave
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -43,11 +40,13 @@ from besedy.core.paths_runtime import resolve_state_home
 from besedy.lib.data.atomic_io import atomic_write_text
 from besedy.lib.data.encoding import load_json_utf8
 from besedy.lib.gemini_finish import cut as cutting
+from besedy.lib.gemini_finish import derive as dv
 from besedy.lib.gemini_finish import review as rv
 from besedy.lib.gemini_finish import scan as scanning
 from besedy.lib.gemini_finish import splice
 from besedy.lib.runtime.backend_runtime import build_python_backend_process, forward_host_env
 from besedy.lib.validation.schema import validate_transcript_schema
+from besedy.lib.workflow import gemini_transcript as gt
 from besedy.lib.workflow.config import WorkflowConfig, select_transcription_workflow
 from besedy.lib.workflow.paths import sanitize_model_identifier
 from besedy.lib.workflow.runner import GEMINI_CONTAINER_VOCABULARY_PATH, GEMINI_SCRIPT_PATH
@@ -67,31 +66,30 @@ class Recording:
     audio_hash: str
     catalog_id: str
     config: WorkflowConfig
-    transcript: Path
+    folder: Path  # the recording's transcript folder
     ruler: Path | None
     audio: Path
-    work: Path
+    drafts: Path  # reviewers' drafts, outside the transcript folder
 
     @property
-    def original(self) -> Path:
-        return self.work / "gemini-original.json"
-
-    @property
-    def before_review(self) -> Path:
-        return self.work / "before-review.json"
-
-    @property
-    def review_dir(self) -> Path:
-        return self.work / "review"
+    def transcript(self) -> Path:
+        return self.folder / gt.TRANSCRIPT_FILE
 
     @property
     def review(self) -> Path:
-        return self.work / "review.json"
+        return self.folder / gt.REVIEW_FILE
+
+    @property
+    def draft(self) -> Path:
+        return self.drafts / "review.json"
+
+    def request(self, start: int, length: int) -> str:
+        """The answer's path for a stretch, relative to the folder."""
+        return f"{gt.REQUESTS_DIR}/{start}-{length}/{gt.RESPONSE_FILE}"
 
 
-def _backend_path(root: Path, cfg: WorkflowConfig, audio_hash: str) -> Path:
-    component = cfg.output_component(sanitize_model_identifier)
-    return root / cfg.workflow_label / component / audio_hash / "transcript.json"
+def _backend_folder(root: Path, cfg: WorkflowConfig, audio_hash: str) -> Path:
+    return root / cfg.workflow_label / cfg.output_component(sanitize_model_identifier) / audio_hash
 
 
 def resolve_recording(args: argparse.Namespace) -> Recording:
@@ -102,10 +100,11 @@ def resolve_recording(args: argparse.Namespace) -> Recording:
     catalog_id = require_timestamped_transcripts_root(root)
     config = select_transcription_workflow(GEMINI)
     if args.ruler:
-        ruler: Path | None = root / args.ruler / audio_hash / "transcript.json"
+        ruler: Path | None = root / args.ruler / audio_hash / gt.TRANSCRIPT_FILE
     else:
         try:
-            ruler = _backend_path(root, select_transcription_workflow(RULER), audio_hash)
+            ruler_cfg = select_transcription_workflow(RULER)
+            ruler = _backend_folder(root, ruler_cfg, audio_hash) / gt.TRANSCRIPT_FILE
         except RuntimeError:
             ruler = None
     audio = (
@@ -113,51 +112,40 @@ def resolve_recording(args: argparse.Namespace) -> Recording:
         if args.audio
         else resolve_audio_artifacts_root() / f"audio_staged_{catalog_id}" / f"{audio_hash}.wav"
     )
-    work = resolve_state_home() / "gemini-finish" / catalog_id / audio_hash
-    return Recording(
-        audio_hash, catalog_id, config, _backend_path(root, config, audio_hash), ruler, audio, work
-    )
+    drafts = resolve_state_home() / "gemini-finish" / catalog_id / audio_hash
+    folder = _backend_folder(root, config, audio_hash)
+    return Recording(audio_hash, catalog_id, config, folder, ruler, audio, drafts)
 
 
-def _load(path: Path) -> dict[str, Any]:
-    return load_json_utf8(path)
+def _now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def _write(path: Path, data: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-
-
-def _keep_original(rec: Recording) -> None:
-    """Keep the transcript as the pipeline saved it, before anything changes it."""
-    if rec.original.exists() or not rec.transcript.exists():
-        return
-    data = _load(rec.transcript)
-    meta = data.get("meta") or {}
-    if (
-        "vad_segments" in data
-        or "filled_holes" in meta
-        or "review" in meta.get("generation_params", {})
-    ):
-        return  # changed before this command kept copies; nothing untouched to keep
-    rec.original.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(rec.transcript, rec.original)
-    print(f"kept the untouched transcript: {rec.original}")
-
-
-def _review_source(rec: Recording) -> dict[str, Any]:
-    """The transcript a review is written against and applied to."""
-    if rec.before_review.exists():
-        return _load(rec.before_review)
+def _current(rec: Recording) -> dict[str, Any]:
     if not rec.transcript.exists():
         raise FinishError(f"no Gemini transcript: {rec.transcript}")
-    data = _load(rec.transcript)
-    if "vad_segments" in data:
-        raise FinishError(
-            f"the transcript is already cut but {rec.before_review} is missing; "
-            "restore the copy before reviewing again"
-        )
-    return data
+    return load_json_utf8(rec.transcript)
+
+
+def _pre_review(rec: Recording) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The steps before any review, and the transcript they make."""
+    steps = dv.pre_review(dv.steps_of(_current(rec)))
+    return steps, dv.derive(rec.folder, steps)
+
+
+def _publish(
+    rec: Recording, steps: list[dict[str, Any]], overrides: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Derive the transcript from its steps and check it; write it unless files are stand-ins."""
+    transcript = dv.derive(rec.folder, steps, overrides)
+    if "vad_segments" in transcript:
+        cutting.verify(transcript)
+    issues = validate_transcript_schema(transcript, canonical=True)
+    if issues:
+        raise FinishError("schema: " + "; ".join(issues[:5]))
+    if overrides is None:
+        gt.write_json(rec.transcript, transcript)
+    return transcript
 
 
 def _wav_seconds(path: Path) -> float:
@@ -165,101 +153,103 @@ def _wav_seconds(path: Path) -> float:
         return handle.getnframes() / handle.getframerate()
 
 
-def request_stretch(
-    rec: Recording, start: int, length: int, *, again: bool = False
-) -> dict[str, Any]:
-    """Gemini's transcript of ``length`` seconds from ``start``; an earlier answer is reused."""
-    folder = rec.work / "requests" / f"{start}-{length}"
-    # the workflow names its output after the audio file, which must look like an audio hash
-    stem = hashlib.sha256(f"{rec.audio_hash}:{start}:{length}".encode()).hexdigest()
-    out = folder / "out"
-    found = sorted(out.glob(f"*/{stem}/transcript.json"))
-    if found and not again:
-        return _load(found[0])
+def request_stretch(rec: Recording, start: int, length: int) -> tuple[str, str, dict[str, Any]]:
+    """The answer for ``length`` seconds from ``start``: (relative path, SHA-256, answer).
+
+    A stretch is sent once; its answer is kept in the folder and reused.
+    """
+    name = rec.request(start, length)
+    path = rec.folder / name
+    if path.exists():
+        return name, gt.sha256_of(path), gt.read_response(path)
     if not rec.audio.is_file():
         raise FinishError(f"no staged audio: {rec.audio}")
-    folder.mkdir(parents=True, exist_ok=True)
-    clip = folder / f"{stem}.wav"
-    subprocess.run(
-        [
-            "ffmpeg",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            "-ss",
-            str(start),
-            "-t",
-            str(length),
-            "-i",
-            str(rec.audio),
-            "-ac",
-            "1",
-            "-ar",
-            "16000",
-            "-c:a",
-            "pcm_s16le",
-            str(clip),
-        ],
-        check=True,
-    )
     env = forward_host_env("GEMINI_API_KEY")
     if not env:
         raise FinishError("GEMINI_API_KEY is not set in this shell")
-    argv = [
-        "--output-dir",
-        str(out),
-        "--model",
-        rec.config.model_name,
-        "--language",
-        rec.config.language,
-    ]
-    config_files: dict[Path, Path] = {}
-    if rec.config.vocabulary_file:
-        config_files[Path(rec.config.vocabulary_file).resolve()] = GEMINI_CONTAINER_VOCABULARY_PATH
-        argv += ["--vocabulary-file", str(GEMINI_CONTAINER_VOCABULARY_PATH)]
-    argv += ["--audio", str(clip)]
-    out.mkdir(exist_ok=True)
-    process = build_python_backend_process(
-        backend_id=GEMINI,
-        display_name=GEMINI,
-        script_path=GEMINI_SCRIPT_PATH,
-        script_args=argv,
-        docker_service=GEMINI,
-        extra_env=env,
-        config_files=config_files,
-        input_paths=[clip],
-        output_paths=[out],
-    )
-    result = subprocess.run(
-        process.argv,
-        env={**os.environ, **(process.extra_env or {})},
-        cwd=str(PROJECT_ROOT),
-        check=False,
-    )
-    clip.unlink(missing_ok=True)
-    found = sorted(out.glob(f"*/{stem}/transcript.json"))
-    if result.returncode != 0 or not found:
-        raise FinishError(f"Gemini returned no transcript for {start}-{start + length} s")
-    return _load(found[0])
+    rec.drafts.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=rec.drafts, prefix="request-") as tmp:
+        work = Path(tmp)
+        # the workflow names its output after the audio file, which must look like an audio hash
+        stem = hashlib.sha256(f"{rec.audio_hash}:{start}:{length}".encode()).hexdigest()
+        clip = work / f"{stem}.wav"
+        out = work / "out"
+        out.mkdir()
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-y",
+                "-ss",
+                str(start),
+                "-t",
+                str(length),
+                "-i",
+                str(rec.audio),
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                "-c:a",
+                "pcm_s16le",
+                str(clip),
+            ],
+            check=True,
+        )
+        argv = [
+            "--output-dir",
+            str(out),
+            "--model",
+            rec.config.model_name,
+            "--language",
+            rec.config.language,
+        ]
+        config_files: dict[Path, Path] = {}
+        if rec.config.vocabulary_file:
+            vocabulary = Path(rec.config.vocabulary_file).resolve()
+            config_files[vocabulary] = GEMINI_CONTAINER_VOCABULARY_PATH
+            argv += ["--vocabulary-file", str(GEMINI_CONTAINER_VOCABULARY_PATH)]
+        argv += ["--audio", str(clip)]
+        process = build_python_backend_process(
+            backend_id=GEMINI,
+            display_name=GEMINI,
+            script_path=GEMINI_SCRIPT_PATH,
+            script_args=argv,
+            docker_service=GEMINI,
+            extra_env=env,
+            config_files=config_files,
+            input_paths=[clip],
+            output_paths=[out],
+        )
+        result = subprocess.run(
+            process.argv,
+            env={**os.environ, **(process.extra_env or {})},
+            cwd=str(PROJECT_ROOT),
+            check=False,
+        )
+        found = sorted(out.glob(f"*/{stem}/{gt.RESPONSE_FILE}"))
+        if result.returncode != 0 or not found:
+            raise FinishError(f"Gemini returned no transcript for {start}-{start + length} s")
+        answer = gt.read_response(found[0])
+    answer["clip"] = {"start": start, "length": length, "recording_audio_filepath": str(rec.audio)}
+    digest = gt.store_response(path.parent, answer)
+    return name, digest, answer
 
 
 def handle_scan(args: argparse.Namespace) -> int:
     rec = resolve_recording(args)
-    if not rec.transcript.exists():
-        raise FinishError(f"no Gemini transcript: {rec.transcript}")
-    _keep_original(rec)
-    data = _load(rec.transcript)
+    data = _current(rec)
     meta = data["meta"]
-    gp = meta.get("generation_params", {})
-    ruler = _load(rec.ruler) if rec.ruler and rec.ruler.exists() else None
+    steps = dv.steps_of(data)
+    ruler = load_json_utf8(rec.ruler) if rec.ruler and rec.ruler.exists() else None
     words = scanning.transcript_words(data)
     print(
         f"{rec.audio_hash[:8]} | {len(words)} words, {len(data['segments'])} segments | "
-        f"duration {scanning.clock(float(meta.get('duration') or 0))} | vocabulary terms "
-        f"{gp.get('vocabulary_terms')} | gaps filled {len(meta.get('filled_holes', []))} | "
-        f"pieces {len(meta.get('assembled_from_pieces', []))} | reviewed {'review' in gp} | "
-        f"cut {'vad_segments' in data}"
+        f"duration {scanning.clock(float(meta.get('duration') or 0))} | "
+        f"vocabulary terms {meta['generation_params'].get('vocabulary_terms')} | "
+        f"steps: {' > '.join(step['step'] for step in steps)}"
     )
     if ruler is None:
         print("no ruler transcript: holes and thin stretches are not checked", file=sys.stderr)
@@ -271,18 +261,19 @@ def handle_scan(args: argparse.Namespace) -> int:
 
 def handle_fill(args: argparse.Namespace) -> int:
     rec = resolve_recording(args)
-    if not rec.transcript.exists():
-        raise FinishError(f"no Gemini transcript: {rec.transcript}")
-    _keep_original(rec)
-    full = _load(rec.transcript)
-    clip = request_stretch(rec, args.start, args.length, again=args.again)
+    steps = dv.steps_of(_current(rec))
+    if dv.pre_review(steps) != steps:
+        raise FinishError("the transcript is reviewed; fills come before the review")
+    full = dv.derive(rec.folder, steps)
+    name, digest, answer = request_stretch(rec, args.start, args.length)
+    clip = gt.transcript_from_response(answer, sha256=None)
     if args.show_seam:
         lo, hi = args.show_seam
         ours, theirs = splice.seam_words(full, clip, args.start, lo, hi)
         print("transcript:", " ".join(ours))
         print("clip:      ", " ".join(theirs))
     try:
-        filled, report = splice.fill_gap(
+        _, report = splice.fill_gap(
             full,
             clip,
             args.start,
@@ -296,8 +287,21 @@ def handle_fill(args: argparse.Namespace) -> int:
             print("\n".join(exc.report.lines()))
         raise FinishError(str(exc)) from exc
     print("\n".join(report.lines()))
+    step = {
+        "step": "fill",
+        "file": name,
+        "sha256": digest,
+        "start": args.start,
+        "tail": args.tail,
+        "drop_lead": args.drop_lead,
+        "drop_tail": args.drop_tail,
+        "seam_checked": args.seam_checked,
+        "hole": [round(report.hole_start, 3), round(report.hole_end, 3)],
+        "words": report.inserted,
+        "at": _now(),
+    }
     if args.apply:
-        _write(rec.transcript, filled)
+        _publish(rec, steps + [step])
         print(f"written {rec.transcript}")
     else:
         print("dry run: add --apply to write it")
@@ -311,51 +315,56 @@ def handle_pieces(args: argparse.Namespace) -> int:
         raise FinishError("the cuts start with 0")
     duration = _wav_seconds(rec.audio)
     ends = cuts[1:] + [int(duration) + 1]
-    pieces: list[tuple[float, float, dict[str, Any]]] = []
+    pieces: list[dict[str, Any]] = []
     failed_in_a_row = 0
     for k, (start, end) in enumerate(zip(cuts, ends, strict=True)):
-        answer = None
+        got = None
         for _ in range(2):  # a failed piece is retried once
             try:
-                answer = request_stretch(rec, start, end - start, again=args.again)
+                got = request_stretch(rec, start, end - start)
                 break
             except FinishError as exc:
                 print(f"piece {k + 1}/{len(cuts)} from {start} s failed: {exc}", flush=True)
-        if answer is None:
+        if got is None:
             failed_in_a_row += 1
             if failed_in_a_row == 2:
                 raise FinishError("two pieces in a row failed; stopping")
             continue
         failed_in_a_row = 0
-        print(
-            f"piece {k + 1}/{len(cuts)} from {start} s: {answer['meta']['num_words']} words",
-            flush=True,
-        )
-        pieces.append((float(start), float(min(end, duration)), answer))
+        name, digest, answer = got
+        print(f"piece {k + 1}/{len(cuts)} from {start} s: {len(answer['words'])} words", flush=True)
+        end_s = round(min(end, duration), 3)
+        pieces.append({"file": name, "sha256": digest, "start": start, "end": end_s})
     if len(pieces) != len(cuts):
         raise FinishError("not every piece came back; nothing joined")
-    joined = splice.stitch(pieces, duration=duration, audio_filepath=str(rec.audio))
-    target = rec.work / "joined.json"
-    _write(target, joined)
-    print(f"joined {joined['meta']['num_words']} words into {target}")
-    if args.apply:
-        if rec.transcript.exists():
-            raise FinishError("a transcript exists already; compare it with the joined one by hand")
-        _write(rec.transcript, joined)
-        _keep_original(rec)
+    step = {
+        "step": "pieces",
+        "pieces": pieces,
+        "duration": round(duration, 3),
+        "audio_filepath": str(rec.audio),
+        "at": _now(),
+    }
+    joined = dv.derive(rec.folder, [step])
+    print(f"joined {joined['meta']['num_words']} words")
+    if rec.transcript.exists():
+        print("the recording has a transcript already: the answers are kept, nothing replaced")
+    elif args.apply:
+        _publish(rec, [step])
         print(f"written {rec.transcript}")
+    else:
+        print("dry run: add --apply to write it")
     return 0
 
 
 def handle_review_prepare(args: argparse.Namespace) -> int:
     rec = resolve_recording(args)
-    source = _review_source(rec)
+    _, source = _pre_review(rec)
     template_path = Path(args.brief_template or resolve_config_path().parent / BRIEF_TEMPLATE)
     if not template_path.exists():
         raise FinishError(f"no brief template: {template_path}")
     text = rv.numbered_text(source)
-    rec.review_dir.mkdir(parents=True, exist_ok=True)
-    text_file = rec.review_dir / "text.txt"
+    rec.drafts.mkdir(parents=True, exist_ok=True)
+    text_file = rec.drafts / "text.txt"
     atomic_write_text(text_file, text, encoding="utf-8")
     briefs = rv.render_briefs(
         template_path.read_text(encoding="utf-8"),
@@ -363,21 +372,21 @@ def handle_review_prepare(args: argparse.Namespace) -> int:
         segments=len(source["segments"]),
         size_kb=round(len(text.encode()) / 1024),
         vocabulary_file=str(rec.config.vocabulary_file or "(none)"),
-        output_dir=str(rec.review_dir),
-        work_dir=str(rec.review_dir / "scratch"),
+        output_dir=str(rec.drafts),
+        work_dir=str(rec.drafts / "scratch"),
     )
     for brief in briefs:
-        path = rec.review_dir / f"brief{'-' + brief.name if brief.name else ''}.md"
+        path = rec.drafts / f"brief{'-' + brief.name if brief.name else ''}.md"
         atomic_write_text(path, brief.text, encoding="utf-8")
-        print(f"{path} -> {rec.review_dir / brief.output_name}")
+        print(f"{path} -> {rec.drafts / brief.output_name}")
     print(f"{len(briefs)} brief(s): give each to one reviewer, then run review-merge")
     return 0
 
 
-def _parts(rec: Recording) -> list[Path]:
-    raw = rec.review_dir / "review.raw.json"
+def _answers(rec: Recording) -> list[Path]:
+    raw = rec.drafts / "review.raw.json"
     parts = sorted(
-        rec.review_dir.glob("review.part*.json"), key=lambda p: int(re.sub(r"\D", "", p.name))
+        rec.drafts.glob("review.part*.json"), key=lambda p: int(re.sub(r"\D", "", p.name))
     )
     return [raw] if raw.exists() else parts
 
@@ -392,26 +401,26 @@ def _print_check(result: rv.Applied, review: dict[str, Any]) -> None:
         print(f"  skipped ({why}): {json.dumps(item, ensure_ascii=False)[:200]}")
 
 
-def _check_text_unchanged(rec: Recording, source: dict[str, Any]) -> None:
-    text_file = rec.review_dir / "text.txt"
-    if text_file.exists() and text_file.read_text(encoding="utf-8") != rv.numbered_text(source):
-        raise FinishError("the transcript changed after the review text was written; prepare again")
+def _check_text(rec: Recording, source: dict[str, Any]) -> None:
+    text_file = rec.drafts / "text.txt"
+    if not text_file.exists() or text_file.read_text(encoding="utf-8") != rv.numbered_text(source):
+        raise FinishError("the transcript is not the text the review was prepared from")
 
 
 def handle_review_merge(args: argparse.Namespace) -> int:
     rec = resolve_recording(args)
-    source = _review_source(rec)
-    _check_text_unchanged(rec, source)
-    if rec.review.exists() and not args.force:
-        raise FinishError(f"{rec.review} exists (it may hold your edits); --force replaces it")
-    parts = _parts(rec)
-    if not parts:
-        raise FinishError(f"no reviewer answers in {rec.review_dir}")
-    review = rv.merge_reviews([_load(p) for p in parts])
+    _, source = _pre_review(rec)
+    _check_text(rec, source)
+    if rec.draft.exists() and not args.force:
+        raise FinishError(f"{rec.draft} exists (it may hold your edits); --force replaces it")
+    answers = _answers(rec)
+    if not answers:
+        raise FinishError(f"no reviewer answers in {rec.drafts}")
+    review = rv.merge_reviews([load_json_utf8(p) for p in answers])
     widened, rematched = rv.tidy(review, source)
-    _write(rec.review, review)
+    gt.write_json(rec.draft, review)
     print(
-        f"merged {len(parts)} answer(s) into {rec.review} | widened {widened} | re-matched {rematched}"
+        f"merged {len(answers)} answer(s) into {rec.draft} | widened {widened} | re-matched {rematched}"
     )
     _print_check(rv.check_review(source, review), review)
     return 0
@@ -419,61 +428,67 @@ def handle_review_merge(args: argparse.Namespace) -> int:
 
 def handle_review_unsure(args: argparse.Namespace) -> int:
     rec = resolve_recording(args)
-    review = _load(rec.review)
+    review = load_json_utf8(rec.draft)
     moved = rv.move_to_unsure(review, args.texts, args.note)
-    _write(rec.review, review)
+    gt.write_json(rec.draft, review)
     print(f"moved {moved} replacement(s) to unsure")
-    _print_check(rv.check_review(_review_source(rec), review), review)
+    _print_check(rv.check_review(_pre_review(rec)[1], review), review)
     return 0
 
 
 def handle_apply(args: argparse.Namespace) -> int:
     rec = resolve_recording(args)
-    source = _review_source(rec)
-    _check_text_unchanged(rec, source)
-    review_path = Path(args.review) if args.review else rec.review
-    review = _load(review_path)
-    data = json.loads(json.dumps(source))
-    removed = None
-    if args.drop_repeat:
-        first, last = (int(x) for x in args.drop_repeat.split("-"))
-        removed = cutting.repeat_block(data, first, last)  # numbers of the unreviewed text
-    result = rv.apply_review(data, review)
+    steps, source = _pre_review(rec)
+    if not args.review:
+        _check_text(rec, source)
+    review = load_json_utf8(Path(args.review) if args.review else rec.draft)
+    result = rv.check_review(source, review)
     if result.skipped:
         _print_check(result, review)
         raise FinishError("every replacement must apply; fix or remove the skipped ones")
-    if removed:
-        cutting.drop_segments(data, first, last)
-        print(f"removed repeated segments {first}-{last}: {removed['words']} words")
-    summary = cutting.cut(data)
-    checked = cutting.verify(data)
-    issues = validate_transcript_schema(data, canonical=True)
-    if issues:
-        raise FinishError("schema: " + "; ".join(issues[:5]))
-    gp = data["meta"].setdefault("generation_params", {})
-    if removed:
-        gp["removed_repeats"] = [removed]
-    gp["segmentation"] = {**cutting.segmentation_params(), "segments": summary["regions"]}
-    gp["review"] = {
+    step: dict[str, Any] = {
+        "step": "review",
+        "file": gt.REVIEW_FILE,
+        "sha256": hashlib.sha256(gt.dump(review)).hexdigest(),
+        "text_sha256": dv.text_sha256(source),
         "replacements": len(result.applied),
         "words_changed": result.words_changed,
         "unsure": len(review.get("unsure", [])),
-        "reviewed_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "review_sha256": hashlib.sha256(review_path.read_bytes()).hexdigest(),
+        "at": _now(),
     }
+    if args.drop_repeat:
+        first, last = (int(x) for x in args.drop_repeat.split("-"))
+        removed = cutting.repeat_block(source, first, last)  # numbers of the unreviewed text
+        step["drop_repeat"] = [first, last]
+        print(f"removing repeated segments {first}-{last}: {removed['words']} words")
+    new_steps = steps + [step, {"step": "cut", **cutting.segmentation_params()}]
+    transcript = _publish(rec, new_steps, overrides={gt.REVIEW_FILE: review})
     print(
         f"applied {len(result.applied)} replacements, {result.words_changed} words changed | "
-        f"{summary['words']} words in {summary['regions']} regions (audio median "
-        f"{summary['audio_median']} s, max {summary['audio_max']} s) | {checked['spans']} spans, "
-        f"max {checked['span_audio_max']} s | unsure {len(review.get('unsure', []))}"
+        f"{transcript['meta']['num_words']} words in {len(transcript['vad_segments'])} regions | "
+        f"unsure {len(review.get('unsure', []))}"
     )
     if args.dry_run:
         print("dry run: nothing written")
         return 0
-    if not rec.before_review.exists():
-        _write(rec.before_review, source)
-    _write(rec.transcript, data)
+    if rec.review.exists() and gt.sha256_of(rec.review) != step["sha256"]:
+        previous = rec.folder / gt.PREVIOUS_DIR
+        previous.mkdir(exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+        rec.review.rename(previous / f"review-{stamp}.json")
+    gt.write_json(rec.review, review)
+    _publish(rec, new_steps)
     print(f"written {rec.transcript}")
+    return 0
+
+
+def handle_verify(args: argparse.Namespace) -> int:
+    rec = resolve_recording(args)
+    stored = _current(rec)
+    steps = dv.steps_of(stored)
+    if dv.derive(rec.folder, steps) != stored:
+        raise FinishError("the transcript differs from what its steps make")
+    print(f"{rec.audio_hash[:8]} rebuilds from its files: {' > '.join(s['step'] for s in steps)}")
     return 0
 
 
@@ -486,11 +501,11 @@ def register_parser(
         "gemini-finish",
         help="Finish one recording's Gemini transcript: gaps, then autocorrection",
         description=(
-            "The manual step after the pipeline saved a recording's Gemini transcript: "
-            "find gaps and send them to Gemini again, then apply a reviewed list of word "
-            "replacements and cut the transcript into the regions a transcript check needs. "
-            "Working files go to <state home>/gemini-finish/<catalog id>/<audio hash>/. "
-            "See docs/gemini-finish.md."
+            "The manual step after the pipeline stored a recording's Gemini answer: find "
+            "gaps and send them to Gemini again, then apply a reviewed list of word "
+            "replacements and cut the regions a transcript check needs. Answers are kept "
+            "in the recording's transcript folder and never overwritten; transcript.json "
+            "records the steps it was made by. See docs/gemini-finish.md."
         ),
         formatter_class=formatter_class,
     )
@@ -540,25 +555,15 @@ def register_parser(
         help="Print both texts' words between these seconds",
     )
     fill.add_argument(
-        "--again", action="store_true", help="Send the stretch again, not the saved answer"
-    )
-    fill.add_argument(
         "--apply", action="store_true", help="Write the transcript (default: dry run)"
     )
 
     pieces = step("pieces", "Send a recording in pieces and join them", handle_pieces)
     pieces.add_argument(
-        "--cuts",
-        type=int,
-        nargs="+",
-        required=True,
-        help="Seconds each piece starts at, from 0; cut at pauses",
+        "--cuts", type=int, nargs="+", required=True, help="Seconds each piece starts at, from 0"
     )
-    pieces.add_argument("--again", action="store_true", help="Send the pieces again")
     pieces.add_argument(
-        "--apply",
-        action="store_true",
-        help="Write the joined transcript when the recording has none",
+        "--apply", action="store_true", help="Write the joined transcript when there is none"
     )
 
     prepare = step(
@@ -577,16 +582,14 @@ def register_parser(
         "Merge the reviewers' answers and check every replacement",
         handle_review_merge,
     )
-    merge.add_argument("--force", action="store_true", help="Replace an existing review.json")
+    merge.add_argument("--force", action="store_true", help="Replace an existing merged review")
 
     unsure = step("review-unsure", "Move replacements to the unsure list", handle_review_unsure)
     unsure.add_argument("texts", nargs="+", help="The 'from' text of each replacement to move")
     unsure.add_argument("--note", default=None, help="Note for the moved items")
 
     apply = step("apply", "Apply the review and cut the transcript into regions", handle_apply)
-    apply.add_argument(
-        "--review", default=None, help="Review file (default: the merged review.json)"
-    )
+    apply.add_argument("--review", default=None, help="Review file (default: the merged draft)")
     apply.add_argument(
         "--drop-repeat",
         default=None,
@@ -595,6 +598,7 @@ def register_parser(
     )
     apply.add_argument("--dry-run", action="store_true", help="Check only; write nothing")
 
+    step("verify", "Rebuild the transcript from its files and compare", handle_verify)
     return parser
 
 
@@ -602,6 +606,13 @@ def _run(handler: Any, args: argparse.Namespace) -> int:
     """Run a step, reporting a refusal as one line instead of a traceback."""
     try:
         return int(handler(args))
-    except (FinishError, rv.ReviewError, cutting.CutError, splice.SpliceError) as exc:
+    except (
+        FinishError,
+        rv.ReviewError,
+        cutting.CutError,
+        splice.SpliceError,
+        dv.DerivationError,
+        gt.ResponseError,
+    ) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

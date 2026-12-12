@@ -197,8 +197,12 @@ for the transcript and deletes the upload. See
   from `vad_segments` ([ADR 0016](adr/0016-correction-source-without-decoded-chunks.md)).
   The worker does not write them; `catalog gemini-finish apply` cuts them from
   the transcript's own words as part of finishing it.
-- **Finishing.** The worker saves the transcript as it came back. Filling the
-  stretches it left out and applying a reviewed correction is a manual step:
+- **What it keeps.** The worker stores the service's answer unchanged as
+  `response.json` and builds `transcript.json` from it; `meta.derivation`
+  names the answer and its SHA-256. A rerun moves the earlier answer and
+  transcript to `previous/`; no answer is overwritten or deleted.
+- **Finishing.** Filling the stretches it left out and applying a reviewed
+  correction is a manual step that keeps its files the same way:
   [gemini-finish.md](gemini-finish.md).
 - **Not reproducible.** The model is served by Google and can change behind
   the same name; a rerun with `--overwrite` may differ.
