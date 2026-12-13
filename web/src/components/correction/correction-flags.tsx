@@ -51,10 +51,16 @@ export function CorrectionFlags({ span, pendingKind, busy, onToggle }: Correctio
     onToggle(input);
   };
 
+  // On a gap the likely report is that the transcript lacks something here.
+  const kinds =
+    span.kind === "GAP"
+      ? (["TRANSCRIPTION_MISSING", ...FLAG_KINDS.filter((kind) => kind !== "TRANSCRIPTION_MISSING")] as const)
+      : FLAG_KINDS;
+
   return (
     <div className="space-y-1" data-testid="correction-flags">
       <div className="flex flex-wrap items-center gap-1">
-        {FLAG_KINDS.map((kind) => {
+        {kinds.map((kind) => {
           const flag = active.get(kind);
           // Every flag keeps the chunk out of training, so correctors are
           // not offered this one; a span that carries it can still clear it.

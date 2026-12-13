@@ -88,6 +88,8 @@ describe("CorrectionSpanAudio controls", () => {
     expect(screen.getByRole("slider", { name: "Position in segment" })).toHaveAttribute("aria-valuemax", "27");
     expect(screen.queryByRole("button", { name: "Repeat part" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("correction-region")).not.toBeInTheDocument();
+    // No empty bar where a segment shows its speech.
+    expect(screen.queryByTestId("correction-region-strip")).not.toBeInTheDocument();
     expect(screen.queryByTestId("correction-speech-without-text")).not.toBeInTheDocument();
   });
 
@@ -95,6 +97,7 @@ describe("CorrectionSpanAudio controls", () => {
     setup();
     expect(screen.getByRole("button", { name: "Repeat part" })).toBeInTheDocument();
     expect(screen.getAllByTestId("correction-region")).not.toHaveLength(0);
+    expect(screen.getByTestId("correction-region-strip")).toBeInTheDocument();
   });
 
   it("shows a local clock while the accessible timeline uses absolute segment bounds", () => {

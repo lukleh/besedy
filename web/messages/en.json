@@ -498,7 +498,7 @@
     "gaps": {
       "row": "No text · {length}",
       "title": "Gap without text",
-      "hint": "The model wrote nothing for this part of the recording. Listen to what is in it. A break, chatter outside the talk, music or silence is not transcribed: confirm that there is nothing to transcribe. If the talk goes on here, write the text, or flag “Transcription missing”.",
+      "hint": "The model wrote nothing for this part of the recording. Listen to what is in it. A break, chatter outside the talk, music or silence is not transcribed: confirm that there is nothing to transcribe. If the talk goes on here, write the text, or use Report a problem and choose “Transcription missing”.",
       "confirm": "Nothing to transcribe"
     },
     "flags": {
@@ -540,11 +540,11 @@
     "disapproveHint": "When the text is wrong and you cannot fix it. The others will see your note. A later approval by anyone lifts the disapproval.",
     "disapproveEditedHint": "Save your change or discard it first.",
     "sendNote": "Send the note only",
-    "flagAudio": "Audio problem",
-    "flagAudioHint": "What is wrong with the audio?",
+    "flagAudio": "Report a problem",
+    "flagAudioHint": "What is wrong here?",
     "noteOptional": "Anything to add? (optional)",
     "noteAudioProblem": "Describe the problem in your own words (optional)",
-    "flagAudioChoose": "Choose what is wrong with the audio, or close Audio problem."
+    "flagAudioChoose": "Choose what is wrong here, or close Report a problem."
   },
   "metadata": {
     "title": "Metadata",
