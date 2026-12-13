@@ -1218,6 +1218,9 @@ export function CorrectionSurface({
         <CorrectionStrip
           spans={stripQuery.data?.spans ?? []}
           selectedOrdinal={openGap ? null : (selected?.ordinal ?? null)}
+          gaps={gaps}
+          openGapStartSample={openGap?.startSample ?? null}
+          onJumpGap={openGapRow}
           present={present}
           onJump={(span: StripSpan) => jumpTo(span)}
         />

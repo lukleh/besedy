@@ -20,6 +20,9 @@ import type { AudioPlayerControls } from "@/components/player/audio-player-types
 import { SpanSeek, type TimeSubscription } from "./correction-span-audio";
 import { gapListSchema, type GapMarkKind, type GapView } from "./correction-types";
 
+// One array while the list loads, so what is built from it is built once.
+const NO_GAPS: GapView[] = [];
+
 /** The stretches of the open workspace, and a way to mark one. */
 export function useCorrectionGaps(catalogId: string, hash: string, workspaceId: string) {
   const queryClient = useQueryClient();
@@ -49,7 +52,7 @@ export function useCorrectionGaps(catalogId: string, hash: string, workspaceId: 
         description: error instanceof Error && error.message ? error.message : t("markFailed"),
       }),
   });
-  return { gaps: query.data?.gaps ?? [], mark };
+  return { gaps: query.data?.gaps ?? NO_GAPS, mark };
 }
 
 /** The stretch that ends where `startSeconds` begins, within a sample. */

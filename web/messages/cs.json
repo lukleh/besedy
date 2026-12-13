@@ -341,7 +341,8 @@
       "done": "Hotovo",
       "needs_second_approval": "Chybí druhé schválení",
       "needs_attention": "Vyžaduje pozornost",
-      "not_reviewed": "Nezkontrolováno"
+      "not_reviewed": "Nezkontrolováno",
+      "no_text": "Bez přepisu"
     },
     "admin": {
       "title": "Kontrola přepisů: kdo na čem pracuje",
