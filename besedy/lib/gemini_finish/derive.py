@@ -42,7 +42,10 @@ def steps_of(transcript: Mapping[str, Any]) -> list[dict[str, Any]]:
     derivation = (transcript.get("meta") or {}).get("derivation")
     if not isinstance(derivation, Mapping) or derivation.get("version") != gt.DERIVATION_VERSION:
         raise DerivationError("the transcript records no derivation this code reads")
-    return [dict(step) for step in derivation["steps"]]
+    steps = derivation.get("steps")
+    if not isinstance(steps, list) or not all(isinstance(step, Mapping) for step in steps):
+        raise DerivationError("the transcript's derivation has no list of steps")
+    return [dict(step) for step in steps]
 
 
 def pre_review(steps: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -95,13 +98,28 @@ def derive(
     folder: Path, steps: Sequence[Mapping[str, Any]], overrides: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
     """The transcript the steps make from the folder's files."""
+    try:
+        return _derive(folder, steps, overrides)
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise DerivationError(
+            f"a step or a file it names is not in the expected form: {exc!r}"
+        ) from exc
+
+
+def _derive(
+    folder: Path, steps: Sequence[Mapping[str, Any]], overrides: Mapping[str, Any] | None
+) -> dict[str, Any]:
     files = Files(folder, overrides)
     current: dict[str, Any] | None = None
     seen_review = False
+    kinds: list[str] = []
     for k, step in enumerate(steps):
         kind = step["step"]
         if kind in PRE_REVIEW_STEPS and seen_review:
             raise DerivationError(f"step {k + 1} ({kind}) comes after the review")
+        if "cut" in kinds or (kind == "review" and "review" in kinds):
+            raise DerivationError(f"step {k + 1} ({kind}): one review, then one cut, come last")
+        kinds.append(kind)
         if kind in ("response", "pieces") and k != 0:
             raise DerivationError(f"step {k + 1} ({kind}) must be the first")
         if kind == "response":

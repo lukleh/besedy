@@ -22,7 +22,7 @@ import hashlib
 import json
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -158,21 +158,36 @@ def _stamp(value: str) -> str:
     return value.replace(":", "").replace("-", "").replace("+0000", "Z").replace("+00:00", "Z")
 
 
-def keep_previous(folder: Path) -> None:
-    """Move an existing answer and transcript to ``previous/`` before a new answer is stored."""
-    response = folder / RESPONSE_FILE
-    if not response.exists():
-        return
-    stamp = _stamp(read_response(response)["requested_at"])
+def now_stamp() -> str:
+    return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+
+
+def move_to_previous(folder: Path, names: Iterable[str], stamp: str) -> None:
+    """Move the named files to ``previous/``; nothing moves when a kept file is in the way."""
     previous = folder / PREVIOUS_DIR
-    previous.mkdir(exist_ok=True)
-    for name in (RESPONSE_FILE, TRANSCRIPT_FILE, REVIEW_FILE):
-        source = folder / name
-        if source.exists():
-            target = previous / f"{Path(name).stem}-{stamp}.json"
-            if target.exists():
-                raise ResponseError(f"{target} exists; not replacing a kept file")
-            source.rename(target)
+    moves = [
+        (folder / name, previous / f"{Path(name).stem}-{stamp}.json")
+        for name in names
+        if (folder / name).exists()
+    ]
+    for _, target in moves:
+        if target.exists():
+            raise ResponseError(f"{target} exists; not replacing a kept file")
+    if moves:
+        previous.mkdir(exist_ok=True)
+    for source, target in moves:
+        source.rename(target)
+
+
+def keep_previous(folder: Path) -> None:
+    """Move an existing answer, transcript and review to ``previous/`` before a new answer is stored.
+
+    A recording joined from pieces has a transcript and no answer of its own;
+    it is kept the same way.
+    """
+    response = folder / RESPONSE_FILE
+    stamp = _stamp(read_response(response)["requested_at"]) if response.exists() else now_stamp()
+    move_to_previous(folder, (RESPONSE_FILE, TRANSCRIPT_FILE, REVIEW_FILE), stamp)
 
 
 def store_response(folder: Path, response: Mapping[str, Any], name: str = RESPONSE_FILE) -> str:

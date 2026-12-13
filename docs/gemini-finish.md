@@ -51,7 +51,9 @@ where speech is; its text never goes into the Gemini transcript.
   - **squeeze**: words crammed into a second before a pause. Usually only
     timing.
 
-  It suggests the stretch to send for each hole.
+  It suggests the stretch to send for each hole. A hole before the recording's
+  first word gets no suggestion: `fill` puts words between two words the
+  transcript has, so it cannot place them there.
 - `fill --start S --length L` sends that stretch alone to Gemini and shows how
   its words would go into the hole. It also checks how well the clip and the
   transcript agree just before and after the hole (the seams). `--apply`
@@ -61,7 +63,10 @@ where speech is; its text never goes into the Gemini transcript.
     has;
   - `--seam-checked` accepts joins a person has read.
 
-  `--tail` is for a hole at the end of the recording. The answer is kept in
+  `--tail` is for a hole at the end of the recording. What can be checked
+  without the answer (the transcript is not cut yet, the stretch lies inside
+  the recording and holds a pause of 20 s or more) is checked before anything
+  is sent. The answer is kept in
   `requests/<start>-<length>/response.json` and reused, so a dry run and the
   apply cost one request, and a stretch is never sent twice. Fills come before
   the review: `fill` refuses a reviewed transcript.
@@ -89,12 +94,13 @@ The text is read for clear errors, and the fixes are applied word for word.
   words, in one segment or in every segment. It lists anything doubtful as
   **unsure**.
 - `review-merge` combines the answers into one review (a draft in the state
-  folder):
-  - it adds punctuation variants of one-word replacements;
+  folder). It needs the answer to every brief the text was prepared with:
+  - it adds punctuation variants of one-word replacements, and drops the bare
+    one when the text only has the word with punctuation;
   - it fits replacements that miss only by punctuation;
   - it reports any replacement that would not apply.
 - Read every replacement. `review-unsure "<from>" …` moves guesses to the unsure
-  list.
+  list, together with their punctuation variants.
 - `apply`:
   - applies the review to the transcript as it was before any review, and
     stores it as `review.json` next to the transcript;
@@ -113,6 +119,9 @@ The unsure notes stay in `review.json`; they do not reach the transcript check.
 
 ### After finishing
 
+- Refresh the text sidecars (`transcript.txt|srt|vtt`), which still hold the
+  unfinished text: `catalog export-transcripts` rewrites those older than their
+  transcript.
 - Update search for the recording:
   `catalog rag-colbert-index --backend gemini-transcribe/<model component> --hash <audio hash>`.
 - Creating a transcript check is a separate step. It freezes a snapshot of the
@@ -134,7 +143,7 @@ so an answer is written once and never changed or deleted:
 | `requests/<start>-<length>/response.json` | an answer for a stretch sent again (a fill or a piece) | `fill`, `pieces` |
 | `review.json` | the applied review, with its unsure notes | `apply` |
 | `transcript.json` | the transcript everything reads; derived from the files above | the pipeline, `fill`, `pieces`, `apply` |
-| `previous/` | earlier answers, transcripts and reviews, named with their time | a new pipeline run, `apply` |
+| `previous/` | earlier answers, transcripts and reviews, named with their time; a file there is never replaced | a new pipeline run, `apply` |
 
 An answer (`"format": "gemini-transcribe-response/1"`) holds every timed word
 as the service returned it (`word`, `start`, `end`, `language_code`), how many

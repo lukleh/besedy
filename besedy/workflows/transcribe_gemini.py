@@ -318,7 +318,7 @@ def main() -> int:
     vocabulary = load_vocabulary(args.vocabulary_file) if args.vocabulary_file else None
 
     bundle_root = resolve_bundle_root(args.output_dir, model_name, language=language_setting)
-    client = create_client()
+    client = None  # made for the first recording that is sent: rebuilding needs no key
 
     for audio_path in audio_files:
         hash_component = require_valid_hash_stem(audio_path)
@@ -332,6 +332,8 @@ def main() -> int:
             logging.info("Built %s from its stored answer", target_dir / gt.TRANSCRIPT_FILE)
             continue
         logging.info("Transcribing %s with %s", audio_path, model_name)
+        if client is None:
+            client = create_client()
         requested_at = datetime.now(UTC)
         interaction = transcribe_file(
             client,

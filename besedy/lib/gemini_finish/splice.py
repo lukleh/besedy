@@ -85,6 +85,38 @@ class FillReport:
         ]
 
 
+def _hole(fw: Sequence[Mapping[str, Any]], offset: float, clip_end: float) -> tuple[float, int]:
+    """The longest pause between two of the words inside the clip: (length, index of its first word)."""
+    candidates = [
+        (fw[k + 1]["start"] - fw[k]["end"], k)
+        for k in range(len(fw) - 1)
+        if fw[k]["end"] >= offset and fw[k + 1]["start"] <= clip_end
+    ]
+    if not candidates:
+        raise SpliceError("no pause of the transcript lies inside the clip")
+    gap, i = max(candidates)
+    if gap < MIN_HOLE_SECONDS:
+        raise SpliceError(f"the longest pause inside the clip is only {gap:.1f} s")
+    return gap, i
+
+
+def find_hole(
+    full: Mapping[str, Any], offset: float, clip_end: float, *, tail: bool = False
+) -> tuple[float, float]:
+    """The hole a clip of ``offset``..``clip_end`` would fill, before the clip is asked for."""
+    if "vad_segments" in full:
+        raise SpliceError(
+            "the transcript is already cut into regions; fills come before the review"
+        )
+    if offset >= clip_end:
+        raise SpliceError("the stretch starts at or after the end of the recording")
+    fw = _words(full)
+    if tail:
+        fw.append({"word": "", "start": clip_end, "end": clip_end})
+    _, i = _hole(fw, offset, clip_end)
+    return fw[i]["end"], fw[i + 1]["start"]
+
+
 def fill_gap(
     full: Mapping[str, Any],
     clip: Mapping[str, Any],
@@ -108,23 +140,16 @@ def fill_gap(
         raise SpliceError(
             "the transcript is already cut into regions; fills come before the review"
         )
+    if drop_lead < 0 or drop_tail < 0:
+        raise SpliceError("words to drop cannot be fewer than none")
     fw = _words(full)
     cw = _words(clip, offset)
     clip_end = offset + float(clip["meta"]["duration"])
     if tail:
         fw.append({"word": "", "start": clip_end, "end": clip_end})
-    candidates = [
-        (fw[k + 1]["start"] - fw[k]["end"], k)
-        for k in range(len(fw) - 1)
-        if fw[k]["end"] >= offset and fw[k + 1]["start"] <= clip_end
-    ]
-    if not candidates:
-        raise SpliceError("no pause of the transcript lies inside the clip")
-    gap, i = max(candidates)
+    gap, i = _hole(fw, offset, clip_end)
     j = i + 1
     a, b = fw[i]["end"], fw[j]["start"]
-    if gap < MIN_HOLE_SECONDS:
-        raise SpliceError(f"the longest pause inside the clip is only {gap:.1f} s")
 
     def agree(lo: float, hi: float) -> tuple[float, int, int]:
         f = [_norm(w["word"]) for w in fw if lo <= w["start"] < hi]
@@ -138,7 +163,7 @@ def fill_gap(
         ins.pop(0)
     while ins and _norm(ins[-1]["word"]) == _norm(fw[j]["word"]) and ins[-1]["end"] > b - 0.3:
         ins.pop()
-    ins = ins[drop_lead : len(ins) - drop_tail]
+    ins = ins[drop_lead : max(len(ins) - drop_tail, 0)]
 
     def same_word(w: Mapping[str, Any]) -> bool:
         return any(

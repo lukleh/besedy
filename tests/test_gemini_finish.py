@@ -114,6 +114,11 @@ class TestScan:
             "pause"
         ]
 
+    def test_a_hole_before_the_first_word_has_nothing_to_send(self):
+        late = transcript(AFTER, 200.0)
+        first = [f for f in scanning.scan(late, RULER) if f.kind == "hole"][0]
+        assert first.start == 0 and first.request is None and "not fillable" in first.detail
+
     def test_thin_window(self):
         sparse = transcript(BEFORE[::4] + AFTER, 200.0)
         thin = [f for f in scanning.scan(sparse, RULER) if f.kind == "thin"]
@@ -154,6 +159,23 @@ class TestFill:
     def test_refuses_a_cut_transcript(self):
         with pytest.raises(splice.SpliceError, match="already cut"):
             splice.fill_gap({**FULL, "vad_segments": []}, FULL, 0.0)
+        with pytest.raises(splice.SpliceError, match="already cut"):
+            splice.find_hole({**FULL, "vad_segments": []}, 60.0, 160.0)
+
+    def test_the_hole_is_known_before_the_clip_is_asked_for(self):
+        a, b = splice.find_hole(FULL, 60.0, 160.0)
+        assert a == pytest.approx(BEFORE[-1]["end"]) and b == pytest.approx(AFTER[0]["start"])
+        with pytest.raises(splice.SpliceError, match="longest pause"):
+            splice.find_hole(FULL, 10.0, 60.0)
+        with pytest.raises(splice.SpliceError, match="end of the recording"):
+            splice.find_hole(FULL, 300.0, 200.0)
+
+    def test_dropping_more_words_than_came_back_leaves_none(self):
+        clip = clip_of(BEFORE + MISSING + AFTER, 60.0, 100.0)
+        with pytest.raises(splice.SpliceError, match="only 0 words"):
+            splice.fill_gap(FULL, clip, 60.0, drop_tail=len(MISSING) + 5)
+        with pytest.raises(splice.SpliceError, match="fewer than none"):
+            splice.fill_gap(FULL, clip, 60.0, drop_lead=-1)
 
 
 class TestStitch:
@@ -273,6 +295,33 @@ class TestReview:
         assert [why for _, why in result.skipped] == [
             "not found",
             "word count differs or nothing changes",
+        ]
+
+    def test_a_word_only_written_with_punctuation_keeps_no_bare_entry(self):
+        doc = transcript(timed(["To", "řekl", "Mahariši."], 1.0), 10.0)
+        review = {
+            "replacements": [{"segment": "all", "from": "Mahariši", "to": "Maháriši", "why": ""}],
+            "unsure": [],
+        }
+        rv.tidy(review, doc)
+        assert [x["from"] for x in review["replacements"]] == ["Mahariši."]
+        assert not rv.check_review(doc, review).skipped
+
+    def test_unsure_takes_the_punctuated_entries_along(self):
+        review = {
+            "replacements": [{"segment": "all", "from": "Mahariši", "to": "Maháriši", "why": ""}],
+            "unsure": [],
+        }
+        rv.tidy(review, self._doc())
+        assert rv.move_to_unsure(review, ["Mahariši"]) == 2
+        assert review["replacements"] == []
+
+    def test_answer_names_follow_the_briefs(self):
+        assert rv.answer_names(10) == ["review.raw.json"]
+        assert rv.answer_names(rv.MAX_PART_KB * 2 + 1) == [
+            "review.part1.json",
+            "review.part2.json",
+            "review.part3.json",
         ]
 
     def test_move_to_unsure(self):
@@ -435,6 +484,57 @@ class TestCommand:
         assert joined["meta"]["derivation"]["steps"][0]["step"] == "pieces"
         assert run("verify", AUDIO_HASH) == 0
 
+    def test_pieces_need_cuts_inside_the_recording(self, recording: command.Recording, capsys):
+        assert run("pieces", AUDIO_HASH, "--cuts", "0", "100") == 1  # no staged audio
+        write_wav(recording.audio, 200.0)
+        assert run("pieces", AUDIO_HASH, "--cuts", "0", "250") == 1
+        assert "past the recording" in capsys.readouterr().err
+        assert not (recording.folder / gt.REQUESTS_DIR).exists()
+
+    def test_fill_is_refused_before_anything_is_sent(
+        self, recording: command.Recording, monkeypatch, capsys
+    ):
+        sent: list[Any] = []
+        monkeypatch.setattr(command, "request_stretch", lambda *a: sent.append(a))
+        assert run("fill", AUDIO_HASH, "--start", "10", "--length", "50") == 1
+        assert run("fill", AUDIO_HASH, "--start", "500", "--length", "50") == 1
+        assert run("fill", AUDIO_HASH, "--start", "60", "--length", "0") == 1
+        assert sent == []
+        assert "longest pause" in capsys.readouterr().err
+
+    def test_scan_names_the_tail_flag(self, recording: command.Recording, capsys):
+        short = transcript(BEFORE, 200.0)
+        short["meta"]["derivation"] = read(recording.transcript)["meta"]["derivation"]
+        gt.write_json(recording.transcript, short)
+        assert run("scan", AUDIO_HASH) == 0
+        assert "--tail" in capsys.readouterr().out
+
+    def test_merge_needs_every_part(self, recording: command.Recording, monkeypatch, capsys):
+        monkeypatch.setattr(rv, "MAX_PART_KB", 1)
+        assert run("review-prepare", AUDIO_HASH) == 0
+        names = sorted(p.name for p in recording.drafts.glob("brief-part*.md"))
+        assert len(names) >= 2
+        gt.write_json(recording.drafts / "review.raw.json", ANSWER)  # from an earlier, shorter text
+        gt.write_json(recording.drafts / "review.part1.json", ANSWER)
+        assert run("review-merge", AUDIO_HASH) == 1
+        assert "review.part2.json" in capsys.readouterr().err
+
+    def test_missing_files_and_bad_flags_are_one_line(self, recording: command.Recording, capsys):
+        assert run("review-unsure", AUDIO_HASH, "a1") == 1
+        assert run("review-prepare", AUDIO_HASH) == 0
+        assert run("apply", AUDIO_HASH, "--review", str(recording.drafts / "none.json")) == 1
+        gt.write_json(recording.draft, {"replacements": [], "unsure": []})
+        assert run("apply", AUDIO_HASH, "--drop-repeat", "x") == 1
+        assert "--drop-repeat takes" in capsys.readouterr().err
+
+    def test_steps_out_of_order_are_refused(self, recording: command.Recording):
+        steps = dv.steps_of(read(recording.transcript))
+        cut = {"step": "cut", **cutting.segmentation_params()}
+        with pytest.raises(dv.DerivationError, match="come last"):
+            dv.derive(recording.folder, steps + [cut, cut])
+        with pytest.raises(dv.DerivationError, match="expected form"):
+            dv.derive(recording.folder, [{"step": "response"}])
+
     def test_apply_refuses_a_review_that_does_not_fit(self, recording: command.Recording):
         assert run("review-prepare", AUDIO_HASH) == 0
         gt.write_json(
@@ -449,3 +549,23 @@ class TestCommand:
         (recording.drafts / "text.txt").write_text("other\n", encoding="utf-8")
         gt.write_json(recording.draft, {"replacements": [], "unsure": []})
         assert run("apply", AUDIO_HASH) == 1
+
+
+class TestKeepPrevious:
+    def test_a_transcript_joined_from_pieces_is_kept_too(self, tmp_path: Path):
+        gt.write_json(tmp_path / gt.TRANSCRIPT_FILE, FULL)
+        gt.write_json(tmp_path / gt.REVIEW_FILE, {"replacements": [], "unsure": []})
+        gt.keep_previous(tmp_path)
+        kept = sorted(p.name.split("-")[0] for p in (tmp_path / gt.PREVIOUS_DIR).iterdir())
+        assert kept == ["review", "transcript"]
+        assert not (tmp_path / gt.TRANSCRIPT_FILE).exists()
+
+    def test_nothing_moves_when_a_kept_file_is_in_the_way(self, tmp_path: Path):
+        store_answer(tmp_path, BEFORE, 100.0)
+        previous = tmp_path / gt.PREVIOUS_DIR
+        previous.mkdir()
+        (previous / "transcript-20261212T000000Z.json").write_text("{}", encoding="utf-8")
+        with pytest.raises(gt.ResponseError, match="not replacing"):
+            gt.keep_previous(tmp_path)
+        assert (tmp_path / gt.RESPONSE_FILE).exists() and (tmp_path / gt.TRANSCRIPT_FILE).exists()
+        assert len(list(previous.iterdir())) == 1

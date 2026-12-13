@@ -12,9 +12,12 @@ from pathlib import Path
 
 import pytest
 
+from besedy.lib import correction_segmentation as cs
 from besedy.lib.correction_training import (
+    END_SLACK_SAMPLES,
     SPAN_COVERAGE_MISMATCH,
     TrainingExportError,
+    _read_regions,
     build_dataset,
     load_test_recordings,
     merge_training_exports,
@@ -387,3 +390,17 @@ def test_the_command_rejects_a_map_path_without_a_target(tree, tmp_path: Path, m
     argv = ["training-export", "--export-json", str(export_file), "--output-dir", str(output)]
     assert catalog_cli.main([*argv, "--corrections-root", str(root), "--map-path", "foo"]) == 1
     assert "FROM=TO" in capsys.readouterr().err
+
+
+def test_a_last_region_may_end_a_little_past_the_audio(tmp_path: Path) -> None:
+    audio = tmp_path / "a.wav"
+    with wave.open(str(audio), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(SR)
+        out.writeframes(b"\0\0" * SR)
+    with wave.open(str(audio), "rb") as source:
+        frames = _read_regions(source, audio, [cs.Region(SR // 2, SR + END_SLACK_SAMPLES)], [0])
+        assert len(frames) == SR  # half a second of 16-bit samples: what the audio has
+        with pytest.raises(TrainingExportError, match="lies outside"):
+            _read_regions(source, audio, [cs.Region(0, SR + END_SLACK_SAMPLES + 1)], [0])

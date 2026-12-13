@@ -42,6 +42,18 @@ def numbered_text(transcript: Mapping[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def part_count(size_kb: int) -> int:
+    return max(1, math.ceil(size_kb / MAX_PART_KB))
+
+
+def answer_names(size_kb: int) -> list[str]:
+    """The answer file of each brief for a text of this size, in order."""
+    parts = part_count(size_kb)
+    if parts == 1:
+        return ["review.raw.json"]
+    return [f"review.part{k + 1}.json" for k in range(parts)]
+
+
 @dataclass(frozen=True)
 class Brief:
     name: str  # "" for a whole text, "part1", "part2", ... for parts
@@ -66,13 +78,13 @@ def render_briefs(
     missing = [m for m in BRIEF_MARKERS if m not in template]
     if missing:
         raise ReviewError(f"the brief template lacks {', '.join(missing)}")
-    parts = max(1, math.ceil(size_kb / MAX_PART_KB))
+    parts = part_count(size_kb)
     briefs: list[Brief] = []
     for k in range(parts):
         lo, hi = k * segments // parts, (k + 1) * segments // parts - 1
         whole = parts == 1
         name = "" if whole else f"part{k + 1}"
-        output_name = "review.raw.json" if whole else f"review.{name}.json"
+        output_name = answer_names(size_kb)[k]
         scope = f"It has {segments} segments (about {size_kb} KB). " + (
             "Read ALL of it, in order"
             if whole
@@ -127,14 +139,19 @@ def _tokens(segment: Mapping[str, Any]) -> list[str]:
 def widen_punctuation(review: dict[str, Any], transcript: Mapping[str, Any]) -> int:
     """Add, for a one-word "all" replacement, the same word with attached punctuation.
 
-    "Mahariši" -> "Maháriši" then also turns "Mahariši," into "Maháriši,".
+    "Mahariši" -> "Maháriši" then also turns "Mahariši," into "Maháriši,". A
+    word the text only has with punctuation keeps just those entries.
     """
     tokens = {t for s in transcript["segments"] for t in _tokens(s)}
     have = {(str(x["segment"]), x["from"]) for x in review["replacements"]}
     extra = []
+    kept = []
     for item in review["replacements"]:
         if item["segment"] != "all" or len(item["from"].split()) != 1:
+            kept.append(item)
             continue
+        if item["from"] in tokens or not any(t.strip(PUNCTUATION) == item["from"] for t in tokens):
+            kept.append(item)
         for token in sorted(tokens):
             core = token.strip(PUNCTUATION)
             if core == item["from"] and token != item["from"] and ("all", token) not in have:
@@ -147,7 +164,7 @@ def widen_punctuation(review: dict[str, Any], transcript: Mapping[str, Any]) -> 
                     }
                 )
                 have.add(("all", token))
-    review["replacements"] += extra
+    review["replacements"] = kept + extra
     return len(extra)
 
 
@@ -263,15 +280,23 @@ def check_review(transcript: Mapping[str, Any], review: Mapping[str, Any]) -> Ap
 
 
 def move_to_unsure(review: dict[str, Any], texts: Sequence[str], note: str | None = None) -> int:
-    """Move the replacements whose ``from`` is one of ``texts`` to the unsure list."""
+    """Move the replacements whose ``from`` is one of ``texts`` to the unsure list.
+
+    An "all" replacement of the same word with attached punctuation moves with it.
+    """
     wanted = set(texts)
-    found = {x["from"] for x in review["replacements"]}
+
+    def names(item: Mapping[str, Any]) -> set[str]:
+        bare = {item["from"].strip(PUNCTUATION)} if item["segment"] == "all" else set()
+        return {item["from"]} | bare
+
+    found = {name for x in review["replacements"] for name in names(x)}
     missing = sorted(wanted - found)
     if missing:
         raise ReviewError(f"no replacement from: {', '.join(missing)}")
     keep, moved = [], 0
     for item in review["replacements"]:
-        if item["from"] in wanted:
+        if names(item) & wanted:
             why = f" ({item['why']})" if item.get("why") else ""
             review.setdefault("unsure", []).append(
                 {

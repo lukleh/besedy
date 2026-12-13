@@ -44,7 +44,11 @@ from besedy.lib.gemini_finish import derive as dv
 from besedy.lib.gemini_finish import review as rv
 from besedy.lib.gemini_finish import scan as scanning
 from besedy.lib.gemini_finish import splice
-from besedy.lib.runtime.backend_runtime import build_python_backend_process, forward_host_env
+from besedy.lib.runtime.backend_runtime import (
+    BackendRuntimeUnavailableError,
+    build_python_backend_process,
+    forward_host_env,
+)
 from besedy.lib.validation.schema import validate_transcript_schema
 from besedy.lib.workflow import gemini_transcript as gt
 from besedy.lib.workflow.config import WorkflowConfig, select_transcription_workflow
@@ -96,9 +100,12 @@ def resolve_recording(args: argparse.Namespace) -> Recording:
     audio_hash = args.audio_hash.strip().lower()
     if not HASH_RE.fullmatch(audio_hash):
         raise FinishError("give the full 64-character audio hash")
-    root = resolve_transcripts_root(args.transcripts_root)
-    catalog_id = require_timestamped_transcripts_root(root)
-    config = select_transcription_workflow(GEMINI)
+    try:
+        root = resolve_transcripts_root(args.transcripts_root)
+        catalog_id = require_timestamped_transcripts_root(root)
+        config = select_transcription_workflow(GEMINI)
+    except (RuntimeError, ValueError) as exc:
+        raise FinishError(str(exc)) from exc
     if args.ruler:
         ruler: Path | None = root / args.ruler / audio_hash / gt.TRANSCRIPT_FILE
     else:
@@ -167,6 +174,10 @@ def request_stretch(rec: Recording, start: int, length: int) -> tuple[str, str, 
     env = forward_host_env("GEMINI_API_KEY")
     if not env:
         raise FinishError("GEMINI_API_KEY is not set in this shell")
+    vocabulary = Path(rec.config.vocabulary_file).resolve() if rec.config.vocabulary_file else None
+    if vocabulary is not None and not vocabulary.is_file():
+        # Docker would make an empty directory of a missing bind-mount source
+        raise FinishError(f"no vocabulary file: {vocabulary}")
     rec.drafts.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=rec.drafts, prefix="request-") as tmp:
         work = Path(tmp)
@@ -207,8 +218,7 @@ def request_stretch(rec: Recording, start: int, length: int) -> tuple[str, str, 
             rec.config.language,
         ]
         config_files: dict[Path, Path] = {}
-        if rec.config.vocabulary_file:
-            vocabulary = Path(rec.config.vocabulary_file).resolve()
+        if vocabulary is not None:
             config_files[vocabulary] = GEMINI_CONTAINER_VOCABULARY_PATH
             argv += ["--vocabulary-file", str(GEMINI_CONTAINER_VOCABULARY_PATH)]
         argv += ["--audio", str(clip)]
@@ -255,6 +265,8 @@ def handle_scan(args: argparse.Namespace) -> int:
         print("no ruler transcript: holes and thin stretches are not checked", file=sys.stderr)
     for f in scanning.scan(data, ruler):
         send = f" | send --start {f.request[0]} --length {f.request[1]}" if f.request else ""
+        if send and f.kind == "tail":
+            send += " --tail"
         print(f"  {f.kind:8} {scanning.clock(f.start)}-{scanning.clock(f.end)} {f.detail}{send}")
     return 0
 
@@ -265,6 +277,14 @@ def handle_fill(args: argparse.Namespace) -> int:
     if dv.pre_review(steps) != steps:
         raise FinishError("the transcript is reviewed; fills come before the review")
     full = dv.derive(rec.folder, steps)
+    # everything that can be refused is refused before the stretch is sent and paid for
+    if args.start < 0 or args.length <= 0 or args.drop_lead < 0 or args.drop_tail < 0:
+        raise FinishError("--start, --drop-lead and --drop-tail are 0 or more, --length is above 0")
+    end = min(args.start + args.length, float(full["meta"]["duration"]))
+    try:
+        splice.find_hole(full, args.start, end, tail=args.tail)
+    except splice.SpliceError as exc:
+        raise FinishError(str(exc)) from exc
     name, digest, answer = request_stretch(rec, args.start, args.length)
     clip = gt.transcript_from_response(answer, sha256=None)
     if args.show_seam:
@@ -313,7 +333,11 @@ def handle_pieces(args: argparse.Namespace) -> int:
     cuts = sorted(set(args.cuts))
     if not cuts or cuts[0] != 0:
         raise FinishError("the cuts start with 0")
+    if not rec.audio.is_file():
+        raise FinishError(f"no staged audio: {rec.audio}")
     duration = _wav_seconds(rec.audio)
+    if cuts[-1] >= duration:
+        raise FinishError(f"a cut at {cuts[-1]} s is past the recording's {duration:.0f} s")
     ends = cuts[1:] + [int(duration) + 1]
     pieces: list[dict[str, Any]] = []
     failed_in_a_row = 0
@@ -383,12 +407,20 @@ def handle_review_prepare(args: argparse.Namespace) -> int:
     return 0
 
 
-def _answers(rec: Recording) -> list[Path]:
-    raw = rec.drafts / "review.raw.json"
-    parts = sorted(
-        rec.drafts.glob("review.part*.json"), key=lambda p: int(re.sub(r"\D", "", p.name))
-    )
-    return [raw] if raw.exists() else parts
+def _answers(rec: Recording, source: dict[str, Any]) -> list[Path]:
+    """The answer file of every brief the text was prepared with; all of them must be there."""
+    size_kb = round(len(rv.numbered_text(source).encode()) / 1024)
+    answers = [rec.drafts / name for name in rv.answer_names(size_kb)]
+    missing = [p.name for p in answers if not p.exists()]
+    if missing:
+        raise FinishError(f"no reviewer answer {', '.join(missing)} in {rec.drafts}")
+    return answers
+
+
+def _load(path: Path, what: str) -> dict[str, Any]:
+    if not path.is_file():
+        raise FinishError(f"no {what}: {path}")
+    return load_json_utf8(path)
 
 
 def _print_check(result: rv.Applied, review: dict[str, Any]) -> None:
@@ -413,9 +445,7 @@ def handle_review_merge(args: argparse.Namespace) -> int:
     _check_text(rec, source)
     if rec.draft.exists() and not args.force:
         raise FinishError(f"{rec.draft} exists (it may hold your edits); --force replaces it")
-    answers = _answers(rec)
-    if not answers:
-        raise FinishError(f"no reviewer answers in {rec.drafts}")
+    answers = _answers(rec, source)
     review = rv.merge_reviews([load_json_utf8(p) for p in answers])
     widened, rematched = rv.tidy(review, source)
     gt.write_json(rec.draft, review)
@@ -428,7 +458,7 @@ def handle_review_merge(args: argparse.Namespace) -> int:
 
 def handle_review_unsure(args: argparse.Namespace) -> int:
     rec = resolve_recording(args)
-    review = load_json_utf8(rec.draft)
+    review = _load(rec.draft, "merged review")
     moved = rv.move_to_unsure(review, args.texts, args.note)
     gt.write_json(rec.draft, review)
     print(f"moved {moved} replacement(s) to unsure")
@@ -441,7 +471,7 @@ def handle_apply(args: argparse.Namespace) -> int:
     steps, source = _pre_review(rec)
     if not args.review:
         _check_text(rec, source)
-    review = load_json_utf8(Path(args.review) if args.review else rec.draft)
+    review = _load(Path(args.review) if args.review else rec.draft, "review")
     result = rv.check_review(source, review)
     if result.skipped:
         _print_check(result, review)
@@ -457,6 +487,8 @@ def handle_apply(args: argparse.Namespace) -> int:
         "at": _now(),
     }
     if args.drop_repeat:
+        if not re.fullmatch(r"\d+-\d+", args.drop_repeat):
+            raise FinishError("--drop-repeat takes two segment numbers, as in 12-14")
         first, last = (int(x) for x in args.drop_repeat.split("-"))
         removed = cutting.repeat_block(source, first, last)  # numbers of the unreviewed text
         step["drop_repeat"] = [first, last]
@@ -472,10 +504,7 @@ def handle_apply(args: argparse.Namespace) -> int:
         print("dry run: nothing written")
         return 0
     if rec.review.exists() and gt.sha256_of(rec.review) != step["sha256"]:
-        previous = rec.folder / gt.PREVIOUS_DIR
-        previous.mkdir(exist_ok=True)
-        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-        rec.review.rename(previous / f"review-{stamp}.json")
+        gt.move_to_previous(rec.folder, [gt.REVIEW_FILE], gt.now_stamp())
     gt.write_json(rec.review, review)
     _publish(rec, new_steps)
     print(f"written {rec.transcript}")
@@ -613,6 +642,7 @@ def _run(handler: Any, args: argparse.Namespace) -> int:
         splice.SpliceError,
         dv.DerivationError,
         gt.ResponseError,
+        BackendRuntimeUnavailableError,
     ) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

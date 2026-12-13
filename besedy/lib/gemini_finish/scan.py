@@ -82,7 +82,11 @@ def find_gaps(
             start = max(0, int(a) - REQUEST_MARGIN_SECONDS)
             end = min(int(duration) + 1, int(b) + REQUEST_MARGIN_SECONDS + 1)
             detail = f"{length:.0f} s without words; the ruler has {spoken} words there"
-            found.append(Finding(kind, a, b, detail, (start, end - start)))
+            if k == 0:
+                # fill puts words between two words the transcript has; none stands before this
+                found.append(Finding(kind, a, b, detail + "; before the first word, not fillable"))
+            else:
+                found.append(Finding(kind, a, b, detail, (start, end - start)))
         elif length >= PAUSE_SECONDS:
             detail = f"{length:.0f} s without words; the ruler has {spoken} words there"
             found.append(Finding("pause", a, b, detail))
