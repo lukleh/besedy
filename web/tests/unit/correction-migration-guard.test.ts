@@ -18,6 +18,12 @@ const CONTRACT_MIGRATION = '20261108000000_current_schema';
 const RETIREMENT_MIGRATION = '20261108224155_require_current_correction_contract';
 const RETIREMENT_SHA256 = 'f7d5fa6d9519e3a6603e93929e2c740e7bc2e30f0f394e9d59a7c8aa7bc01538';
 
+// ADR 0018 retired the marks on stretches between spans (ADR 0017): the
+// table and its enum left the protected lists below, and this migration
+// drops them only when the table is empty. The digest pins it as reviewed.
+const GAP_MARKS_RETIREMENT_MIGRATION = '20261213190000_drop_correction_gap_marks';
+const GAP_MARKS_RETIREMENT_SHA256 = 'a2b64682b94d5e2d46685893c16a896f3c96c07ad018e9cfc21da6a359b3471f';
+
 const PROTECTED_TABLES = [
   'transcript_workspace',
   'transcript_span',
@@ -29,7 +35,6 @@ const PROTECTED_TABLES = [
   'transcript_publication_span',
   'transcript_guide_revision',
   'transcript_contributor_consent',
-  'transcript_gap_mark_event',
 ];
 
 const PROTECTED_TYPES = [
@@ -38,7 +43,6 @@ const PROTECTED_TYPES = [
   'TranscriptSpanFlagAction',
   'TranscriptDecisionKind',
   'TranscriptWorkspaceStatus',
-  'TranscriptGapMarkKind',
   'TranscriptSpanKind',
 ];
 
@@ -171,6 +175,16 @@ describe('correction data contract migrations', () => {
     const sql = readFileSync(path.join(MIGRATIONS_DIR, RETIREMENT_MIGRATION, 'migration.sql'), 'utf8');
     expect(createHash('sha256').update(sql).digest('hex')).toBe(RETIREMENT_SHA256);
     expect(contractViolations(sql)).toHaveLength(4);
+  });
+
+  it('pins the retirement of gap marks allowed by ADR 0018', () => {
+    const sql = readFileSync(
+      path.join(MIGRATIONS_DIR, GAP_MARKS_RETIREMENT_MIGRATION, 'migration.sql'),
+      'utf8',
+    );
+    expect(createHash('sha256').update(sql).digest('hex')).toBe(GAP_MARKS_RETIREMENT_SHA256);
+    // It drops nothing unless the table is empty.
+    expect(sql).toMatch(/IF EXISTS \(SELECT 1 FROM "transcript_gap_mark_event"\) THEN\s+RAISE EXCEPTION/);
   });
 
   it('recognizes destructive statements', () => {

@@ -167,8 +167,6 @@ model User {
   transcriptGuideRevisions      TranscriptGuideRevision[]        @relation("TranscriptGuideRevisionAuthor")
   /// Span flags this user set or cleared
   transcriptSpanFlagEvents      TranscriptSpanFlagEvent[]        @relation("TranscriptSpanFlagEventUser")
-  /// Marks this user put on stretches of a check that no span covers
-  transcriptGapMarkEvents       TranscriptGapMarkEvent[]         @relation("TranscriptGapMarkEventUser")
   /// Contributor terms this user accepted
   transcriptContributorConsents TranscriptContributorConsent[]
   transcriptWorkspacePresences  TranscriptWorkspacePresence[]
@@ -1084,7 +1082,6 @@ model TranscriptWorkspace {
   comments          TranscriptSpanComment[]
   publications      TranscriptPublication[]
   flagEvents        TranscriptSpanFlagEvent[]
-  gapMarkEvents     TranscriptGapMarkEvent[]
   presences         TranscriptWorkspacePresence[]
   readerPublication TranscriptPublication?    @relation("TranscriptWorkspaceReaderPublication", fields: [readerPublicationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   searchPublication TranscriptPublication?    @relation("TranscriptWorkspaceSearchPublication", fields: [searchPublicationId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -1365,45 +1362,6 @@ model TranscriptSpanFlagEvent {
   @@unique([workspaceId, actorKey, idempotencyKey])
   @@index([spanId, kind, sequence])
   @@map("transcript_span_flag_event")
-}
-
-/// What a person found in a stretch of the recording that no span covers.
-enum TranscriptGapMarkKind {
-  /// Rightly without text: a break, chatter, music, silence
-  NOTHING_TO_TRANSCRIBE
-  /// Speech the transcript left out; the source has to be refilled
-  SPEECH_MISSING
-}
-
-/// One mark, change or clear on a stretch between spans. A stretch is computed
-/// from the frozen span bounds and named by the sample it starts at, so it is
-/// the same for the life of the workspace. History is append-only; the latest
-/// event per stretch is its mark, whoever made it.
-model TranscriptGapMarkEvent {
-  id             String                 @id @default(uuid()) @db.Uuid
-  workspaceId    String                 @map("workspace_id") @db.Uuid
-  /// First sample of the stretch in the staged 16 kHz audio: the end of the
-  /// span before it, or 0 before the first span
-  startSample    Int                    @map("start_sample")
-  /// Where the stretch ended when it was marked, for history
-  endSample      Int                    @map("end_sample")
-  /// The mark; null clears it
-  kind           TranscriptGapMarkKind?
-  /// Immutable identity of the person; see TranscriptSpanDecision.actorKey
-  actorKey       String                 @map("actor_key")
-  userId         String?                @map("user_id")
-  /// Client-supplied key; retries cannot duplicate an event
-  idempotencyKey String?                @map("idempotency_key") @db.VarChar(64)
-  /// Write order under the workspace lock
-  sequence       BigInt                 @default(autoincrement())
-  createdAt      DateTime               @default(now()) @map("created_at")
-
-  workspace TranscriptWorkspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
-  user      User?               @relation("TranscriptGapMarkEventUser", fields: [userId], references: [id], onDelete: SetNull)
-
-  @@unique([workspaceId, actorKey, idempotencyKey])
-  @@index([workspaceId, startSample, sequence])
-  @@map("transcript_gap_mark_event")
 }
 
 /// A person's acceptance of the contributor terms (ADR 0012), required before
