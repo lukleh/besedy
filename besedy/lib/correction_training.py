@@ -48,6 +48,7 @@ DATASET_SCHEMA_VERSION = 2
 # in the repository: they are this deployment's data, backed up with the work
 # they protect.
 TEST_RECORDINGS_NAME = "test-recordings.json"
+END_SLACK_SAMPLES = cs.SAMPLE_RATE  # how far past the audio a recording's last region may end
 
 # The spellings the correction guide fixes for fillers (ADR 0012). A filler
 # takes the punctuation written right after it along ("Ehm? Ano." leaves
@@ -214,14 +215,16 @@ def _read_regions(
     total = source_wav.getnframes()
     for index in indices:
         region = regions[index]
-        if region.end > total or region.start < 0 or region.start > region.end:
+        # a cut made from word timings may end a little past the recording's last sample
+        end = total if total < region.end <= total + END_SLACK_SAMPLES else region.end
+        if end > total or region.start < 0 or region.start > end:
             raise TrainingExportError(
                 f"Region {index} ({region.start}-{region.end} samples) of {audio_path} "
                 f"lies outside its {total} frames"
             )
         try:
             source_wav.setpos(region.start)
-            frames += source_wav.readframes(region.end - region.start)
+            frames += source_wav.readframes(end - region.start)
         except (wave.Error, EOFError) as exc:
             raise TrainingExportError(
                 f"Region {index} of {audio_path} could not be read: {exc}"

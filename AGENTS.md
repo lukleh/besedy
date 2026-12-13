@@ -48,6 +48,9 @@ copying command tables or test-user matrices into provider-specific files.
   from corrected transcripts (needs `BESEDY_INTERNAL_BASE_URL` and
   `BESEDY_JOB_SERVICE_SECRET`); `training/` is the separate GPU-host uv project
   that trains on it (see `docs/web/data-and-database.md`).
+- `just catalog gemini-finish <step> <audio hash>`: the manual step that
+  finishes a Gemini transcript (a report of gaps, then autocorrection); see
+  `docs/gemini-finish.md`.
 - `just analyze <command>`: analysis CLI wrapper (e.g. `just analyze validate`)
 - `uv run python besedy/cli/catalog.py validate …`: validate outputs (e.g. `uv run python besedy/cli/catalog.py validate --input-path transcripts/`)
 - `just test` (or `uv run --locked --all-extras pytest`): run the full test suite

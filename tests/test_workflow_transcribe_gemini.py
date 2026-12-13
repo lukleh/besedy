@@ -5,24 +5,40 @@ from __future__ import annotations
 import json
 import sys
 import wave
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from besedy.lib.validation.schema import validate_canonical_schema
+from besedy.lib.workflow import gemini_transcript as gt
 from besedy.lib.workflow.gemini_vocabulary import VocabularyFileError, load_vocabulary
 from besedy.workflows import transcribe_gemini as gemini_module
 from besedy.workflows.transcribe_gemini import (
     GeminiTranscribeError,
-    build_payload,
-    build_segments,
+    build_response,
     extract_words,
     transcribe_file,
 )
 from tests.helpers.workflows import make_workflow_config
 
 AUDIO_HASH = "d" * 64
+WHEN = datetime(2026, 12, 12, 10, 0, tzinfo=UTC)
+
+
+def _payload(audio_path: Path, interaction, **kwargs) -> dict:
+    """The transcript the workflow builds from an interaction's stored answer."""
+    kwargs.setdefault("language", "cs")
+    kwargs.setdefault("language_code", "cs-CZ")
+    response = build_response(
+        audio_path,
+        model_name="gemini-transcribe-1",
+        requested_at=WHEN,
+        interaction=interaction,
+        **kwargs,
+    )
+    return gt.transcript_from_response(response, sha256="0" * 64)
 
 
 def _annotation(text: str, start: float, end: float, language_code: str | None = None):
@@ -111,15 +127,16 @@ def test_extract_words_reads_timed_word_annotations() -> None:
         SimpleNamespace(type="word_info", text="untimed", start_offset=None, end_offset=None),
     ]
 
-    words = extract_words(_interaction(annotations))
+    words, untimed = extract_words(_interaction(annotations))
 
+    assert untimed == 1
     assert [word["word"] for word in words] == ["Dobrý", "den.", "Jak", "se", "máte"]
     assert words[0]["start"] == 0.1
     assert words[1]["end"] == 0.8
 
 
 def test_build_segments_splits_after_a_sentence_and_before_a_pause() -> None:
-    segments = build_segments(extract_words(_interaction(WORDS)))
+    segments = gt.build_segments(extract_words(_interaction(WORDS))[0])
 
     assert [segment["text"] for segment in segments] == ["Dobrý den.", "Jak se", "máte"]
     assert (segments[0]["start"], segments[0]["end"]) == (0.1, 0.8)
@@ -127,10 +144,10 @@ def test_build_segments_splits_after_a_sentence_and_before_a_pause() -> None:
 
 
 def test_build_segments_caps_segment_length(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(gemini_module, "SEGMENT_MAX_SECONDS", 2.0)
+    monkeypatch.setattr(gt, "SEGMENT_MAX_SECONDS", 2.0)
     words = [{"word": f"w{i}", "start": i * 0.5, "end": i * 0.5 + 0.4} for i in range(10)]
 
-    segments = build_segments(words)
+    segments = gt.build_segments(words)
 
     assert len(segments) > 1
     assert all(segment["end"] - segment["start"] <= 2.0 for segment in segments)
@@ -139,14 +156,7 @@ def test_build_segments_caps_segment_length(monkeypatch: pytest.MonkeyPatch) -> 
 def test_build_payload_is_a_valid_canonical_transcript(tmp_path: Path) -> None:
     audio_path = _write_wav(tmp_path / f"{AUDIO_HASH}.wav")
 
-    payload = build_payload(
-        audio_path,
-        model_name="gemini-transcribe-1",
-        language="cs",
-        language_code="cs-CZ",
-        words=extract_words(_interaction(WORDS)),
-        usage={"total_tokens": 262},
-    )
+    payload = _payload(audio_path, _interaction(WORDS))
 
     assert validate_canonical_schema(payload) == []
     meta = payload["meta"]
@@ -157,22 +167,20 @@ def test_build_payload_is_a_valid_canonical_transcript(tmp_path: Path) -> None:
     assert meta["generation_params"]["language_code"] == "cs-CZ"
     assert payload["segments"][0]["confidence"] is None
     assert payload["segments"][0]["words"][0]["confidence"] is None
+    assert meta["generation_params"]["usage"]["total_tokens"] == 262
+    assert meta["derivation"] == {
+        "version": 1,
+        "steps": [{"step": "response", "file": "response.json", "sha256": "0" * 64}],
+    }
 
 
 def test_build_payload_records_the_detected_language_for_auto(tmp_path: Path) -> None:
     audio_path = _write_wav(tmp_path / f"{AUDIO_HASH}.wav")
-    words = extract_words(
-        _interaction([_annotation("Hello", 0.0, 0.5, "en-US"), _annotation("ahoj", 0.6, 0.9, "en")])
+    interaction = _interaction(
+        [_annotation("Hello", 0.0, 0.5, "en-US"), _annotation("ahoj", 0.6, 0.9, "en")]
     )
 
-    payload = build_payload(
-        audio_path,
-        model_name="gemini-transcribe-1",
-        language=None,
-        language_code=None,
-        words=words,
-        usage=None,
-    )
+    payload = _payload(audio_path, interaction, language=None, language_code=None)
 
     assert payload["meta"]["generation_params"]["language"] == "en"
     assert "language_code" not in payload["meta"]["generation_params"]
@@ -307,7 +315,7 @@ def test_extract_words_warns_about_untimed_words(caplog: pytest.LogCaptureFixtur
     ]
 
     with caplog.at_level("WARNING"):
-        words = extract_words(_interaction(annotations))
+        words, _ = extract_words(_interaction(annotations))
 
     assert [word["word"] for word in words] == ["Dobrý"]
     assert "1 word(s)" in caplog.text
@@ -385,7 +393,34 @@ def test_main_publishes_a_valid_transcript_under_the_language_path(
     assert validate_canonical_schema(payload) == []
     assert payload["meta"]["transcript_text"] == "Dobrý den. Jak se máte"
     assert payload["meta"]["generation_params"]["usage"]["total_tokens"] == 262
-    assert [p.name for p in out.parent.iterdir()] == ["transcript.json"]
+    assert sorted(p.name for p in out.parent.iterdir()) == ["response.json", "transcript.json"]
+    response = json.loads((out.parent / "response.json").read_text(encoding="utf-8"))
+    assert response["format"] == gt.RESPONSE_FORMAT
+    assert response["words"][0] == {"word": "Dobrý", "start": 0.1, "end": 0.4}
+    assert payload["meta"]["derivation"]["steps"][0]["sha256"] == gt.sha256_of(
+        out.parent / "response.json"
+    )
+    assert (
+        gt.transcript_from_response(response, sha256=gt.sha256_of(out.parent / "response.json"))
+        == payload
+    )
+
+
+def test_main_keeps_an_earlier_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out = _drive_main(monkeypatch, tmp_path, _interaction(WORDS))
+    first = (out.parent / "response.json").read_bytes()
+    stamp = json.loads(first)["requested_at"]
+    monkeypatch.setattr(gemini_module, "datetime", SimpleNamespace(now=lambda tz: WHEN))
+    _drive_main(monkeypatch, tmp_path, _interaction(WORDS[:2]))
+
+    previous = out.parent / "previous"
+    tag = gt._stamp(stamp)
+    assert sorted(p.name for p in previous.iterdir()) == [
+        f"response-{tag}.json",
+        f"transcript-{tag}.json",
+    ]
+    assert (previous / f"response-{tag}.json").read_bytes() == first
+    assert json.loads(out.read_text(encoding="utf-8"))["meta"]["num_words"] == 2
 
 
 def test_main_accepts_a_recording_without_speech(
@@ -439,22 +474,42 @@ def test_transcribe_file_sends_the_vocabulary(tmp_path: Path) -> None:
     assert config["custom_vocabulary"] == ["Novák"]
 
 
-def test_build_payload_records_which_vocabulary_was_used(tmp_path: Path) -> None:
+def test_the_answer_records_which_vocabulary_was_used(tmp_path: Path) -> None:
     audio = _write_wav(tmp_path / f"{AUDIO_HASH}.wav")
-    words = extract_words(_interaction(WORDS))
 
     def params(vocabulary: list[str] | None) -> dict:
-        payload = build_payload(
-            audio,
-            model_name="gemini-transcribe-1",
-            language="cs",
-            language_code="cs-CZ",
-            words=words,
-            usage=None,
-            vocabulary=vocabulary,
-        )
-        return payload["meta"]["generation_params"]
+        return _payload(audio, _interaction(WORDS), vocabulary=vocabulary)["meta"][
+            "generation_params"
+        ]
 
     assert params(["Novák"])["vocabulary_terms"] == 1
     assert len(params(["Novák"])["vocabulary_sha256"]) == 64
     assert "vocabulary_terms" not in params(None)
+
+
+def test_store_response_never_overwrites(tmp_path: Path) -> None:
+    gt.store_response(tmp_path, {"format": gt.RESPONSE_FORMAT})
+    with pytest.raises(gt.ResponseError, match="never overwritten"):
+        gt.store_response(tmp_path, {"format": gt.RESPONSE_FORMAT})
+
+
+def test_transcript_from_response_rejects_another_format() -> None:
+    with pytest.raises(gt.ResponseError):
+        gt.transcript_from_response({"format": "other"}, sha256=None)
+
+
+def test_main_builds_a_missing_transcript_from_the_stored_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = _drive_main(monkeypatch, tmp_path, _interaction(WORDS))
+    first = out.read_bytes()
+    out.unlink()
+
+    def no_request(*_args, **_kwargs):
+        raise AssertionError("the service was asked again")
+
+    monkeypatch.setattr(gemini_module, "transcribe_file", no_request)
+    _drive_main(monkeypatch, tmp_path, _interaction(WORDS))
+
+    assert out.read_bytes() == first
+    assert not (out.parent / "previous").exists()
