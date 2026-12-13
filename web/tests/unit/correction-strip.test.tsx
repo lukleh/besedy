@@ -44,6 +44,12 @@ describe("stripPlacement", () => {
     expect(stripPlacement({ startSeconds: 50, endSeconds: 75 }, 90, 100).width).toBe("25%");
   });
 
+  // From ten seconds on the pause is a stretch without text, drawn as one.
+  it("joins only a pause shorter than a stretch without text", () => {
+    expect(stripPlacement({ startSeconds: 50, endSeconds: 75 }, 84.5, 100).width).toBe("34.5%");
+    expect(stripPlacement({ startSeconds: 50, endSeconds: 75 }, 85, 100).width).toBe("25%");
+  });
+
   it("never draws a segment narrower than two pixels", () => {
     expect(stripPlacement({ startSeconds: 0, endSeconds: 0.01 }, 0.01, 10000).minWidth).toBe(2);
   });
@@ -125,6 +131,46 @@ describe("CorrectionStrip", () => {
     );
 
     expect(pieces().map((piece) => piece.style.width)).toEqual(["10%", "10%"]);
+  });
+
+  it("draws stretches without text in their own colour, as long as the recording", async () => {
+    const gap = (start: number, end: number) => ({
+      startSample: start * 16000, endSample: end * 16000, startSeconds: start, endSeconds: end, mark: null,
+    });
+    const gaps = [gap(10, 40), gap(50, 100)];
+    const onJump = vi.fn();
+    const onJumpGap = vi.fn();
+    render(
+      <CorrectionStrip
+        spans={[strip(0, 0, 10, "done"), strip(1, 40, 50, "not_reviewed")]}
+        selectedOrdinal={null}
+        gaps={gaps}
+        openGapStartSample={gaps[1].startSample}
+        onJump={onJump}
+        onJumpGap={onJumpGap}
+      />
+    );
+    const drawn = [...screen.getByTestId("correction-strip").querySelectorAll<HTMLButtonElement>("button[data-gap-start]")];
+    // The stretch after the last segment makes the bar 100 s long.
+    expect(drawn.map((piece) => piece.style.width)).toEqual(["30%", "50%"]);
+    expect(drawn.every((piece) => piece.className.includes("bg-violet-400"))).toBe(true);
+    // Above unchecked and finished segments, below a single approval.
+    const gapLayer = Number(/\bz-\[(\d+)\]/.exec(drawn[0].className)?.[1]);
+    expect(gapLayer).toBeGreaterThan(10);
+    expect(gapLayer).toBeLessThan(20);
+    expect(screen.getByTestId("correction-strip-no-text")).toHaveTextContent("no_text");
+    // The cursor stands on the open stretch.
+    expect(screen.getByTestId("correction-strip-marker").style.left).toBe("50%");
+
+    await userEvent.click(drawn[0]);
+    expect(onJumpGap).toHaveBeenCalledWith(gaps[0]);
+    expect(onJump).not.toHaveBeenCalled();
+  });
+
+  it("names no fifth type in a recording without such stretches", () => {
+    render(<CorrectionStrip spans={[strip(0, 0, 10, "done")]} selectedOrdinal={null} onJump={() => {}} />);
+    expect(screen.queryByTestId("correction-strip-no-text")).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "label" }).className).not.toMatch(/rounded/);
   });
 
   it("draws nothing for a recording with no length", () => {

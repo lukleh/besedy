@@ -5,7 +5,7 @@
 // falls. Opened, it plays in the surface's one player, and a person says what
 // it is: nothing to transcribe, or speech that is missing.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Ref } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Loader2, Pause, Play, RotateCcw, Volume2, VolumeX, Gauge } from "lucide-react";
@@ -19,6 +19,9 @@ import { formatClock } from "@/lib/correction/format";
 import type { AudioPlayerControls } from "@/components/player/audio-player-types";
 import { SpanSeek, type TimeSubscription } from "./correction-span-audio";
 import { gapListSchema, type GapMarkKind, type GapView } from "./correction-types";
+
+// One array while the list loads, so what is built from it is built once.
+const NO_GAPS: GapView[] = [];
 
 /** The stretches of the open workspace, and a way to mark one. */
 export function useCorrectionGaps(catalogId: string, hash: string, workspaceId: string) {
@@ -49,7 +52,7 @@ export function useCorrectionGaps(catalogId: string, hash: string, workspaceId: 
         description: error instanceof Error && error.message ? error.message : t("markFailed"),
       }),
   });
-  return { gaps: query.data?.gaps ?? [], mark };
+  return { gaps: query.data?.gaps ?? NO_GAPS, mark };
 }
 
 /** The stretch that ends where `startSeconds` begins, within a sample. */
@@ -84,14 +87,18 @@ export function CorrectionGapRow({
   gap,
   open,
   onOpen,
+  rowRef,
 }: {
   gap: GapView;
   open: boolean;
   onOpen: () => void;
+  /** The open row, so the list can bring it into view */
+  rowRef?: Ref<HTMLButtonElement>;
 }) {
   const t = useTranslations("correction.gaps");
   return (
     <button
+      ref={rowRef}
       type="button"
       onClick={onOpen}
       className={`w-full rounded-md border border-dashed px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted ${

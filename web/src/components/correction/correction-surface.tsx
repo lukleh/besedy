@@ -402,6 +402,7 @@ export function CorrectionSurface({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const listRef = useRef<HTMLElement | null>(null);
   const selectedListItemRef = useRef<HTMLButtonElement | null>(null);
+  const openGapRowRef = useRef<HTMLButtonElement | null>(null);
   // The span on screen, for callbacks that outlive the render they came from.
   const selectedIdRef = useRef<string | null>(null);
   // A command whose outcome is not known yet: the response was lost, or the
@@ -500,7 +501,9 @@ export function CorrectionSurface({
       setMustListen(
         steppedHeard(playback, speechRegionsInSeconds(selected)) < MIN_HEARD_FRACTION_FOR_TRAINING
       );
-      if (seekRequest?.spanId !== selected.id) {
+      // Under an open stretch the audio stays on the stretch: a bar click on
+      // one whose page had to load changes the segment underneath.
+      if (openGapStart === null && seekRequest?.spanId !== selected.id) {
         // A span reached by moving on after a decision, from a page that had
         // to load first, starts playing here.
         setSeekRequest({
@@ -1110,6 +1113,33 @@ export function CorrectionSurface({
     if (openGapStart === null) textareaRef.current?.focus();
   }, [selected?.id, openGapStart]);
 
+  // Opened from the bar, the stretch may lie far from where the list is, or
+  // on a page that is not loaded: the list goes to the segment after it (the
+  // last one for a stretch at the end), as it does for a segment.
+  const jumpToGap = useCallback(
+    (gap: GapView) => {
+      openGapRow(gap);
+      const next =
+        stripSpans?.find((span) => Math.abs(span.startSeconds - gap.endSeconds) < 1 / 16000) ?? stripSpans?.at(-1);
+      if (!next || spans.some((span) => span.id === next.spanId)) return;
+      playback.interrupt();
+      setAnchor({ offset: pageOffsetOf(next.ordinal) });
+      setSelectedSpanId(next.spanId);
+    },
+    [openGapRow, stripSpans, spans, playback]
+  );
+  // The open stretch's row comes into view when the stretch opens, and once
+  // its page has loaded; not on every refresh of the list after that.
+  const openGapListed =
+    openGap !== null &&
+    (spans.some((span) => Math.abs(span.startSeconds - openGap.endSeconds) < 1 / 16000) ||
+      (!spansQuery.hasNextPage && spans.length > 0 && openGap.startSeconds >= spans[spans.length - 1].endSeconds - 1 / 16000));
+  useEffect(() => {
+    if (openGapListed && listRef.current && openGapRowRef.current) {
+      revealInList(listRef.current, openGapRowRef.current);
+    }
+  }, [openGapListed, openGapStart]);
+
   // The stretch after the last segment, shown once the list reaches the end.
   const lastSpan = spans.at(-1);
   const lastGap = gaps.at(-1);
@@ -1218,6 +1248,9 @@ export function CorrectionSurface({
         <CorrectionStrip
           spans={stripQuery.data?.spans ?? []}
           selectedOrdinal={openGap ? null : (selected?.ordinal ?? null)}
+          gaps={gaps}
+          openGapStartSample={openGap?.startSample ?? null}
+          onJumpGap={jumpToGap}
           present={present}
           onJump={(span: StripSpan) => jumpTo(span)}
         />
@@ -1257,6 +1290,7 @@ export function CorrectionSurface({
               gap={gapBefore}
               open={openGap?.startSample === gapBefore.startSample}
               onOpen={() => openGapRow(gapBefore)}
+              rowRef={openGap?.startSample === gapBefore.startSample ? openGapRowRef : undefined}
             />
           )}
           <button
@@ -1312,6 +1346,7 @@ export function CorrectionSurface({
             gap={trailingGap}
             open={openGap?.startSample === trailingGap.startSample}
             onOpen={() => openGapRow(trailingGap)}
+            rowRef={openGap?.startSample === trailingGap.startSample ? openGapRowRef : undefined}
           />
         )}
         {spansQuery.hasNextPage && (

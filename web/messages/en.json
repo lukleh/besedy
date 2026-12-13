@@ -341,7 +341,8 @@
       "done": "Done",
       "needs_second_approval": "Needs second approval",
       "needs_attention": "Needs attention",
-      "not_reviewed": "Not reviewed"
+      "not_reviewed": "Not reviewed",
+      "no_text": "No text"
     },
     "admin": {
       "title": "Transcript checks: who is doing what",

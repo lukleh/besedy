@@ -7,7 +7,8 @@
 import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { formatClock } from "@/lib/correction/format";
-import type { PresentPerson, SpanState, StripSpan } from "./correction-types";
+import { GAP_SAMPLE_RATE, MIN_GAP_SECONDS } from "@/lib/correction/gaps";
+import type { GapView, PresentPerson, SpanState, StripSpan } from "./correction-types";
 import { PersonChip } from "./person-chip";
 
 const COLOURS: Record<SpanState, string> = {
@@ -32,13 +33,30 @@ const LAYER: Record<SpanState, string> = {
   done: "z-0",
 };
 
+/**
+ * A stretch no segment covers (ADR 0017): a break, chatter, or speech the
+ * transcript left out. Its own colour, so it reads as something to look at
+ * and not as the bar's empty background.
+ */
+const NO_TEXT_COLOUR = "bg-violet-400";
+
+/**
+ * Above unchecked and finished segments, below a dispute and a single
+ * approval. A short segment is widened to MIN_WIDTH_PX and would otherwise
+ * cover a short stretch after it on a long recording; a stretch is something
+ * to look at, so it wins over what nobody has looked at yet.
+ */
+const NO_TEXT_LAYER = "z-[15]";
+
 const MIN_WIDTH_PX = 2;
 
 /**
- * A pause up to this long is drawn as part of the segment before it, so the
- * breaths between segments do not stripe the bar. A longer silence stays empty.
+ * A pause shorter than a stretch without text (ADR 0017) is drawn as part of
+ * the segment before it, so the breaths between segments do not stripe the
+ * bar. From MIN_GAP_SECONDS on it is such a stretch and is drawn as one; half
+ * a sample of tolerance keeps a pause of exactly that length on that side.
  */
-const JOINED_PAUSE_SECONDS = 10;
+const JOINED_BELOW_SECONDS = MIN_GAP_SECONDS - 0.5 / GAP_SAMPLE_RATE;
 
 /**
  * Where a segment lies on the bar, as CSS. The left edge stops short of the
@@ -53,7 +71,7 @@ export function stripPlacement(
 ): { left: string; width: string; minWidth: number } {
   const percent = (seconds: number) => Math.min(Math.max((seconds / totalSeconds) * 100, 0), 100);
   const joined =
-    nextStartSeconds !== null && nextStartSeconds - span.endSeconds <= JOINED_PAUSE_SECONDS
+    nextStartSeconds !== null && nextStartSeconds - span.endSeconds < JOINED_BELOW_SECONDS
       ? Math.max(nextStartSeconds, span.endSeconds)
       : span.endSeconds;
   const left = percent(span.startSeconds);
@@ -68,6 +86,11 @@ interface CorrectionStripProps {
   spans: readonly StripSpan[];
   /** The span on screen, to mark where the person is */
   selectedOrdinal: number | null;
+  /** The stretches no segment covers, drawn in their own colour */
+  gaps?: readonly GapView[];
+  /** The stretch on screen instead of a span, to mark where the person is */
+  openGapStartSample?: number | null;
+  onJumpGap?: (gap: GapView) => void;
   /** The others who have the recording open, to mark where each of them is */
   present?: readonly PresentPerson[];
   onJump: (span: StripSpan) => void;
@@ -92,10 +115,41 @@ export function presenceMarkers(
 }
 
 const NOBODY: readonly PresentPerson[] = [];
+const NO_GAPS: readonly GapView[] = [];
 
-export function CorrectionStrip({ spans, selectedOrdinal, present = NOBODY, onJump }: CorrectionStripProps) {
+export function CorrectionStrip({
+  spans,
+  selectedOrdinal,
+  gaps = NO_GAPS,
+  openGapStartSample = null,
+  present = NOBODY,
+  onJump,
+  onJumpGap,
+}: CorrectionStripProps) {
   const t = useTranslations("correction.strip");
-  const total = useMemo(() => spans.reduce((max, span) => Math.max(max, span.endSeconds), 0), [spans]);
+  // The bar is as long as the recording: a stretch after the last segment
+  // reaches past it.
+  const total = useMemo(
+    () => [...spans, ...gaps].reduce((max, piece) => Math.max(max, piece.endSeconds), 0),
+    [spans, gaps]
+  );
+  const openGap = openGapStartSample === null ? null : gaps.find((gap) => gap.startSample === openGapStartSample);
+  const gapPieces = useMemo(
+    () =>
+      gaps.map((gap) => (
+        <button
+          key={gap.startSample}
+          type="button"
+          tabIndex={-1}
+          aria-hidden="true"
+          title={formatClock(gap.startSeconds)}
+          data-gap-start={gap.startSample}
+          className={`absolute top-0 h-full cursor-pointer ${NO_TEXT_COLOUR} ${NO_TEXT_LAYER}`}
+          style={stripPlacement(gap, null, total)}
+        />
+      )),
+    [gaps, total]
+  );
   const byId = useMemo(() => new Map(spans.map((span) => [span.spanId, span])), [spans]);
   const selected = selectedOrdinal === null ? null : spans.find((span) => span.ordinal === selectedOrdinal);
   const markers = useMemo(() => presenceMarkers(present), [present]);
@@ -174,14 +228,17 @@ export function CorrectionStrip({ spans, selectedOrdinal, present = NOBODY, onJu
       <div
         role="group"
         aria-label={t("label")}
-        className="relative isolate h-6 w-full overflow-hidden rounded-md bg-muted"
+        className="relative isolate h-6 w-full overflow-hidden bg-muted"
         onClick={(event) => {
-          const spanId = (event.target as HTMLElement).dataset.spanId;
+          const { spanId, gapStart } = (event.target as HTMLElement).dataset;
           const target = spanId ? byId.get(spanId) : undefined;
           if (target) onJump(target);
+          const gap = gapStart ? gaps.find((candidate) => candidate.startSample === Number(gapStart)) : undefined;
+          if (gap) onJumpGap?.(gap);
         }}
       >
         {pieces}
+        {gapPieces}
         {markers.map((marker) => (
           <div
             key={marker.spanId}
@@ -189,10 +246,10 @@ export function CorrectionStrip({ spans, selectedOrdinal, present = NOBODY, onJu
             style={{ left: `${(marker.startSeconds / total) * 100}%` }}
           />
         ))}
-        {selected && (
+        {(openGap ?? selected) && (
           <div
             className="pointer-events-none absolute top-0 z-40 h-full w-0.5 bg-foreground"
-            style={{ left: `${(selected.startSeconds / total) * 100}%` }}
+            style={{ left: `${((openGap ?? selected)!.startSeconds / total) * 100}%` }}
             data-testid="correction-strip-marker"
           />
         )}
@@ -204,6 +261,12 @@ export function CorrectionStrip({ spans, selectedOrdinal, present = NOBODY, onJu
             {t(state)}
           </li>
         ))}
+        {gaps.length > 0 && (
+          <li className="flex items-center gap-1.5" data-testid="correction-strip-no-text">
+            <span className={`inline-block h-2.5 w-2.5 rounded-sm ${NO_TEXT_COLOUR}`} />
+            {t("no_text")}
+          </li>
+        )}
       </ul>
     </div>
   );

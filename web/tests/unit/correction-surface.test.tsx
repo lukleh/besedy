@@ -1973,6 +1973,47 @@ describe("CorrectionSurface stretches without text", () => {
     await waitFor(() => expect(screen.getByDisplayValue("machine 0")).toHaveFocus());
   });
 
+  it("brings the list to a stretch clicked on the bar, on a page that was not loaded", async () => {
+    const trailing = { startSample: 2500 * 16000, endSample: 2530 * 16000, startSeconds: 2500, endSeconds: 2530, mark: null };
+    fetchJsonMock.mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/strip")) return {
+        workspaceId: WORKSPACE.id,
+        spans: Array.from({ length: 250 }, (_, ordinal) => ({
+          spanId: `span-${ordinal}`, ordinal, startSeconds: ordinal * 10, endSeconds: ordinal * 10 + 10,
+          state: "not_reviewed", wantsMe: true,
+        })),
+      };
+      if (url.endsWith("/gaps")) return { workspaceId: WORKSPACE.id, gaps: [trailing] };
+      if (url.includes("/spans?offset=200")) return page(200, 50, 250);
+      if (url.includes("/spans?offset=0")) return page(0, 200, 250);
+      if (/\/spans\/span-\d+$/.test(url)) return { spanId: "x", history: [] };
+      throw new Error(`unexpected ${url}`);
+    });
+    renderSurface({ spanId: "span-0", ordinal: 0 });
+    expect(await screen.findByDisplayValue("machine 0")).toBeInTheDocument();
+    // The stretch follows the last segment, which the first page does not hold.
+    expect(screen.queryByTestId("correction-gap-row")).not.toBeInTheDocument();
+    const piece = await waitFor(() => {
+      const found = screen.getByTestId("correction-strip").querySelector<HTMLButtonElement>("button[data-gap-start]");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+
+    await userEvent.click(piece);
+    expect(await screen.findByTestId("correction-gap-panel")).toBeInTheDocument();
+    expect(await screen.findByTestId("correction-gap-row")).toBeInTheDocument();
+    expect(screen.getByText("machine 249", { selector: "span" })).toBeInTheDocument();
+    // The audio stays on the stretch, not on the segment that loaded under it.
+    expect(lastPlayerProps()).toMatchObject({ playbackRange: { start: 2500, end: 2530 }, seekTo: 2500, autoPlayOnSeek: false });
+    expect(screen.queryByDisplayValue("machine 249")).not.toBeInTheDocument();
+
+    // That segment is one click away.
+    await userEvent.click(screen.getByText("machine 249", { selector: "span" }));
+    expect(await screen.findByDisplayValue("machine 249")).toBeInTheDocument();
+    expect(lastPlayerProps()).toMatchObject({ seekTo: 2490 });
+  });
+
   it("says why a mark was refused", async () => {
     serveWithGap();
     const reads = fetchJsonMock.getMockImplementation()!;
