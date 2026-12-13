@@ -5,7 +5,7 @@
 // falls. Opened, it plays in the surface's one player, and a person says what
 // it is: nothing to transcribe, or speech that is missing.
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Ref } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Loader2, Pause, Play, RotateCcw, Volume2, VolumeX, Gauge } from "lucide-react";
@@ -87,14 +87,18 @@ export function CorrectionGapRow({
   gap,
   open,
   onOpen,
+  rowRef,
 }: {
   gap: GapView;
   open: boolean;
   onOpen: () => void;
+  /** The open row, so the list can bring it into view */
+  rowRef?: Ref<HTMLButtonElement>;
 }) {
   const t = useTranslations("correction.gaps");
   return (
     <button
+      ref={rowRef}
       type="button"
       onClick={onOpen}
       className={`w-full rounded-md border border-dashed px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted ${

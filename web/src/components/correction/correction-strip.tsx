@@ -7,6 +7,7 @@
 import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { formatClock } from "@/lib/correction/format";
+import { GAP_SAMPLE_RATE, MIN_GAP_SECONDS } from "@/lib/correction/gaps";
 import type { GapView, PresentPerson, SpanState, StripSpan } from "./correction-types";
 import { PersonChip } from "./person-chip";
 
@@ -39,13 +40,23 @@ const LAYER: Record<SpanState, string> = {
  */
 const NO_TEXT_COLOUR = "bg-violet-400";
 
+/**
+ * Above unchecked and finished segments, below a dispute and a single
+ * approval. A short segment is widened to MIN_WIDTH_PX and would otherwise
+ * cover a short stretch after it on a long recording; a stretch is something
+ * to look at, so it wins over what nobody has looked at yet.
+ */
+const NO_TEXT_LAYER = "z-[15]";
+
 const MIN_WIDTH_PX = 2;
 
 /**
- * A pause up to this long is drawn as part of the segment before it, so the
- * breaths between segments do not stripe the bar. A longer silence stays empty.
+ * A pause shorter than a stretch without text (ADR 0017) is drawn as part of
+ * the segment before it, so the breaths between segments do not stripe the
+ * bar. From MIN_GAP_SECONDS on it is such a stretch and is drawn as one; half
+ * a sample of tolerance keeps a pause of exactly that length on that side.
  */
-const JOINED_PAUSE_SECONDS = 10;
+const JOINED_BELOW_SECONDS = MIN_GAP_SECONDS - 0.5 / GAP_SAMPLE_RATE;
 
 /**
  * Where a segment lies on the bar, as CSS. The left edge stops short of the
@@ -60,7 +71,7 @@ export function stripPlacement(
 ): { left: string; width: string; minWidth: number } {
   const percent = (seconds: number) => Math.min(Math.max((seconds / totalSeconds) * 100, 0), 100);
   const joined =
-    nextStartSeconds !== null && nextStartSeconds - span.endSeconds <= JOINED_PAUSE_SECONDS
+    nextStartSeconds !== null && nextStartSeconds - span.endSeconds < JOINED_BELOW_SECONDS
       ? Math.max(nextStartSeconds, span.endSeconds)
       : span.endSeconds;
   const left = percent(span.startSeconds);
@@ -133,7 +144,7 @@ export function CorrectionStrip({
           aria-hidden="true"
           title={formatClock(gap.startSeconds)}
           data-gap-start={gap.startSample}
-          className={`absolute top-0 z-[5] h-full cursor-pointer ${NO_TEXT_COLOUR}`}
+          className={`absolute top-0 h-full cursor-pointer ${NO_TEXT_COLOUR} ${NO_TEXT_LAYER}`}
           style={stripPlacement(gap, null, total)}
         />
       )),
