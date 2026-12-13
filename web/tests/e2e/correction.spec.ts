@@ -112,7 +112,6 @@ test.describe("transcript correction", () => {
     await expect(page.getByRole("textbox").first()).toHaveValue("Dnes budeme mluvit.");
     await expect(page.getByTestId("correction-region-without-text")).toHaveCount(1);
     await expect(page.getByTestId("correction-speech-without-text")).toBeVisible();
-    await expect(page.getByTestId("correction-previous-context")).toContainText("vítejte");
     await expect(page).toHaveURL((url) => !url.searchParams.has("segment"));
 
     // Share a canonical link without the current page's return target or hash.

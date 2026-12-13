@@ -471,7 +471,6 @@
     "consentTitle": "Consent to use your corrections",
     "consentAccept": "I agree",
     "consentGuideIntro": "Before you start, read how transcripts are written in this catalog. You will also find this guide next to every span, under Guide.",
-    "previousContext": "Before:",
     "audio": {
       "playSpan": "Play span",
       "pauseSpan": "Pause span",

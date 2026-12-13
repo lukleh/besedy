@@ -1146,7 +1146,6 @@ export function CorrectionSurface({
   const trailingGap =
     lastSpan && lastGap && lastGap.startSeconds >= lastSpan.endSeconds - 1 / 16000 ? lastGap : undefined;
 
-  const previousSpan = selected ? spans.find((span) => span.ordinal === selected.ordinal - 1) : undefined;
   // A span the model wrote nothing for: speech it dropped, or nothing at all.
   const emptyMachineSpan = Boolean(
     selected && selected.originalText === "" && (selected.machineWords ?? []).length === 0
@@ -1460,13 +1459,6 @@ export function CorrectionSurface({
           />
         ) : selected ? (
           <>
-            {previousSpan && previousSpan.text && (
-              <p className="text-sm text-muted-foreground" data-testid="correction-previous-context">
-                <span className="text-xs uppercase">{t("previousContext")}</span>{" "}
-                …{previousSpan.text.slice(-160)}
-              </p>
-            )}
-
             {emptyMachineSpan && (
               <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm" data-testid="correction-empty-span">
                 {t("emptySpan.hint")}
