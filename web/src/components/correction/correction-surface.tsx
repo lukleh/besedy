@@ -789,6 +789,10 @@ export function CorrectionSurface({
     await queryClient.invalidateQueries({
       queryKey: ["correction-strip", catalogId, hash],
     });
+    // Marks on stretches are shared, so a co-corrector's show up as well.
+    await queryClient.invalidateQueries({
+      queryKey: ["correction-gaps", catalogId, hash],
+    });
     onChanged();
   }, [queryClient, catalogId, hash, workspace.id, onChanged]);
 
@@ -1101,8 +1105,10 @@ export function CorrectionSurface({
 
   useEffect(() => {
     selectedIdRef.current = selected?.id ?? null;
-    textareaRef.current?.focus();
-  }, [selected?.id]);
+    // Also on coming back from a stretch to the segment underneath, whose
+    // text box was unmounted meanwhile.
+    if (openGapStart === null) textareaRef.current?.focus();
+  }, [selected?.id, openGapStart]);
 
   // The stretch after the last segment, shown once the list reaches the end.
   const lastSpan = spans.at(-1);
@@ -1211,7 +1217,7 @@ export function CorrectionSurface({
       <div className="lg:col-span-2">
         <CorrectionStrip
           spans={stripQuery.data?.spans ?? []}
-          selectedOrdinal={selected?.ordinal ?? null}
+          selectedOrdinal={openGap ? null : (selected?.ordinal ?? null)}
           present={present}
           onJump={(span: StripSpan) => jumpTo(span)}
         />

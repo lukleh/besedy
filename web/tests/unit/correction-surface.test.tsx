@@ -1969,5 +1969,27 @@ describe("CorrectionSurface stretches without text", () => {
     expect(await screen.findByDisplayValue("machine 0")).toBeInTheDocument();
     expect(screen.queryByTestId("correction-gap-panel")).not.toBeInTheDocument();
     expect(lastPlayerProps()).toMatchObject({ playbackRange: { start: 0, end: 10 }, seekTo: 0 });
+    // Its text box was unmounted under the stretch; it has the focus again.
+    await waitFor(() => expect(screen.getByDisplayValue("machine 0")).toHaveFocus());
+  });
+
+  it("says why a mark was refused", async () => {
+    serveWithGap();
+    const reads = fetchJsonMock.getMockImplementation()!;
+    fetchJsonMock.mockImplementation(async (input, init) => {
+      if (init?.method === "POST") {
+        throw new ApiError("This correction workspace has been archived", 409, { code: "WORKSPACE_ARCHIVED" });
+      }
+      return reads(input, init);
+    });
+    renderSurface({ spanId: "span-0", ordinal: 0 });
+    await userEvent.click(await screen.findByTestId("correction-gap-row"));
+    await userEvent.click(screen.getByRole("button", { name: "SPEECH_MISSING" }));
+    await waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledWith(
+        expect.objectContaining({ description: "This correction workspace has been archived", variant: "destructive" })
+      )
+    );
+    expect(screen.queryByTestId("correction-gap-mark")).not.toBeInTheDocument();
   });
 });

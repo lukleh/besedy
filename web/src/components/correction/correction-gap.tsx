@@ -42,7 +42,12 @@ export function useCorrectionGaps(catalogId: string, hash: string, workspaceId: 
         }),
       }),
     onSettled: () => queryClient.invalidateQueries({ queryKey }),
-    onError: () => toast({ variant: "destructive", description: t("markFailed") }),
+    // The server's reason, as for a flag: an archived or locked check says so.
+    onError: (error) =>
+      toast({
+        variant: "destructive",
+        description: error instanceof Error && error.message ? error.message : t("markFailed"),
+      }),
   });
   return { gaps: query.data?.gaps ?? [], mark };
 }
