@@ -478,9 +478,10 @@ run changes nothing. Per workspace, in one transaction under the workspace
 lock, it inserts the gap rows with an empty machine revision, renumbers
 `ordinal` over all pieces in the order of the recording, and updates the
 workspace's piece count and duration; it commits only if the result is in
-order with the same segments. It then carries over the marks of
-`transcript_gap_mark_event` as approvals and flags through the ordinary
-services. Until it has run, a live check shows its segments only, and the
+order with the same segments. Marks made on gaps before they were pieces
+(`transcript_gap_mark_event`) are not converted: each line lists the ones
+still standing as `oldMarks`, with their place, kind and author, for a person
+to say again on the gap. Until it has run, a live check shows its segments only, and the
 nightly integrity check reports the missing gaps. Take a database backup
 first, as before any deploy. The tool and the retired table are removed once
 no live workspace is left without stored gaps.

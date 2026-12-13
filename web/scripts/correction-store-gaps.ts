@@ -20,8 +20,9 @@ async function main() {
     console.log(`Usage: npm run correction:store-gaps -- [--apply] [--workspace <id>] [--map-path FROM=TO]
 
 Stores, for every live correction workspace that has none yet, the gaps of at
-least 10 s between its segments as pieces of the check, and carries over the
-marks made on them. Without --apply nothing is written.
+least 10 s between its segments as pieces of the check. Without --apply
+nothing is written. Marks made on gaps before they were pieces are listed as
+oldMarks and not converted: say the same again on the gap in the check.
 
 DATABASE_URL must select the intended database. The staged audio is read at
 the path each workspace recorded and must have the size recorded with it;
@@ -48,6 +49,7 @@ elsewhere. Exits 1 when a workspace could not be handled.`);
       import("../src/lib/correction/gaps"),
     ]);
   let failed = 0;
+  let oldMarks = 0;
   try {
     const workspaces = await prisma.transcriptWorkspace.findMany({
       where: { status: "ACTIVE", ...(values.workspace ? { id: values.workspace } : {}) },
@@ -66,7 +68,7 @@ elsewhere. Exits 1 when a workspace could not be handled.`);
           apply: Boolean(values.apply),
         });
         console.log(JSON.stringify({ audioHash: workspace.audioHash, ...report }));
-        if (report.marks.notCarried.length > 0) failed += 1;
+        oldMarks += report.oldMarks.length;
       } catch (error) {
         failed += 1;
         console.log(
@@ -79,7 +81,9 @@ elsewhere. Exits 1 when a workspace could not be handled.`);
         );
       }
     }
-    console.error(`${workspaces.length} live workspaces, ${failed} with problems${values.apply ? "" : " (dry run)"}`);
+    console.error(
+      `${workspaces.length} live workspaces, ${failed} with problems, ${oldMarks} old marks to say again${values.apply ? "" : " (dry run)"}`
+    );
   } finally {
     await prisma.$disconnect();
   }

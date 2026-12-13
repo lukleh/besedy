@@ -14,9 +14,6 @@
  */
 import { randomUUID } from "node:crypto";
 import prisma from "@/lib/db";
-import { CorrectionError } from "@/lib/correction/errors";
-import { recordDecision } from "@/lib/correction/decision-service";
-import { recordFlag } from "@/lib/correction/flag-service";
 import { computeGaps, END_SLACK_SAMPLES, GAP_SAMPLE_RATE } from "@/lib/correction/gaps";
 import { IN_FLIGHT_PUBLICATION_STATUSES } from "@/lib/correction/publication-status";
 import { hashSpanText } from "@/lib/correction/text";
@@ -31,8 +28,8 @@ export interface StoreGapsReport {
   status: "stored" | "planned" | "already_stored" | "no_gaps";
   segments: number;
   gaps: number;
-  /** Marks made under ADR 0017, carried over as what they said */
-  marks: { approvals: number; flags: number; notCarried: string[] };
+  /** Marks standing on gaps from ADR 0017, for a person to say again */
+  oldMarks: { startSeconds: number; kind: string; by: string | null }[];
 }
 
 export async function storeWorkspaceGaps(
@@ -195,87 +192,26 @@ export async function storeWorkspaceGaps(
   return {
     workspaceId,
     ...structure,
-    marks: await carryMarks(workspaceId, options.apply && structure.status !== "no_gaps"),
+    oldMarks: await standingMarks(workspaceId),
   };
 }
 
 /**
- * What one person said about a gap under ADR 0017, said again in the terms
- * every piece now has: "nothing to transcribe" is that person's approval of
- * the empty text, "speech missing" the transcription-missing flag. Both go
- * through the ordinary services under a key derived from the mark, so a rerun
- * records nothing twice. The approval is of the gap's empty machine text,
- * which is what the mark was about, whatever the gap says by now: a mark
- * carried earlier replays, and one that comes after somebody wrote text into
- * the gap is not carried. Neither is one that people have decided on or
- * flagged since the gap was stored, when a run stopped before carrying: an
- * approval added now would count as later than their objection and lift it.
- * A mark that cannot be carried (its author is gone or has withdrawn
- * consent, the gap has moved on) is reported and stays in its table.
+ * The marks standing on the workspace's gaps from ADR 0017 ("nothing to
+ * transcribe", "speech missing"). They are not converted: a person says the
+ * same again on the gap, as an approval or the transcription-missing flag.
+ * Reported so that nobody's mark is dropped without being seen.
  */
-async function carryMarks(workspaceId: string, apply: boolean): Promise<StoreGapsReport["marks"]> {
-  const marks = await prisma.$queryRaw<
-    { id: string; startSample: number; kind: "NOTHING_TO_TRANSCRIBE" | "SPEECH_MISSING" | null; userId: string | null }[]
-  >`
-    SELECT DISTINCT ON ("start_sample")
-      "id", "start_sample" AS "startSample", "kind", "user_id" AS "userId"
-    FROM "transcript_gap_mark_event"
-    WHERE "workspace_id" = ${workspaceId}::uuid
-    ORDER BY "start_sample", "sequence" DESC
+async function standingMarks(workspaceId: string): Promise<StoreGapsReport["oldMarks"]> {
+  const marks = await prisma.$queryRaw<{ startSample: number; kind: string | null; by: string | null }[]>`
+    SELECT DISTINCT ON (m."start_sample")
+      m."start_sample" AS "startSample", m."kind"::text AS "kind", u."name" AS "by"
+    FROM "transcript_gap_mark_event" AS m
+    LEFT JOIN "users" AS u ON u."id" = m."user_id"
+    WHERE m."workspace_id" = ${workspaceId}::uuid
+    ORDER BY m."start_sample", m."sequence" DESC
   `;
-  const result = { approvals: 0, flags: 0, notCarried: [] as string[] };
-  for (const mark of marks) {
-    if (mark.kind === null) continue;
-    if (!apply) {
-      result[mark.kind === "NOTHING_TO_TRANSCRIBE" ? "approvals" : "flags"] += 1;
-      continue;
-    }
-    const gap = await prisma.transcriptSpan.findFirst({
-      where: { workspaceId, kind: "GAP", startSample: mark.startSample },
-      select: {
-        id: true,
-        revisions: { where: { origin: "MACHINE", previousRevisionId: null }, select: { id: true }, take: 1 },
-      },
-    });
-    const machineRevisionId = gap?.revisions[0]?.id;
-    if (!gap || !machineRevisionId || !mark.userId) {
-      result.notCarried.push(`${mark.startSample}: ${gap ? "its author is gone" : "no gap starts there"}`);
-      continue;
-    }
-    const command = { workspaceId, spanId: gap.id, userId: mark.userId, idempotencyKey: `gap-mark-${mark.id}` };
-    const mine = { workspaceId, actorKey: mark.userId, idempotencyKey: command.idempotencyKey };
-    const [carriedBefore, workSince] = await Promise.all([
-      Promise.all([
-        prisma.transcriptSpanDecision.count({ where: mine }),
-        prisma.transcriptSpanFlagEvent.count({ where: mine }),
-      ]),
-      Promise.all([
-        prisma.transcriptSpanDecision.count({ where: { spanId: gap.id } }),
-        prisma.transcriptSpanFlagEvent.count({ where: { spanId: gap.id } }),
-      ]),
-    ]);
-    if (carriedBefore[0] + carriedBefore[1] === 0 && workSince[0] + workSince[1] > 0) {
-      result.notCarried.push(`${mark.startSample}: people have decided on the gap since it was stored`);
-      continue;
-    }
-    try {
-      if (mark.kind === "NOTHING_TO_TRANSCRIBE") {
-        await recordDecision({
-          ...command,
-          kind: "APPROVE",
-          expectedRevisionId: machineRevisionId,
-          // The mark did not record listening, and neither does the approval.
-          playback: { heardFraction: 0, minPlaybackRate: 1, maxPlaybackRate: 1 },
-        });
-        result.approvals += 1;
-      } else {
-        await recordFlag({ ...command, kind: "TRANSCRIPTION_MISSING", action: "SET" });
-        result.flags += 1;
-      }
-    } catch (error) {
-      if (!(error instanceof CorrectionError)) throw error;
-      result.notCarried.push(`${mark.startSample}: ${error.code}`);
-    }
-  }
-  return result;
+  return marks
+    .filter((mark) => mark.kind !== null)
+    .map((mark) => ({ startSeconds: mark.startSample / GAP_SAMPLE_RATE, kind: mark.kind as string, by: mark.by }));
 }

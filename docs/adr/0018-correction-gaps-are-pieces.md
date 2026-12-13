@@ -80,10 +80,14 @@ presence, progress, resume and publication.
 
 Live workspaces were started without stored gaps. The migration only extends
 the tables. `npm run correction:store-gaps` then stores each live workspace's
-gaps once, in one transaction per workspace under its lock, and carries over
-the marks made under ADR 0017 as what they said: "nothing to transcribe"
-becomes that person's approval of the gap's empty text (recorded as not
-listened to), "speech missing" becomes the flag.
+gaps once, in one transaction per workspace under its lock.
+
+Marks made under ADR 0017 are not converted. The tool lists the ones still
+standing, and a person says the same again on the gap: an approval for
+"nothing to transcribe", the flag for "speech missing". Converting them was
+built and dropped: writing an old mark as a new approval can land after
+somebody's objection and lift it, and guarding against that cost more than
+the marks were worth. Production had none on the day of the change.
 
 Storing gaps in the middle of a check moves the segments after them to later
 positions, so the tool **renumbers `transcript_span.ordinal`** in that
@@ -109,7 +113,7 @@ does, since the voice-activity detector pads its last window; such a check
 has no gap after it.
 
 `transcript_gap_mark_event` stays, unread by the application, until the
-cutover is done everywhere; the tool reads it. A later change drops the table,
+cutover is done everywhere; the tool reads it for its list. A later change drops the table,
 its enum and the tool together.
 
 ## Consequences

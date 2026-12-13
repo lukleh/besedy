@@ -1654,7 +1654,6 @@ async function main() {
   {
     const { storeWorkspaceGaps } = await import("@/lib/correction/store-gaps");
     const { loadSpanSummaries } = await import("@/lib/correction/span-summaries");
-    const { loadSpanFlags } = await import("@/lib/correction/flag-service");
     const gapHash = createHash("sha256").update(randomUUID()).digest("hex");
     const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
     const gapWorkspace = await prisma.transcriptWorkspace.create({
@@ -1675,7 +1674,7 @@ async function main() {
     });
     // A check as it was started before gaps were pieces: speech at 12-25 s
     // and 40-45 s of a minute, so ten seconds or more lie before, between and
-    // after, and three marks made on those stretches under ADR 0017.
+    // after, and marks made on those stretches under ADR 0017.
     const segmentIds: string[] = [];
     for (const [ordinal, start, end] of [[0, 12, 20], [1, 20, 25], [2, 40, 45]]) {
       const span = await prisma.transcriptSpan.create({
@@ -1724,7 +1723,7 @@ async function main() {
     check(
       "a dry run says what it would store and writes nothing",
       planned.status === "planned" && planned.gaps === 3 && planned.segments === 3 &&
-        planned.marks.approvals === 1 && planned.marks.flags === 1 &&
+        planned.oldMarks.length === 2 &&
         shape(await pieces()) === JSON.stringify([["SEGMENT", 0, 12, 20], ["SEGMENT", 1, 20, 25], ["SEGMENT", 2, 40, 45]]),
       planned
     );
@@ -1794,48 +1793,26 @@ async function main() {
     );
 
     const summaries = await loadSpanSummaries(gapWorkspace.id);
-    const flags = await loadSpanFlags(summaries.map((row) => row.id));
     check(
-      "a mark is carried over as what it said: an approval of the empty text, or the transcription-missing flag",
-      stored.marks.approvals === 1 && stored.marks.flags === 1 && stored.marks.notCarried.length === 0 &&
-        summaries[0].summary.state === "not_reviewed" && (flags.get(summaries[0].id) ?? []).length === 0 &&
-        summaries[3].kind === "GAP" && summaries[3].summary.state === "needs_second_approval" &&
-        summaries[3].summary.approverIds[0] === alice.id &&
-        (flags.get(summaries[5].id) ?? []).some((flag) => flag.kind === "TRANSCRIPTION_MISSING" && flag.actorKey === bob.id),
-      { marks: stored.marks, states: summaries.map((row) => row.summary.state) }
+      "old marks are listed for a person to say again, and nothing is decided or flagged for them",
+      JSON.stringify(stored.oldMarks.map((old) => [old.startSeconds, old.kind])) ===
+        JSON.stringify([[25, "NOTHING_TO_TRANSCRIBE"], [45, "SPEECH_MISSING"]]) &&
+        summaries.every((row) => row.summary.state === "not_reviewed") &&
+        (await prisma.transcriptSpanDecision.count({ where: { workspaceId: gapWorkspace.id } })) === 0 &&
+        (await prisma.transcriptSpanFlagEvent.count({ where: { workspaceId: gapWorkspace.id } })) === 0,
+      { oldMarks: stored.oldMarks, states: summaries.map((row) => row.summary.state) }
     );
 
     const again = await storeWorkspaceGaps(gapWorkspace.id, seconds(60), { apply: true });
     check(
-      "a second run stores and records nothing more",
-      again.status === "already_stored" && shape(await pieces()) === shape(after) &&
-        (await prisma.transcriptSpanDecision.count({ where: { workspaceId: gapWorkspace.id } })) === 1 &&
-        (await prisma.transcriptSpanFlagEvent.count({ where: { workspaceId: gapWorkspace.id } })) === 1,
+      "a second run stores nothing more",
+      again.status === "already_stored" && shape(await pieces()) === shape(after),
       again
     );
 
-    // A run that stopped before carrying a mark, and an objection to the gap
-    // in between: the old "nothing to transcribe" must not come after it.
-    await recordDecision({
-      workspaceId: gapWorkspace.id, spanId: summaries[0].id, userId: bob.id, kind: "DISAPPROVE",
-      expectedRevisionId: summaries[0].currentRevision!.id,
-      playback: { heardFraction: 1, minPlaybackRate: 1, maxPlaybackRate: 1 },
-    });
-    const lateMark = await mark(alice.id, 0, 12, "NOTHING_TO_TRANSCRIBE");
-    const retried = await storeWorkspaceGaps(gapWorkspace.id, seconds(60), { apply: true });
-    const objected = (await loadSpanSummaries(gapWorkspace.id))[0];
-    check(
-      "a mark is not carried onto a gap people have decided on since it was stored",
-      retried.marks.notCarried.length === 1 && retried.marks.approvals === 1 &&
-        objected.summary.approverIds.length === 0 &&
-        (await prisma.transcriptSpanDecision.count({ where: { spanId: summaries[0].id } })) === 1,
-      { marks: retried.marks, state: objected.summary }
-    );
-    await prisma.transcriptGapMarkEvent.delete({ where: { id: lateMark.id } });
-
     // A gap is settled like any piece, and nobody has to listen to it first.
-    await recordDecision({
-      workspaceId: gapWorkspace.id, spanId: summaries[3].id, userId: bob.id, kind: "APPROVE",
+    for (const userId of [alice.id, bob.id]) await recordDecision({
+      workspaceId: gapWorkspace.id, spanId: summaries[3].id, userId, kind: "APPROVE",
       expectedRevisionId: summaries[3].currentRevision!.id,
       playback: { heardFraction: 0, minPlaybackRate: 1, maxPlaybackRate: 1 },
     });
@@ -1850,24 +1827,6 @@ async function main() {
       settled[3].summary.state === "done" &&
         settled[5].currentRevision?.text === "Dotaz z publika." && typed.state === "needs_second_approval",
       settled.map((row) => row.summary.state)
-    );
-
-    // The carried approval was of the gap's empty text. Once somebody writes
-    // into that gap, a later run replays it and approves nothing new.
-    await saveAndApprove({
-      workspaceId: gapWorkspace.id, spanId: summaries[3].id, userId: bob.id,
-      expectedRevisionId: summaries[3].currentRevision!.id, text: "Přestávka.",
-      playback: { heardFraction: 1, minPlaybackRate: 1, maxPlaybackRate: 1 },
-    });
-    const decisionsBefore = await prisma.transcriptSpanDecision.count({ where: { workspaceId: gapWorkspace.id } });
-    const afterEdit = await storeWorkspaceGaps(gapWorkspace.id, seconds(60), { apply: true });
-    const edited = (await loadSpanSummaries(gapWorkspace.id))[3];
-    check(
-      "a run after the gap's text changed replays the carried mark and approves nothing new",
-      afterEdit.marks.notCarried.length === 0 &&
-        (await prisma.transcriptSpanDecision.count({ where: { workspaceId: gapWorkspace.id } })) === decisionsBefore &&
-        edited.summary.state === "needs_second_approval" && edited.summary.approverIds.join() === bob.id,
-      { marks: afterEdit.marks, state: edited.summary }
     );
 
     async function refused(data: Record<string, unknown>): Promise<boolean> {
