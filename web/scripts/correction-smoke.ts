@@ -1649,54 +1649,6 @@ async function main() {
     })) === 2
   );
 
-  // --- deleting a participant ---------------------------------------------
-  console.log("\ndeleting a participant");
-
-  // Give the account being deleted a revision of its own, so the check below
-  // is about attribution surviving rather than about an absent author.
-  const bobSpan = (await listSpans(restarted.id)).spans[0];
-  const bobRevision = await saveAndApprove({
-    playback: HEARD,
-    workspaceId: restarted.id,
-    spanId: bobSpan.id,
-    userId: bob.id,
-    expectedRevisionId: bobSpan.revisionId,
-    text: "bob wrote this",
-  });
-
-  const beforeDeletion = (await listSpans(workspace.id)).spans[0];
-  await prisma.user.delete({ where: { id: bob.id } });
-  const afterDeletion = (await listSpans(workspace.id)).spans[0];
-
-  check(
-    "a deleted participant's approval survives",
-    afterDeletion.state === beforeDeletion.state && afterDeletion.state === "done",
-    { before: beforeDeletion.state, after: afterDeletion.state }
-  );
-  check(
-    "two distinct people still count as two",
-    afterDeletion.approverIds.length === 2,
-    afterDeletion.approverIds.length
-  );
-  check(
-    "the decision row is kept, with the account reference cleared",
-    (await prisma.transcriptSpanDecision.count({
-      where: { actorKey: bob.id, userId: null },
-    })) > 0
-  );
-  check(
-    "a deleted editor's revision still names them",
-    (await prisma.transcriptSpanRevision.count({
-      where: { id: bobRevision.revisionId, actorKey: bob.id, authorId: null },
-    })) === 1
-  );
-  check(
-    "span history still attributes that revision to the deleted account",
-    (await listSpanHistory(restarted.id, bobSpan.id)).some(
-      (entry) => entry.kind === "revision" && entry.userId === bob.id
-    )
-  );
-
   // --- stretches between spans (ADR 0017) -----------------------------------
   console.log("\nstretches between spans");
   {
@@ -1801,6 +1753,54 @@ async function main() {
     await prisma.transcriptSpan.deleteMany({ where: { workspaceId: gapWorkspace.id } });
     await prisma.transcriptWorkspace.delete({ where: { id: gapWorkspace.id } });
   }
+
+  // --- deleting a participant ---------------------------------------------
+  console.log("\ndeleting a participant");
+
+  // Give the account being deleted a revision of its own, so the check below
+  // is about attribution surviving rather than about an absent author.
+  const bobSpan = (await listSpans(restarted.id)).spans[0];
+  const bobRevision = await saveAndApprove({
+    playback: HEARD,
+    workspaceId: restarted.id,
+    spanId: bobSpan.id,
+    userId: bob.id,
+    expectedRevisionId: bobSpan.revisionId,
+    text: "bob wrote this",
+  });
+
+  const beforeDeletion = (await listSpans(workspace.id)).spans[0];
+  await prisma.user.delete({ where: { id: bob.id } });
+  const afterDeletion = (await listSpans(workspace.id)).spans[0];
+
+  check(
+    "a deleted participant's approval survives",
+    afterDeletion.state === beforeDeletion.state && afterDeletion.state === "done",
+    { before: beforeDeletion.state, after: afterDeletion.state }
+  );
+  check(
+    "two distinct people still count as two",
+    afterDeletion.approverIds.length === 2,
+    afterDeletion.approverIds.length
+  );
+  check(
+    "the decision row is kept, with the account reference cleared",
+    (await prisma.transcriptSpanDecision.count({
+      where: { actorKey: bob.id, userId: null },
+    })) > 0
+  );
+  check(
+    "a deleted editor's revision still names them",
+    (await prisma.transcriptSpanRevision.count({
+      where: { id: bobRevision.revisionId, actorKey: bob.id, authorId: null },
+    })) === 1
+  );
+  check(
+    "span history still attributes that revision to the deleted account",
+    (await listSpanHistory(restarted.id, bobSpan.id)).some(
+      (entry) => entry.kind === "revision" && entry.userId === bob.id
+    )
+  );
 
   // --- span states, straight from the database -----------------------------
   console.log("\nspan states");
