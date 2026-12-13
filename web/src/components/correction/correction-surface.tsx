@@ -1276,7 +1276,7 @@ export function CorrectionSurface({
                   {t("youApproved")}
                 </span>
               )}
-              {span.id !== selected?.id &&
+              {(span.id !== selected?.id || openGap) &&
                 (localDrafts.drafts[span.id]?.text || localDrafts.drafts[span.id]?.comment) && (
                 <Badge variant="outline" className="shrink-0 border-amber-500/60 text-[10px]">
                   {t("unsavedDraft")}

@@ -1741,7 +1741,10 @@ async function main() {
         (await prisma.transcriptGapMarkEvent.count({ where: { workspaceId: gapWorkspace.id } })) === 3,
       after
     );
-    await prisma.transcriptWorkspace.update({ where: { id: gapWorkspace.id }, data: { status: "ARCHIVED" } });
+    await prisma.transcriptWorkspace.update({
+      where: { id: gapWorkspace.id },
+      data: { status: "ARCHIVED", archivedAt: new Date(), archiveReason: "smoke" },
+    });
     check(
       "an archived workspace takes no marks",
       (await gapError({
