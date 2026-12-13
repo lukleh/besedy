@@ -29,6 +29,7 @@ const PROTECTED_TABLES = [
   'transcript_publication_span',
   'transcript_guide_revision',
   'transcript_contributor_consent',
+  'transcript_gap_mark_event',
 ];
 
 const PROTECTED_TYPES = [
@@ -37,6 +38,7 @@ const PROTECTED_TYPES = [
   'TranscriptSpanFlagAction',
   'TranscriptDecisionKind',
   'TranscriptWorkspaceStatus',
+  'TranscriptGapMarkKind',
 ];
 
 function stripComments(sql: string): string {

@@ -495,6 +495,24 @@
       "hint": "Model tu nic nenapsal. Pokud tu někdo mluví, dopište text. Pokud ne, potvrďte, že tu nic nezaznělo.",
       "confirm": "Nic tu nezaznělo"
     },
+    "gaps": {
+      "row": "Bez přepisu · {length}",
+      "title": "Mezera bez přepisu",
+      "hint": "Tuhle část nahrávky nepokrývá žádný segment. Poslechněte si ji a řekněte, co v ní je. Přestávka, hovor mimo besedu, hudba nebo ticho se nepřepisují. Pokud tu beseda pokračuje a text chybí, nahlaste chybějící řeč.",
+      "play": "Přehrát mezeru",
+      "pause": "Pozastavit",
+      "resume": "Pokračovat",
+      "position": "Pozice v mezeře",
+      "unmarked": "Neposouzeno",
+      "NOTHING_TO_TRANSCRIBE": "Nic k přepisu",
+      "SPEECH_MISSING": "Chybí řeč",
+      "clear": "Zrušit označení",
+      "marked": "Označeno: {mark}",
+      "markedBy": "Označeno: {mark} ({name})",
+      "markFailed": "Označení se nepodařilo uložit.",
+      "progress": "Mezery bez přepisu: posouzeno {marked} z {total}",
+      "missingCount": "chybí řeč: {count}"
+    },
     "flags": {
       "language": "Jazyk",
       "UNCLEAR": "Nesrozumitelné",
