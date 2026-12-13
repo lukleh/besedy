@@ -1180,7 +1180,8 @@ export function CorrectionSurface({
             data-waiting={waitingIds.has(span.id) || undefined}
             data-kind={span.kind}
           >
-            <span className="flex items-center justify-between gap-2">
+            {/* Wraps: a flagged, approved piece carries four labels. */}
+            <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
               <span className="font-mono text-xs text-muted-foreground">
                 {formatClock(span.startSeconds)}
               </span>

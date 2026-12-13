@@ -18,6 +18,14 @@ export const MIN_GAP_SECONDS = 10;
 
 const MIN_GAP_SAMPLES = MIN_GAP_SECONDS * GAP_SAMPLE_RATE;
 
+/**
+ * How far the last segment may reach past the staged audio's end. The VAD
+ * pads its last window, so a region at the end of a recording can end a
+ * fraction of a second after the audio does; the training export allows the
+ * same second. Such a check has no gap after its last segment.
+ */
+export const END_SLACK_SAMPLES = GAP_SAMPLE_RATE;
+
 export interface GapBounds {
   startSample: number;
   endSample: number;

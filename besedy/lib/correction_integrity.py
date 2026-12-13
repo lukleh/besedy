@@ -205,6 +205,12 @@ def check_workspace(
         except (OSError, ValueError) as exc:
             problems.append(f"workspace manifest staged audio path is invalid: {exc}")
 
+    # Segments and gaps are compared apart above, so their order among each
+    # other is checked here: publication and the check itself go by ordinal.
+    if int(workspace.get("misplaced_pieces") or 0):
+        problems.append(
+            f"{workspace['misplaced_pieces']} pieces are not numbered in the order of the recording"
+        )
     if int(workspace.get("bad_revision_hashes") or 0):
         problems.append(f"{workspace['bad_revision_hashes']} revisions no longer match their hash")
     return result

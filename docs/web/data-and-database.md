@@ -500,7 +500,8 @@ Two more guards keep the correction data as it was recorded:
   cron, checks every live workspace: the frozen source against its
   fingerprint, the stored spans and their original text against a fresh
   segmentation of it, the stored gaps against the ones between those spans
-  in the staged audio, the staged
+  in the staged audio, every piece's ordinal against its place in the
+  recording, the staged
   audio's size (and its SHA-256 on one night a week per workspace,
   `AUDIO_HASH_EVERY_DAYS`), the manifest, and every revision against its text
   hash. An unsupported segmentation version fails and requires migration.

@@ -24,7 +24,7 @@ import {
   segmentTranscript,
   type Segmentation,
 } from "@/lib/correction/segmentation";
-import { computeGaps } from "@/lib/correction/gaps";
+import { END_SLACK_SAMPLES, computeGaps } from "@/lib/correction/gaps";
 import { identifyStagedAudio, readStagedAudioSampleCount } from "@/lib/correction/staged-audio";
 import { fingerprintContent, hashSpanText } from "@/lib/correction/text";
 import type { SpanState } from "@/lib/correction/span-state";
@@ -428,6 +428,16 @@ interface ImportedSpan {
  * corrector writes what the model left out.
  */
 export function buildSpanRows(segmentation: Segmentation, totalSamples: number): ImportedSpan[] {
+  // The VAD pads its last window, so the last segment may end a fraction of
+  // a second after the audio does. Anything further is a source whose
+  // regions are not this audio's, and would also put gaps beyond its end.
+  const lastEnd = Math.max(0, ...segmentation.spans.map((span) => span.endSample));
+  if (lastEnd > totalSamples + END_SLACK_SAMPLES) {
+    throw new CorrectionError(
+      "STAGED_AUDIO_MISMATCH",
+      `The machine transcript's speech ends ${((lastEnd - totalSamples) / SEGMENTATION_PARAMS.sampleRate).toFixed(1)} s after the staged audio does`
+    );
+  }
   const emptyHash = hashSpanText("");
   const pieces: Omit<ImportedSpan, "ordinal">[] = [
     ...segmentation.spans.map((span) => ({

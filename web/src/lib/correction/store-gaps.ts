@@ -17,19 +17,10 @@ import prisma from "@/lib/db";
 import { CorrectionError } from "@/lib/correction/errors";
 import { recordDecision } from "@/lib/correction/decision-service";
 import { recordFlag } from "@/lib/correction/flag-service";
-import { computeGaps, GAP_SAMPLE_RATE } from "@/lib/correction/gaps";
+import { computeGaps, END_SLACK_SAMPLES, GAP_SAMPLE_RATE } from "@/lib/correction/gaps";
 import { IN_FLIGHT_PUBLICATION_STATUSES } from "@/lib/correction/publication-status";
 import { hashSpanText } from "@/lib/correction/text";
 import { lockWorkspace } from "@/lib/correction/workspace-lock";
-
-/**
- * How far the last segment may reach past the staged audio's end. The VAD
- * pads its last window, so a region at the end of a recording can end a
- * fraction of a second after the audio does; the training export allows the
- * same second (`END_SLACK_SAMPLES`). Such a check has no gap after its last
- * segment.
- */
-const END_SLACK_SAMPLES = GAP_SAMPLE_RATE;
 
 /** Above any ordinal a workspace holds, so shifted rows never meet new ones. */
 const ORDINAL_SHIFT = 1_000_000;
@@ -216,9 +207,11 @@ export async function storeWorkspaceGaps(
  * records nothing twice. The approval is of the gap's empty machine text,
  * which is what the mark was about, whatever the gap says by now: a mark
  * carried earlier replays, and one that comes after somebody wrote text into
- * the gap is not carried. A mark that cannot be carried (its author is gone
- * or has withdrawn consent, the gap's text has moved on) is reported and
- * stays in its table.
+ * the gap is not carried. Neither is one that people have decided on or
+ * flagged since the gap was stored, when a run stopped before carrying: an
+ * approval added now would count as later than their objection and lift it.
+ * A mark that cannot be carried (its author is gone or has withdrawn
+ * consent, the gap has moved on) is reported and stays in its table.
  */
 async function carryMarks(workspaceId: string, apply: boolean): Promise<StoreGapsReport["marks"]> {
   const marks = await prisma.$queryRaw<
@@ -250,6 +243,21 @@ async function carryMarks(workspaceId: string, apply: boolean): Promise<StoreGap
       continue;
     }
     const command = { workspaceId, spanId: gap.id, userId: mark.userId, idempotencyKey: `gap-mark-${mark.id}` };
+    const mine = { workspaceId, actorKey: mark.userId, idempotencyKey: command.idempotencyKey };
+    const [carriedBefore, workSince] = await Promise.all([
+      Promise.all([
+        prisma.transcriptSpanDecision.count({ where: mine }),
+        prisma.transcriptSpanFlagEvent.count({ where: mine }),
+      ]),
+      Promise.all([
+        prisma.transcriptSpanDecision.count({ where: { spanId: gap.id } }),
+        prisma.transcriptSpanFlagEvent.count({ where: { spanId: gap.id } }),
+      ]),
+    ]);
+    if (carriedBefore[0] + carriedBefore[1] === 0 && workSince[0] + workSince[1] > 0) {
+      result.notCarried.push(`${mark.startSample}: people have decided on the gap since it was stored`);
+      continue;
+    }
     try {
       if (mark.kind === "NOTHING_TO_TRANSCRIBE") {
         await recordDecision({

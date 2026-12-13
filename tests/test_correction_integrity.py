@@ -100,6 +100,7 @@ def workspace(tmp_path: Path) -> tuple[dict, Path]:
             for s in segmentation.spans
         ],
         "gaps": [list(gap) for gap in cs.gap_bounds(segmentation.spans, total_samples)],
+        "misplaced_pieces": 0,
         "bad_revision_hashes": 0,
     }
     return row, root
@@ -175,6 +176,7 @@ def test_equivalent_staged_audio_paths_pass_with_path_mapping(workspace, tmp_pat
         (lambda row, root: row.update(source_chunk_count=5), "chunk count"),
         (lambda row, root: row["segmentation_params"].update(splitGapSamples=1), "parameters"),
         (lambda row, root: row.update(bad_revision_hashes=2), "revisions"),
+        (lambda row, root: row.update(misplaced_pieces=2), "order of the recording"),
         (lambda row, root: row["gaps"].pop(), "stored gaps"),
         (lambda row, root: row["gaps"][-1].__setitem__(1, 1), "stored gaps"),
         (lambda row, root: row["gaps"].append([0, 1]), "stored gaps"),

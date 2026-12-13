@@ -1814,6 +1814,25 @@ async function main() {
       again
     );
 
+    // A run that stopped before carrying a mark, and an objection to the gap
+    // in between: the old "nothing to transcribe" must not come after it.
+    await recordDecision({
+      workspaceId: gapWorkspace.id, spanId: summaries[0].id, userId: bob.id, kind: "DISAPPROVE",
+      expectedRevisionId: summaries[0].currentRevision!.id,
+      playback: { heardFraction: 1, minPlaybackRate: 1, maxPlaybackRate: 1 },
+    });
+    const lateMark = await mark(alice.id, 0, 12, "NOTHING_TO_TRANSCRIBE");
+    const retried = await storeWorkspaceGaps(gapWorkspace.id, seconds(60), { apply: true });
+    const objected = (await loadSpanSummaries(gapWorkspace.id))[0];
+    check(
+      "a mark is not carried onto a gap people have decided on since it was stored",
+      retried.marks.notCarried.length === 1 && retried.marks.approvals === 1 &&
+        objected.summary.approverIds.length === 0 &&
+        (await prisma.transcriptSpanDecision.count({ where: { spanId: summaries[0].id } })) === 1,
+      { marks: retried.marks, state: objected.summary }
+    );
+    await prisma.transcriptGapMarkEvent.delete({ where: { id: lateMark.id } });
+
     // A gap is settled like any piece, and nobody has to listen to it first.
     await recordDecision({
       workspaceId: gapWorkspace.id, spanId: summaries[3].id, userId: bob.id, kind: "APPROVE",

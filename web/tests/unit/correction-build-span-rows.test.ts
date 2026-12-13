@@ -69,6 +69,22 @@ describe("buildSpanRows", () => {
     expect(new Set([gap.id, gap.revisionId, piece.id, piece.revisionId]).size).toBe(4);
   });
 
+  it("accepts a last segment ending up to a second after the audio, and refuses more", () => {
+    // The VAD pads its last window; such a check has no gap after it.
+    const spans = [segment(0, 0, 0, 20, "a"), segment(0, 1, 80, 85, "b")];
+    const rows = buildSpanRows(segmentation(spans), s(84));
+    expect(rows.map((row) => [row.kind, row.startSample, row.endSample])).toEqual([
+      ["SEGMENT", 0, s(20)],
+      ["GAP", s(20), s(80)],
+      ["SEGMENT", s(80), s(85)],
+    ]);
+    expect(() => buildSpanRows(segmentation(spans), s(84) - 1)).toThrow(/after the staged audio/);
+    // Regions that are not this audio's: no eighty-second gap in a minute.
+    expect(() => buildSpanRows(segmentation([segment(0, 0, 80, 85, "b")]), s(60))).toThrow(
+      /after the staged audio/
+    );
+  });
+
   it("adds nothing to a recording without such stretches", () => {
     const rows = buildSpanRows(segmentation([segment(0, 0, 0, 20, "a"), segment(0, 1, 29, 40, "b")]), s(49));
     expect(rows.map((row) => row.kind)).toEqual(["SEGMENT", "SEGMENT"]);

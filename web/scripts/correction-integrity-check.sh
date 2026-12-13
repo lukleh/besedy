@@ -67,7 +67,8 @@ if [ -z "$DB_CONTAINER_ID" ]; then
 fi
 
 # One JSON array of the live workspaces under the data contract, with their
-# spans, their gaps (ADR 0018) and the number of revisions whose text no
+# spans, their gaps (ADR 0018), the number of pieces whose ordinal is not
+# their place in the recording, and the number of revisions whose text no
 # longer matches its hash.
 WORKSPACES_JSON="$(docker exec -i "$DB_CONTAINER_ID" psql -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -tA -c "
   SELECT COALESCE(json_agg(row_to_json(w)), '[]'::json) FROM (
@@ -93,6 +94,13 @@ WORKSPACES_JSON="$(docker exec -i "$DB_CONTAINER_ID" psql -U "$DB_USER" -d "$DB_
         SELECT COALESCE(json_agg(json_build_array(s.start_sample, s.end_sample) ORDER BY s.ordinal), '[]'::json)
         FROM transcript_span s WHERE s.workspace_id = ws.id AND s.kind = 'GAP'
       ) AS gaps,
+      (
+        SELECT COUNT(*) FROM (
+          SELECT s.ordinal, row_number() OVER (ORDER BY s.start_sample) - 1 AS position
+          FROM transcript_span s WHERE s.workspace_id = ws.id
+        ) placed
+        WHERE placed.ordinal <> placed.position
+      ) AS misplaced_pieces,
       (
         SELECT COUNT(*) FROM transcript_span_revision r
         WHERE r.workspace_id = ws.id
