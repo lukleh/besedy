@@ -25,6 +25,8 @@ type Mocked = ReturnType<typeof vi.fn>;
 
 interface SpanSetup {
   id: string;
+  /** A gap between segments (ADR 0018); a segment unless given */
+  kind?: "SEGMENT" | "GAP";
   ordinal: number;
   chunk: number | null;
   regions?: [number, number];
@@ -93,6 +95,7 @@ describe("buildTrainingExport", () => {
     loadSpanSummaries.mockResolvedValue(
       setup.map((span) => ({
         id: span.id,
+        kind: span.kind ?? "SEGMENT",
         ordinal: span.ordinal,
         originalText: span.machineText ?? `machine ${span.id}`,
         currentRevision:
@@ -201,6 +204,21 @@ describe("buildTrainingExport", () => {
     expect(prisma.transcriptSpanDecision.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { revisionId: { in: ["rev-s0", "rev-s1"] }, kind: "APPROVE" } })
     );
+  });
+
+  // A gap is audio the model was never given as speech: approved empty it
+  // would teach silence over a break's chatter, and whatever is typed into
+  // it has no speech regions. It is in no chunk and holds no chunk back.
+  it("leaves gaps out, whatever their state or text", async () => {
+    spans([
+      { id: "g0", kind: "GAP", ordinal: 0, chunk: null, text: "", state: "not_reviewed", approvers: [] },
+      { id: "s0", ordinal: 1, chunk: 0, regions: [0, 0] },
+      { id: "g1", kind: "GAP", ordinal: 2, chunk: null, text: "Dotaz z publika." },
+    ]);
+    const [workspace] = (await buildTrainingExport(CATALOG_ID)).workspaces;
+    expect(workspace.chunks).toHaveLength(1);
+    expect(workspace.chunks[0].eligible).toBe(true);
+    expect(workspace.chunks[0].spans.map((span) => span.spanId)).toEqual(["s0"]);
   });
 
   it("excludes the whole chunk when one span is not done", async () => {

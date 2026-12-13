@@ -215,8 +215,6 @@ requires the named catalog permission.
 | GET | `/api/catalogs/:id/correction/overview` | `correct_transcripts` | Correction across the catalog: every live workspace with its progress, this person's share, its work stage and what readers see, plus the primary recordings nobody has started. Limited to the recordings and released events the caller may see |
 | GET | `/api/catalogs/:id/recordings/:hash/correction/spans` | `correct_transcripts` | Paged spans with derived state |
 | GET | `/api/catalogs/:id/recordings/:hash/correction/strip` | `correct_transcripts` | Every span's position, state and whether it still wants this person, without text, for the strip over the whole recording |
-| GET | `/api/catalogs/:id/recordings/:hash/correction/gaps` | `correct_transcripts` | The stretches of at least 10 s no span covers, each with its current mark (ADR 0017) |
-| POST | `/api/catalogs/:id/recordings/:hash/correction/gaps` | `correct_transcripts` | Mark a stretch as nothing to transcribe or speech missing, or clear its mark |
 | PUT | `/api/catalogs/:id/recordings/:hash/correction/presence` | `correct_transcripts` | The page's heartbeat: the workspace it shows, the span this person is on and whether they have unsaved wording; answers with where the others are, or `WORKSPACE_ARCHIVED` when that workspace is no longer the active one. Advisory, takes no workspace lock |
 | DELETE | `/api/catalogs/:id/recordings/:hash/correction/presence` | `correct_transcripts` | This person left the page showing `?workspace=`; clears nothing when that is not the active workspace |
 | GET | `/api/catalogs/:id/recordings/:hash/correction/spans/:spanId` | `correct_transcripts` | Span history: revisions, decisions, comments |
@@ -226,6 +224,8 @@ requires the named catalog permission.
 | POST | `/api/catalogs/:id/recordings/:hash/correction/publication` | `publish_transcript` | Publish or republish; resumes a publication that stalled |
 | DELETE | `/api/catalogs/:id/recordings/:hash/correction/publication` | `publish_transcript` | Unpublish: withhold the reader transcript and durably restore machine search; retry resumes a pending unpublish |
 | POST | `/api/catalogs/:id/recordings/:hash/correction/publication/recover` | `manage_catalog_config` | Reconcile or roll back a publication |
+
+A check is made of pieces: segments cut from the transcribed speech, and gaps of at least 10 s between them, before the first or after the last (ADR 0018). Both are rows of `transcript_span`, told apart by `kind`, and every route above serves either. A gap has no machine text, words or speech regions; it can be approved without listening, is left out of the training export, and is left out of a published transcript while its text is empty.
 
 A span's state is derived in one SQL query, `spanStatesSql` in `web/src/lib/correction/span-state-sql.ts`. The span listing, the progress and resume figures, the publication check, the overview and the strip all read it, so no second statement of the two-approval rule exists in application code. It is exercised against a real database by `npm run test:correction-smoke`.
 

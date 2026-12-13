@@ -498,20 +498,8 @@
     "gaps": {
       "row": "Bez přepisu · {length}",
       "title": "Mezera bez přepisu",
-      "hint": "Tuhle část nahrávky nepokrývá žádný segment. Poslechněte si ji a řekněte, co v ní je. Přestávka, hovor mimo besedu, hudba nebo ticho se nepřepisují. Pokud tu beseda pokračuje a text chybí, nahlaste chybějící řeč.",
-      "play": "Přehrát mezeru",
-      "pause": "Pozastavit",
-      "resume": "Pokračovat",
-      "position": "Pozice v mezeře",
-      "unmarked": "Neposouzeno",
-      "NOTHING_TO_TRANSCRIBE": "Nic k přepisu",
-      "SPEECH_MISSING": "Chybí řeč",
-      "clear": "Zrušit označení",
-      "marked": "Označeno: {mark}",
-      "markedBy": "Označeno: {mark} ({name})",
-      "markFailed": "Označení se nepodařilo uložit.",
-      "progress": "Mezery bez přepisu: posouzeno {marked} z {total}",
-      "missingCount": "chybí řeč: {count}"
+      "hint": "K této části nahrávky model nic nenapsal. Poslechněte si, co v ní je. Přestávka, hovor mimo besedu, hudba nebo ticho se nepřepisují: potvrďte, že tu není nic k přepisu. Pokud tu beseda pokračuje, dopište text, nebo označte potíž „Chybí přepis“.",
+      "confirm": "Nic k přepisu"
     },
     "flags": {
       "language": "Jazyk",
@@ -520,6 +508,7 @@
       "OTHER_LANGUAGE": "Jiný jazyk",
       "MUSIC_NOISE": "Hudba / šum",
       "CUT_WORD": "Useknuté slovo",
+      "TRANSCRIPTION_MISSING": "Chybí přepis",
       "OTHER": "Něco jiného",
       "EXCLUDE_FROM_TRAINING": "Nepoužít k trénování"
     },

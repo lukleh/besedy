@@ -129,6 +129,11 @@ version, its parameters, text-normalization examples and worked cases.
 (`web/src/lib/correction/segmentation.ts`, used by workspace import). Change
 all three together and bump `SEGMENTATION_VERSION` when the output changes.
 
+The gaps between those spans (ADR 0018) have their own small contract,
+`contracts/correction-gaps.json`: the minimum length and worked cases, checked
+by the same two test files' neighbours (`tests/test_correction_segmentation.py`
+for `gap_bounds`, `web/tests/unit/correction-gaps.test.ts` for `computeGaps`).
+
 ### Correction Test Recordings and Training Export
 
 Each catalog lists the audio hashes set aside for testing a fine-tuned model
@@ -382,11 +387,11 @@ authoritative for work in progress; the rendered artifacts are immutable files.
 | Table                         | Purpose                                                            |
 | ----------------------------- | ------------------------------------------------------------------ |
 | `transcript_workspace`        | One correction over a frozen machine source, plus its two pointers, its segmentation and its staged audio |
-| `transcript_span`             | A run of VAD regions inside one decoded chunk, with fixed boundaries, its machine words and a current revision |
+| `transcript_span`             | One piece of a check with fixed boundaries and a current revision: a segment (a run of VAD regions inside one decoded chunk, with its machine words) or a gap of at least 10 s between segments (ADR 0018) |
 | `transcript_span_revision`    | Immutable normalized text, chained to its predecessor, with its origin and guide revision |
 | `transcript_span_decision`    | Immutable approve / disapprove / withdraw by one person, with how much of the span they heard |
 | `transcript_span_flag_event`  | Immutable set / clear of one flag on a span's audio                 |
-| `transcript_gap_mark_event`   | Immutable mark / clear of a stretch no span covers: nothing to transcribe or speech missing (ADR 0017) |
+| `transcript_gap_mark_event`   | Retired (ADR 0018): marks made on gaps before they were pieces. Read only by `npm run correction:store-gaps`; dropped with that tool after the cutover |
 | `transcript_contributor_consent` | A person's acceptance of the contributor terms, with the text they saw |
 | `transcript_workspace_presence` | Who has a workspace open now and on which span; advisory, expires on its own, not correction data |
 | `transcript_span_comment`     | Optional discussion, recording the revision its author saw         |
@@ -447,6 +452,40 @@ workspace live (ADR 0016). A workspace that holds text, decisions, comments or
 flags by people is replaced only when the call also sets `archiveHumanWork`;
 otherwise it answers `WORKSPACE_HAS_WORK`.
 
+#### Storing the gaps of existing checks (ADR 0018 cutover)
+
+A workspace started before gaps were pieces has none stored. After the
+migration `20261213150000_correction_gap_pieces` is applied, store them once:
+
+```bash
+cd web
+DATABASE_URL=... npm run correction:store-gaps              # reports, writes nothing
+DATABASE_URL=... npm run correction:store-gaps -- --apply
+```
+
+It prints one JSON line per live workspace (`stored`, `already_stored`,
+`no_gaps` or `failed`) and exits 1 when any workspace could not be handled. It
+reads each workspace's staged audio at its recorded path for the audio's
+length and refuses a file that is not the recorded size; `--map-path FROM=TO`
+rewrites a leading directory where this machine sees it elsewhere, and
+`--workspace <id>` limits the run to one workspace. Run it where the staged
+audio is readable, with the Node version the web app is built with and a
+`DATABASE_URL` that reaches the database from there (the web env file's host
+name resolves only inside the Compose network). A workspace with a
+publication in progress is reported as `failed` and converted by the next
+run. A second
+run changes nothing. Per workspace, in one transaction under the workspace
+lock, it inserts the gap rows with an empty machine revision, renumbers
+`ordinal` over all pieces in the order of the recording, and updates the
+workspace's piece count and duration; it commits only if the result is in
+order with the same segments. Marks made on gaps before they were pieces
+(`transcript_gap_mark_event`) are not converted: each line lists the ones
+still standing as `oldMarks`, with their place, kind and author, for a person
+to say again on the gap. Until it has run, a live check shows its segments only, and the
+nightly integrity check reports the missing gaps. Take a database backup
+first, as before any deploy. The tool and the retired table are removed once
+no live workspace is left without stored gaps.
+
 Two more guards keep the correction data as it was recorded:
 
 - `web/tests/unit/correction-migration-guard.test.ts` fails on any migration
@@ -461,7 +500,9 @@ Two more guards keep the correction data as it was recorded:
 - `web/scripts/correction-integrity-check.sh`, run nightly from the host's
   cron, checks every live workspace: the frozen source against its
   fingerprint, the stored spans and their original text against a fresh
-  segmentation of it, the staged
+  segmentation of it, the stored gaps against the ones between those spans
+  in the staged audio, every piece's ordinal against its place in the
+  recording, the staged
   audio's size (and its SHA-256 on one night a week per workspace,
   `AUDIO_HASH_EVERY_DAYS`), the manifest, and every revision against its text
   hash. An unsupported segmentation version fails and requires migration.

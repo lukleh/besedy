@@ -81,6 +81,7 @@ const WORKSPACE = {
 function span(ordinal: number, overrides: Partial<Record<string, unknown>> = {}) {
   return {
     id: `span-${ordinal}`,
+    kind: "SEGMENT",
     ordinal,
     startSeconds: ordinal * 10,
     endSeconds: ordinal * 10 + 10,
@@ -1221,7 +1222,7 @@ describe("CorrectionSurface", () => {
 
   it("picks the next waiting segment after the decided one, wrapping round and never itself", () => {
     const strip = [0, 1, 2, 3].map((i) => ({
-      spanId: `span-${i}`, ordinal: i, startSeconds: i * 10, endSeconds: i * 10 + 10,
+      spanId: `span-${i}`, kind: "SEGMENT" as const, ordinal: i, startSeconds: i * 10, endSeconds: i * 10 + 10,
       state: "not_reviewed" as const, wantsMe: i === 1 || i === 3,
     }));
     expect(nextWaitingSpan(strip, { spanId: "span-1", ordinal: 1 })?.spanId).toBe("span-3");
@@ -1231,7 +1232,7 @@ describe("CorrectionSurface", () => {
 
   it("passes over a segment somebody is editing while anything else waits", () => {
     const strip = [0, 1, 2, 3].map((i) => ({
-      spanId: `span-${i}`, ordinal: i, startSeconds: i * 10, endSeconds: i * 10 + 10,
+      spanId: `span-${i}`, kind: "SEGMENT" as const, ordinal: i, startSeconds: i * 10, endSeconds: i * 10 + 10,
       state: "not_reviewed" as const, wantsMe: i > 0,
     }));
     const from = { spanId: "span-0", ordinal: 0 };
@@ -1897,140 +1898,100 @@ describe("CorrectionSurface", () => {
   });
 });
 
-describe("CorrectionSurface stretches without text", () => {
-  const gap = {
-    startSample: 160000,
-    endSample: 480000,
-    startSeconds: 10,
-    endSeconds: 30,
-    mark: null as null | { kind: string; actorKey: string; name: string | null; markedAt: string },
-  };
+describe("CorrectionSurface gaps as pieces (ADR 0018)", () => {
+  // A gap is a piece like a segment: same list, same pane, same buttons. It
+  // has no machine text, no speech regions and nothing to follow while
+  // listening.
+  const gap = (overrides: Partial<Record<string, unknown>> = {}) =>
+    span(1, {
+      kind: "GAP",
+      startSeconds: 10,
+      endSeconds: 130,
+      originalText: "",
+      text: "",
+      speechRegions: [],
+      state: "not_reviewed",
+      approverIds: [],
+      ...overrides,
+    });
 
-  function serveWithGap() {
-    const spans = [span(0), span(1, { startSeconds: 30, endSeconds: 40, speechRegions: [[480000, 640000]] })];
+  function serve(pieces: ReturnType<typeof span>[]) {
     fetchJsonMock.mockImplementation(async (input, init) => {
       const url = String(input);
       if (url.endsWith("/strip")) return {
         workspaceId: WORKSPACE.id,
-        spans: spans.map((s) => ({
-          spanId: s.id, ordinal: s.ordinal, startSeconds: s.startSeconds, endSeconds: s.endSeconds,
+        spans: pieces.map((s) => ({
+          spanId: s.id, kind: s.kind, ordinal: s.ordinal, startSeconds: s.startSeconds, endSeconds: s.endSeconds,
           state: s.state, wantsMe: true,
         })),
       };
-      if (url.endsWith("/gaps") && init?.method === "POST") {
-        const body = JSON.parse(String(init.body)) as { kind: string | null };
-        gap.mark = body.kind ? { kind: body.kind, actorKey: "user-1", name: "Jana", markedAt: "2026-12-13T10:00:00.000Z" } : null;
-        return { startSample: gap.startSample, mark: gap.mark, replayed: false, changed: true };
-      }
-      if (url.endsWith("/gaps")) return { workspaceId: WORKSPACE.id, gaps: [gap] };
-      if (url.includes("/spans?offset=0")) return page(0, 2, 2, spans);
+      if (url.includes("/spans?offset=0")) return page(0, pieces.length, pieces.length, pieces);
       if (/\/spans\/span-\d+$/.test(url)) return { spanId: "x", history: [] };
+      if (init?.method === "POST") return { spanId: "span-1", revisionId: "rev-1-1", state: "needs_second_approval", approverIds: ["user-1"], disapproverIds: [], replayed: false };
       throw new Error(`unexpected ${url}`);
     });
   }
 
-  beforeEach(() => {
-    gap.mark = null;
+  it("lists a gap in its place and opens it in the same pane as a segment", async () => {
+    serve([span(0), gap(), span(2, { startSeconds: 130, endSeconds: 140 })]);
+    renderSurface(null);
+    await screen.findByDisplayValue("machine 0");
+
+    const rows = [...document.querySelectorAll<HTMLButtonElement>("aside button[data-kind]")];
+    expect(rows.map((row) => row.dataset.kind)).toEqual(["SEGMENT", "GAP", "SEGMENT"]);
+    expect(rows[1]).toHaveTextContent("gaps.row");
+    expect(screen.getByTestId("correction-strip-no-text")).toBeInTheDocument();
+
+    await userEvent.click(rows[1]);
+    expect(await screen.findByTestId("correction-gap-label")).toHaveTextContent("gaps.title");
+    expect(screen.getByTestId("correction-empty-span")).toHaveTextContent("gaps.hint");
+    // The same editor as a segment has, with nothing in it.
+    expect(screen.getAllByRole("textbox")[0]).toHaveValue("");
+    expect(lastPlayerProps().playbackRange).toEqual({ start: 10, end: 130 });
   });
 
-  it("shows the stretch between its segments, plays it and records what it is", async () => {
-    serveWithGap();
-    renderSurface({ spanId: "span-0", ordinal: 0 });
-    const row = await screen.findByTestId("correction-gap-row");
-    // In time order: after the first segment, before the second.
-    const order = Array.from(row.parentElement!.children).flatMap((el) =>
-      el === row ? ["gap"] : el.textContent?.includes("machine 0") ? ["0"] : el.textContent?.includes("machine 1") ? ["1"] : []
-    );
-    expect(order).toEqual(["0", "gap", "1"]);
-    expect(screen.getByTestId("correction-gap-progress")).toHaveTextContent("gaps.progress");
+  it("lets a gap be approved without listening and reports what was heard of it", async () => {
+    serve([span(0), gap()]);
+    renderSurface({ spanId: "span-1", ordinal: 1 });
+    await screen.findByTestId("correction-gap-label");
 
-    await userEvent.click(row);
-    expect(await screen.findByTestId("correction-gap-panel")).toBeInTheDocument();
-    expect(screen.queryByDisplayValue("machine 0")).not.toBeInTheDocument();
-    expect(lastPlayerProps()).toMatchObject({ playbackRange: { start: 10, end: 30 }, seekTo: 10, autoPlayOnSeek: false });
+    const approve = screen.getByTestId("correction-approve");
+    expect(approve).toBeEnabled();
+    expect(approve).toHaveTextContent("gaps.confirm");
+    expect(screen.queryByText("listenBeforeApprove")).not.toBeInTheDocument();
+    // The meter measures the gap itself, which has no speech regions.
+    expect(screen.getByTestId("correction-heard")).toHaveAttribute("data-heard", "0.00");
 
-    await userEvent.click(screen.getByRole("button", { name: "play" }));
-    expect(lastPlayerProps()).toMatchObject({ seekTo: 10, playbackEnd: 30, autoPlayOnSeek: true });
-
-    await userEvent.click(screen.getByRole("button", { name: "NOTHING_TO_TRANSCRIBE" }));
+    await userEvent.click(approve);
     await waitFor(() =>
-      expect(fetchJsonMock).toHaveBeenCalledWith(
-        expect.stringMatching(/\/correction\/gaps$/),
-        expect.objectContaining({ method: "POST" })
-      )
+      expect(fetchJsonMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1)
     );
-    const posted = fetchJsonMock.mock.calls.find(([, init]) => init?.method === "POST")!;
-    expect(JSON.parse(String(posted[1]!.body))).toMatchObject({ startSample: 160000, kind: "NOTHING_TO_TRANSCRIBE" });
-    expect(await screen.findByTestId("correction-gap-mark")).toHaveTextContent("markedBy");
-    expect(screen.getByRole("button", { name: "NOTHING_TO_TRANSCRIBE" })).toBeDisabled();
-
-    // The segment underneath comes back with a click, positioned on itself.
-    await userEvent.click(screen.getByText("machine 0", { selector: "span" }));
-    expect(await screen.findByDisplayValue("machine 0")).toBeInTheDocument();
-    expect(screen.queryByTestId("correction-gap-panel")).not.toBeInTheDocument();
-    expect(lastPlayerProps()).toMatchObject({ playbackRange: { start: 0, end: 10 }, seekTo: 0 });
-    // Its text box was unmounted under the stretch; it has the focus again.
-    await waitFor(() => expect(screen.getByDisplayValue("machine 0")).toHaveFocus());
+    const [, init] = fetchJsonMock.mock.calls.find(([, init]) => init?.method === "POST")!;
+    expect(JSON.parse(String(init!.body)).playback).toMatchObject({ heardFraction: 0 });
   });
 
-  it("brings the list to a stretch clicked on the bar, on a page that was not loaded", async () => {
-    const trailing = { startSample: 2500 * 16000, endSample: 2530 * 16000, startSeconds: 2500, endSeconds: 2530, mark: null };
-    fetchJsonMock.mockImplementation(async (input) => {
-      const url = String(input);
-      if (url.endsWith("/strip")) return {
-        workspaceId: WORKSPACE.id,
-        spans: Array.from({ length: 250 }, (_, ordinal) => ({
-          spanId: `span-${ordinal}`, ordinal, startSeconds: ordinal * 10, endSeconds: ordinal * 10 + 10,
-          state: "not_reviewed", wantsMe: true,
-        })),
-      };
-      if (url.endsWith("/gaps")) return { workspaceId: WORKSPACE.id, gaps: [trailing] };
-      if (url.includes("/spans?offset=200")) return page(200, 50, 250);
-      if (url.includes("/spans?offset=0")) return page(0, 200, 250);
-      if (/\/spans\/span-\d+$/.test(url)) return { spanId: "x", history: [] };
-      throw new Error(`unexpected ${url}`);
-    });
-    renderSurface({ spanId: "span-0", ordinal: 0 });
-    expect(await screen.findByDisplayValue("machine 0")).toBeInTheDocument();
-    // The stretch follows the last segment, which the first page does not hold.
-    expect(screen.queryByTestId("correction-gap-row")).not.toBeInTheDocument();
-    const piece = await waitFor(() => {
-      const found = screen.getByTestId("correction-strip").querySelector<HTMLButtonElement>("button[data-gap-start]");
-      expect(found).not.toBeNull();
-      return found!;
-    });
+  it("still asks for listening on a segment the model wrote nothing for", async () => {
+    serve([span(0, { originalText: "", text: "", state: "not_reviewed", approverIds: [] })]);
+    renderSurface(null);
+    await screen.findByTestId("correction-empty-span");
 
-    await userEvent.click(piece);
-    expect(await screen.findByTestId("correction-gap-panel")).toBeInTheDocument();
-    expect(await screen.findByTestId("correction-gap-row")).toBeInTheDocument();
-    expect(screen.getByText("machine 249", { selector: "span" })).toBeInTheDocument();
-    // The audio stays on the stretch, not on the segment that loaded under it.
-    expect(lastPlayerProps()).toMatchObject({ playbackRange: { start: 2500, end: 2530 }, seekTo: 2500, autoPlayOnSeek: false });
-    expect(screen.queryByDisplayValue("machine 249")).not.toBeInTheDocument();
-
-    // That segment is one click away.
-    await userEvent.click(screen.getByText("machine 249", { selector: "span" }));
-    expect(await screen.findByDisplayValue("machine 249")).toBeInTheDocument();
-    expect(lastPlayerProps()).toMatchObject({ seekTo: 2490 });
+    expect(screen.getByTestId("correction-empty-span")).toHaveTextContent("emptySpan.hint");
+    expect(screen.queryByTestId("correction-gap-label")).not.toBeInTheDocument();
+    expect(screen.getByTestId("correction-approve")).toBeDisabled();
   });
 
-  it("says why a mark was refused", async () => {
-    serveWithGap();
-    const reads = fetchJsonMock.getMockImplementation()!;
-    fetchJsonMock.mockImplementation(async (input, init) => {
-      if (init?.method === "POST") {
-        throw new ApiError("This correction workspace has been archived", 409, { code: "WORKSPACE_ARCHIVED" });
-      }
-      return reads(input, init);
-    });
-    renderSurface({ spanId: "span-0", ordinal: 0 });
-    await userEvent.click(await screen.findByTestId("correction-gap-row"));
-    await userEvent.click(screen.getByRole("button", { name: "SPEECH_MISSING" }));
-    await waitFor(() =>
-      expect(mocks.toast).toHaveBeenCalledWith(
-        expect.objectContaining({ description: "This correction workspace has been archived", variant: "destructive" })
-      )
-    );
-    expect(screen.queryByTestId("correction-gap-mark")).not.toBeInTheDocument();
+  it("offers the transcription-missing flag and shows it in the list", async () => {
+    serve([
+      span(0),
+      gap({
+        flags: [{ kind: "TRANSCRIPTION_MISSING", languageCode: null, comment: null, actorKey: "user-9", setAt: "2026-12-13T10:00:00.000Z" }],
+      }),
+    ]);
+    renderSurface({ spanId: "span-1", ordinal: 1 });
+    await screen.findByTestId("correction-gap-label");
+
+    expect(screen.getByTestId("correction-transcription-missing")).toHaveTextContent("flags.TRANSCRIPTION_MISSING");
+    // The flags panel opens by itself on a piece that carries a flag.
+    expect(screen.getByRole("button", { name: /flags\.TRANSCRIPTION_MISSING/ })).toBeInTheDocument();
   });
 });

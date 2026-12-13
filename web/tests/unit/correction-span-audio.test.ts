@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { regionIndexAt, spanAudioRegions } from "@/components/correction/correction-span-audio";
 import { spanViewSchema, type SpanView } from "@/components/correction/correction-types";
+import { listenRegionsInSeconds } from "@/lib/correction/playback-coverage";
 import { regionIndexForMidpoint } from "@/lib/correction/segmentation";
 
 function span(overrides: Partial<SpanView>): SpanView {
   return {
     id: "span-1",
+    kind: "SEGMENT",
     ordinal: 0,
     startSeconds: 10,
     endSeconds: 27,
@@ -68,10 +70,20 @@ describe("current correction span contract", () => {
     expect(spanViewSchema.safeParse(response).success).toBe(false);
   });
 
-  it("requires recorded speech regions", () => {
+  it("requires recorded speech regions of a segment, and none of a gap", () => {
     expect(spanViewSchema.safeParse(span({ speechRegions: [] })).success).toBe(false);
     expect(spanViewSchema.safeParse({ ...span({}), speechRegions: null }).success).toBe(false);
     expect(spanViewSchema.safeParse(span({})).success).toBe(true);
+    expect(spanViewSchema.safeParse(span({ kind: "GAP", speechRegions: [], machineWords: [] })).success).toBe(true);
+    expect(spanViewSchema.safeParse(span({ kind: "GAP" })).success).toBe(false);
+    const withoutKind: Record<string, unknown> = span({});
+    delete withoutKind.kind;
+    expect(spanViewSchema.safeParse(withoutKind).success).toBe(false);
+  });
+
+  it("measures listening against a segment's speech and the whole of a gap", () => {
+    expect(listenRegionsInSeconds(span({}))).toEqual([[10, 18.6], [19.2, 27.4]]);
+    expect(listenRegionsInSeconds(span({ kind: "GAP", speechRegions: [], machineWords: [] }))).toEqual([[10, 27]]);
   });
 });
 

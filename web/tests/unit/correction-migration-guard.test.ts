@@ -39,6 +39,7 @@ const PROTECTED_TYPES = [
   'TranscriptDecisionKind',
   'TranscriptWorkspaceStatus',
   'TranscriptGapMarkKind',
+  'TranscriptSpanKind',
 ];
 
 function stripComments(sql: string): string {

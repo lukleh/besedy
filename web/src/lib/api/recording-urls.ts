@@ -154,10 +154,6 @@ export function buildCorrectionStripUrl(catalogId: string, hash: string): string
   return `${buildCorrectionUrl(catalogId, hash)}/strip`;
 }
 
-export function buildCorrectionGapsUrl(catalogId: string, hash: string): string {
-  return `${buildCorrectionUrl(catalogId, hash)}/gaps`;
-}
-
 export function buildCorrectionPresenceUrl(catalogId: string, hash: string): string {
   return `${buildCorrectionUrl(catalogId, hash)}/presence`;
 }

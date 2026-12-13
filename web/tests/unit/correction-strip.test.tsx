@@ -8,9 +8,16 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));
 
-function strip(ordinal: number, start: number, end: number, state: StripSpan["state"]): StripSpan {
+function strip(
+  ordinal: number,
+  start: number,
+  end: number,
+  state: StripSpan["state"],
+  kind: StripSpan["kind"] = "SEGMENT"
+): StripSpan {
   return {
     spanId: `span-${ordinal}`,
+    kind,
     ordinal,
     startSeconds: start,
     endSeconds: end,
@@ -133,41 +140,37 @@ describe("CorrectionStrip", () => {
     expect(pieces().map((piece) => piece.style.width)).toEqual(["10%", "10%"]);
   });
 
-  it("draws stretches without text in their own colour, as long as the recording", async () => {
-    const gap = (start: number, end: number) => ({
-      startSample: start * 16000, endSample: end * 16000, startSeconds: start, endSeconds: end, mark: null,
-    });
-    const gaps = [gap(10, 40), gap(50, 100)];
+  it("draws a gap nobody has looked at in its own colour, and a decided one by its state", async () => {
+    const spans = [
+      strip(0, 0, 10, "done"),
+      strip(1, 10, 40, "not_reviewed", "GAP"),
+      strip(2, 40, 50, "not_reviewed"),
+      strip(3, 50, 80, "needs_second_approval", "GAP"),
+      strip(4, 80, 100, "done", "GAP"),
+    ];
     const onJump = vi.fn();
-    const onJumpGap = vi.fn();
-    render(
-      <CorrectionStrip
-        spans={[strip(0, 0, 10, "done"), strip(1, 40, 50, "not_reviewed")]}
-        selectedOrdinal={null}
-        gaps={gaps}
-        openGapStartSample={gaps[1].startSample}
-        onJump={onJump}
-        onJumpGap={onJumpGap}
-      />
-    );
-    const drawn = [...screen.getByTestId("correction-strip").querySelectorAll<HTMLButtonElement>("button[data-gap-start]")];
-    // The stretch after the last segment makes the bar 100 s long.
-    expect(drawn.map((piece) => piece.style.width)).toEqual(["30%", "50%"]);
-    expect(drawn.every((piece) => piece.className.includes("bg-violet-400"))).toBe(true);
-    // Above unchecked and finished segments, below a single approval.
-    const gapLayer = Number(/\bz-\[(\d+)\]/.exec(drawn[0].className)?.[1]);
-    expect(gapLayer).toBeGreaterThan(10);
-    expect(gapLayer).toBeLessThan(20);
+    render(<CorrectionStrip spans={spans} selectedOrdinal={3} onJump={onJump} />);
+    const drawn = pieces();
+    // The gap after the last segment makes the bar as long as the recording.
+    expect(drawn.map((piece) => piece.style.width)).toEqual(["10%", "30%", "10%", "30%", "20%"]);
+    expect(drawn.map((piece) => piece.dataset.kind)).toEqual(["SEGMENT", "GAP", "SEGMENT", "GAP", "GAP"]);
+    expect(drawn[1].className).toContain("bg-violet-400");
+    expect(drawn[3].className).toContain("bg-amber-500");
+    expect(drawn[4].className).toContain("bg-emerald-600");
+    expect(drawn[2].className).not.toContain("bg-violet-400");
+    // Above unchecked and finished pieces, below a single approval.
+    const gapLayer = Number(/\bz-\[(\d+)\]/.exec(drawn[1].className)?.[1]);
+    expect(gapLayer).toBeGreaterThan(layer(drawn[2]));
+    expect(gapLayer).toBeLessThan(layer(drawn[3]));
     expect(screen.getByTestId("correction-strip-no-text")).toHaveTextContent("no_text");
-    // The cursor stands on the open stretch.
+    // The cursor stands on the selected gap like on any piece.
     expect(screen.getByTestId("correction-strip-marker").style.left).toBe("50%");
 
-    await userEvent.click(drawn[0]);
-    expect(onJumpGap).toHaveBeenCalledWith(gaps[0]);
-    expect(onJump).not.toHaveBeenCalled();
+    await userEvent.click(drawn[1]);
+    expect(onJump).toHaveBeenCalledWith(spans[1]);
   });
 
-  it("names no fifth type in a recording without such stretches", () => {
+  it("names no fifth type in a recording without gaps", () => {
     render(<CorrectionStrip spans={[strip(0, 0, 10, "done")]} selectedOrdinal={null} onJump={() => {}} />);
     expect(screen.queryByTestId("correction-strip-no-text")).not.toBeInTheDocument();
     expect(screen.getByRole("group", { name: "label" }).className).not.toMatch(/rounded/);

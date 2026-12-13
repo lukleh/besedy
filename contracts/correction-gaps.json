@@ -1,0 +1,30 @@
+{
+  "description": "Gaps between correction spans (ADR 0018): at least minGapSamples of the staged 16 kHz audio that no span covers, before the first span, between two, or after the last. besedy/lib/correction_segmentation.py (gap_bounds, read by the nightly integrity check) and web/src/lib/correction/gaps.ts (computeGaps, read when a workspace is started) must both turn every case's spans into its expected gaps; tests/test_correction_segmentation.py and web/tests/unit/correction-gaps.test.ts check that. Spans and gaps are [startSample, endSample].",
+  "minGapSamples": 160000,
+  "cases": [
+    {
+      "name": "before, between and after",
+      "spans": [[192000, 320000], [320000, 400000], [640000, 720000]],
+      "totalSamples": 960000,
+      "expected": [[0, 192000], [400000, 640000], [720000, 960000]]
+    },
+    {
+      "name": "exactly the minimum is a gap, one sample less is not",
+      "spans": [[0, 160000], [320000, 480000], [639999, 800000]],
+      "totalSamples": 959999,
+      "expected": [[160000, 320000]]
+    },
+    {
+      "name": "no gaps",
+      "spans": [[16000, 320000], [336000, 640000]],
+      "totalSamples": 700000,
+      "expected": []
+    },
+    {
+      "name": "a recording without spans is one gap",
+      "spans": [],
+      "totalSamples": 240000,
+      "expected": [[0, 240000]]
+    }
+  ]
+}

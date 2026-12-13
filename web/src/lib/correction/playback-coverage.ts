@@ -128,3 +128,14 @@ export function speechRegionsInSeconds(
 ): [number, number][] {
   return span.speechRegions.map(([start, end]) => [start / sampleRate, end / sampleRate]);
 }
+
+/**
+ * What listening to a piece is measured against: a segment's speech, or the
+ * whole of a gap, which has no speech regions (ADR 0018).
+ */
+export function listenRegionsInSeconds(
+  span: { kind: "SEGMENT" | "GAP"; speechRegions: number[][]; startSeconds: number; endSeconds: number },
+  sampleRate = 16000
+): [number, number][] {
+  return span.kind === "GAP" ? [[span.startSeconds, span.endSeconds]] : speechRegionsInSeconds(span, sampleRate);
+}

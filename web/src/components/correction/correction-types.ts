@@ -10,8 +10,12 @@ export const spanStateSchema = z.enum([
 
 export type SpanState = z.infer<typeof spanStateSchema>;
 
+/** ADR 0018: a piece is a segment, or a gap between segments. */
+export const spanKindSchema = z.enum(["SEGMENT", "GAP"]);
+
 export const spanViewSchema = z.object({
   id: z.string(),
+  kind: spanKindSchema,
   ordinal: z.number(),
   startSeconds: z.number(),
   endSeconds: z.number(),
@@ -25,12 +29,21 @@ export const spanViewSchema = z.object({
   commentCount: z.number(),
   lastEditedById: z.string().nullable(),
   lastEditedAt: z.string().nullable(),
-  /** ADR 0012 speech regions in samples */
-  speechRegions: z.array(z.array(z.number())).min(1),
+  /** ADR 0012 speech regions in samples; a segment has some, a gap none */
+  speechRegions: z.array(z.array(z.number())),
   flags: z
     .array(
       z.object({
-        kind: z.enum(["UNCLEAR", "OVERLAP", "OTHER_LANGUAGE", "MUSIC_NOISE", "CUT_WORD", "OTHER", "EXCLUDE_FROM_TRAINING"]),
+        kind: z.enum([
+          "UNCLEAR",
+          "OVERLAP",
+          "OTHER_LANGUAGE",
+          "MUSIC_NOISE",
+          "CUT_WORD",
+          "OTHER",
+          "EXCLUDE_FROM_TRAINING",
+          "TRANSCRIPTION_MISSING",
+        ]),
         languageCode: z.string().nullable(),
         comment: z.string().nullable(),
         actorKey: z.string(),
@@ -39,6 +52,9 @@ export const spanViewSchema = z.object({
     ),
   machineWords: z
     .array(z.object({ word: z.string(), start: z.number(), end: z.number() })),
+}).refine((span) => (span.kind === "GAP") === (span.speechRegions.length === 0), {
+  message: "A segment has speech regions and a gap has none",
+  path: ["speechRegions"],
 });
 
 export type SpanView = z.infer<typeof spanViewSchema>;
@@ -174,6 +190,7 @@ export type SpanHistory = z.infer<typeof spanHistorySchema>;
 
 export const stripSpanSchema = z.object({
   spanId: z.string(),
+  kind: spanKindSchema,
   ordinal: z.number(),
   startSeconds: z.number(),
   endSeconds: z.number(),
@@ -187,27 +204,6 @@ export type StripSpan = z.infer<typeof stripSpanSchema>;
 export const spanStripSchema = z.object({
   workspaceId: z.string(),
   spans: z.array(stripSpanSchema),
-});
-
-export const gapMarkKindSchema = z.enum(["NOTHING_TO_TRANSCRIBE", "SPEECH_MISSING"]);
-export type GapMarkKind = z.infer<typeof gapMarkKindSchema>;
-
-/** A stretch no span covers, with its current mark (ADR 0017). */
-export const gapSchema = z.object({
-  startSample: z.number(),
-  endSample: z.number(),
-  startSeconds: z.number(),
-  endSeconds: z.number(),
-  mark: z
-    .object({ kind: gapMarkKindSchema, actorKey: z.string(), name: z.string().nullable(), markedAt: z.string() })
-    .nullable(),
-});
-
-export type GapView = z.infer<typeof gapSchema>;
-
-export const gapListSchema = z.object({
-  workspaceId: z.string(),
-  gaps: z.array(gapSchema),
 });
 
 export const presentPersonSchema = z.object({

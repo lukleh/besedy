@@ -5,6 +5,7 @@ import { REQUIRED_APPROVALS, type SpanState } from "@/lib/correction/span-state"
 export interface SpanStateRow {
   span_id: string;
   workspace_id: string;
+  kind: "SEGMENT" | "GAP";
   ordinal: number;
   start_seconds: number;
   end_seconds: number;
@@ -49,6 +50,7 @@ export function spanStatesSql(
     SELECT
       s.id AS span_id,
       s.workspace_id AS workspace_id,
+      s.kind AS kind,
       s.ordinal AS ordinal,
       s.start_seconds AS start_seconds,
       s.end_seconds AS end_seconds,

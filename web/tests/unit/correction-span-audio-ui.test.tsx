@@ -9,6 +9,7 @@ import messages from "../../messages/en.json";
 
 const SPAN: SpanView = {
   id: "span-1",
+  kind: "SEGMENT",
   ordinal: 0,
   startSeconds: 10,
   endSeconds: 27,
@@ -80,6 +81,22 @@ function setup(
 }
 
 describe("CorrectionSpanAudio controls", () => {
+  it("has no speech regions to step through or draw for a gap", () => {
+    setup({}, false, {
+      span: { ...SPAN, kind: "GAP", originalText: "", text: "", speechRegions: [], machineWords: [] },
+    });
+    expect(screen.getByRole("slider", { name: "Position in segment" })).toHaveAttribute("aria-valuemax", "27");
+    expect(screen.queryByRole("button", { name: "Repeat part" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("correction-region")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("correction-speech-without-text")).not.toBeInTheDocument();
+  });
+
+  it("steps through the speech regions of a segment", () => {
+    setup();
+    expect(screen.getByRole("button", { name: "Repeat part" })).toBeInTheDocument();
+    expect(screen.getAllByTestId("correction-region")).not.toHaveLength(0);
+  });
+
   it("shows a local clock while the accessible timeline uses absolute segment bounds", () => {
     const { publish } = setup();
     const timeline = screen.getByRole("slider", { name: "Position in segment" });

@@ -183,6 +183,7 @@ export async function findNextSpan(
 
 export interface StripSpan {
   spanId: string;
+  kind: "SEGMENT" | "GAP";
   ordinal: number;
   startSeconds: number;
   endSeconds: number;
@@ -200,6 +201,7 @@ export async function loadSpanStrip(
     StripSpan[]
   >(Prisma.sql`
     SELECT span_id AS "spanId",
+           kind,
            ordinal,
            start_seconds AS "startSeconds",
            end_seconds AS "endSeconds",
