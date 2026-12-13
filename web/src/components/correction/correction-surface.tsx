@@ -1150,7 +1150,8 @@ export function CorrectionSurface({
       <aside ref={listRef} className="max-h-[70vh] space-y-1 overflow-y-auto rounded-lg border p-2">
         {stripSpans && (
           <p
-            className="sticky top-0 z-10 -mx-2 -mt-2 mb-1 border-b bg-background p-2 text-sm font-medium"
+            // Sticks over the list's own padding, so no row shows above it.
+            className="sticky -top-2 z-10 -mx-2 -mt-2 mb-1 border-b bg-background p-2 text-sm font-medium"
             data-testid="correction-waiting-count"
           >
             {waitingIds.size > 0 ? t("waitingForYou", { count: waitingIds.size }) : t("nothingLeft")}

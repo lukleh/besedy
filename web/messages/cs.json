@@ -498,7 +498,7 @@
     "gaps": {
       "row": "Bez přepisu · {length}",
       "title": "Mezera bez přepisu",
-      "hint": "K této části nahrávky model nic nenapsal. Poslechněte si, co v ní je. Přestávka, hovor mimo besedu, hudba nebo ticho se nepřepisují: potvrďte, že tu není nic k přepisu. Pokud tu beseda pokračuje, dopište text, nebo označte potíž „Chybí přepis“.",
+      "hint": "K této části nahrávky model nic nenapsal. Poslechněte si, co v ní je. Přestávka, hovor mimo besedu, hudba nebo ticho se nepřepisují: potvrďte, že tu není nic k přepisu. Pokud tu beseda pokračuje, dopište text, nebo přes Nahlásit problém označte „Chybí přepis“.",
       "confirm": "Nic k přepisu"
     },
     "flags": {
@@ -540,11 +540,11 @@
     "disapproveHint": "Když je text špatně a nedokážete ho opravit. Ostatní uvidí vaši poznámku. Pozdější schválení kýmkoli neschválení zruší.",
     "disapproveEditedHint": "Nejdřív změnu uložte, nebo ji zahoďte.",
     "sendNote": "Poslat jen poznámku",
-    "flagAudio": "Problém se zvukem",
-    "flagAudioHint": "Co je se zvukem špatně?",
+    "flagAudio": "Nahlásit problém",
+    "flagAudioHint": "Co je tu špatně?",
     "noteOptional": "Chcete něco doplnit? (nepovinné)",
     "noteAudioProblem": "Popište problém vlastními slovy (nepovinné)",
-    "flagAudioChoose": "Vyberte, co je se zvukem špatně, nebo Problém se zvukem zavřete."
+    "flagAudioChoose": "Vyberte, co je tu špatně, nebo Nahlásit problém zavřete."
   },
   "metadata": {
     "title": "Metadata",

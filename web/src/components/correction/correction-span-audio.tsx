@@ -326,23 +326,26 @@ export function CorrectionSpanAudio({
         </p>
       )}
 
-      <div className="relative h-6 rounded bg-muted" aria-hidden="true">
-        {regions.map((region, index) => (
-          <button
-            key={index}
-            type="button"
-            tabIndex={-1}
-            title={region.wordCount === 0 ? t("speechWithoutText") : undefined}
-            onClick={() => onPlayRange(region.start, region.end)}
-            className={`absolute top-1 bottom-1 rounded-sm ${
-              region.wordCount === 0 ? "bg-amber-500/80" : "bg-primary/60"
-            }`}
-            style={{ left: spanOffset(span, region.start), width: `calc(${spanOffset(span, region.end)} - ${spanOffset(span, region.start)})` }}
-            data-testid={region.wordCount === 0 ? "correction-region-without-text" : "correction-region"}
-          />
-        ))}
-        <SpanPlayhead span={span} subscribeTime={subscribeTime} />
-      </div>
+      {/* Where the speech is; a gap has none to show (ADR 0018). */}
+      {regions.length > 0 && (
+        <div className="relative h-6 rounded bg-muted" aria-hidden="true" data-testid="correction-region-strip">
+          {regions.map((region, index) => (
+            <button
+              key={index}
+              type="button"
+              tabIndex={-1}
+              title={region.wordCount === 0 ? t("speechWithoutText") : undefined}
+              onClick={() => onPlayRange(region.start, region.end)}
+              className={`absolute top-1 bottom-1 rounded-sm ${
+                region.wordCount === 0 ? "bg-amber-500/80" : "bg-primary/60"
+              }`}
+              style={{ left: spanOffset(span, region.start), width: `calc(${spanOffset(span, region.end)} - ${spanOffset(span, region.start)})` }}
+              data-testid={region.wordCount === 0 ? "correction-region-without-text" : "correction-region"}
+            />
+          ))}
+          <SpanPlayhead span={span} subscribeTime={subscribeTime} />
+        </div>
+      )}
 
       {speechWithoutText > 0 && !hideSpeechWithoutTextHint && (
         <p className="text-xs text-amber-700 dark:text-amber-400" data-testid="correction-speech-without-text">
