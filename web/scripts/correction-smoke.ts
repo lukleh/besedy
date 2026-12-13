@@ -1697,6 +1697,111 @@ async function main() {
     )
   );
 
+  // --- stretches between spans (ADR 0017) -----------------------------------
+  console.log("\nstretches between spans");
+  {
+    const { listGaps, recordGapMark } = await import("@/lib/correction/gap-service");
+    const gapHash = createHash("sha256").update(randomUUID()).digest("hex");
+    const gapWorkspace = await prisma.transcriptWorkspace.create({
+      data: {
+        workflowGroupId: CATALOG_ID,
+        audioHash: gapHash,
+        sourceBackend: BACKEND,
+        sourceFingerprint: "0".repeat(64),
+        segmentationVersion: SEGMENTATION_VERSION,
+        segmentationParams: SEGMENTATION_PARAMS,
+        sourceChunkCount: 1,
+        stagedAudioPath: writeStagedAudio(gapHash, 60),
+        stagedAudioSize: BigInt(44 + 60 * SAMPLE_RATE * 2),
+        stagedAudioSha256: "0".repeat(64),
+      },
+    });
+    // Speech at 12-25 s and 40-45 s of a minute: three stretches of at least
+    // ten seconds, before, between and after.
+    for (const [ordinal, start, end] of [[0, 12, 20], [1, 20, 25], [2, 40, 45]]) {
+      await prisma.transcriptSpan.create({
+        data: {
+          workspaceId: gapWorkspace.id, ordinal, startSeconds: start, endSeconds: end,
+          originalText: "text", originalTextHash: createHash("sha256").update("text").digest("hex"),
+          chunkOrdinal: 0, firstRegionIndex: ordinal, lastRegionIndex: ordinal,
+          startSample: seconds(start), endSample: seconds(end),
+          speechRegions: [[seconds(start), seconds(end)]], machineWords: [],
+        },
+      });
+    }
+    const listed = await listGaps(gapWorkspace.id);
+    check(
+      "stretches come from the span bounds and the staged audio's length",
+      JSON.stringify(listed.map((gap) => [gap.startSeconds, gap.endSeconds, gap.mark])) ===
+        JSON.stringify([[0, 12, null], [25, 40, null], [45, 60, null]]),
+      listed
+    );
+    const middle = seconds(25);
+    const marked = await recordGapMark({
+      workspaceId: gapWorkspace.id, userId: alice.id, startSample: middle,
+      kind: "NOTHING_TO_TRANSCRIBE", idempotencyKey: "gap-1",
+    });
+    const replayed = await recordGapMark({
+      workspaceId: gapWorkspace.id, userId: alice.id, startSample: middle,
+      kind: "NOTHING_TO_TRANSCRIBE", idempotencyKey: "gap-1",
+    });
+    check(
+      "a mark is recorded once and a retry replays",
+      marked.changed && !marked.replayed && marked.mark?.kind === "NOTHING_TO_TRANSCRIBE" &&
+        replayed.replayed && !replayed.changed,
+      { marked, replayed }
+    );
+    async function gapError(command: Parameters<typeof recordGapMark>[0]): Promise<string | undefined> {
+      try {
+        await recordGapMark(command);
+      } catch (error) {
+        return (error as { code?: string }).code;
+      }
+      return undefined;
+    }
+    check(
+      "the same key for another mark is refused",
+      (await gapError({
+        workspaceId: gapWorkspace.id, userId: alice.id, startSample: middle,
+        kind: "SPEECH_MISSING", idempotencyKey: "gap-1",
+      })) === "IDEMPOTENCY_CONFLICT"
+    );
+    check(
+      "a mark needs a stretch that starts there",
+      (await gapError({
+        workspaceId: gapWorkspace.id, userId: alice.id, startSample: seconds(26), kind: "SPEECH_MISSING",
+      })) === "GAP_NOT_FOUND"
+    );
+    const repeated = await recordGapMark({
+      workspaceId: gapWorkspace.id, userId: bob.id, startSample: middle, kind: "NOTHING_TO_TRANSCRIBE",
+    });
+    check("marking a stretch the same way again records nothing", !repeated.changed && !repeated.replayed, repeated);
+    await recordGapMark({
+      workspaceId: gapWorkspace.id, userId: bob.id, startSample: seconds(45), kind: "SPEECH_MISSING",
+    });
+    const cleared = await recordGapMark({ workspaceId: gapWorkspace.id, userId: bob.id, startSample: middle, kind: null });
+    const after = await listGaps(gapWorkspace.id);
+    check(
+      "anyone may change or clear a mark, and the history stays",
+      cleared.changed && cleared.mark === null &&
+        after[1].mark === null &&
+        after[2].mark?.kind === "SPEECH_MISSING" && after[2].mark.actorKey === bob.id && after[2].mark.name !== null &&
+        (await prisma.transcriptGapMarkEvent.count({ where: { workspaceId: gapWorkspace.id } })) === 3,
+      after
+    );
+    await prisma.transcriptWorkspace.update({ where: { id: gapWorkspace.id }, data: { status: "ARCHIVED" } });
+    check(
+      "an archived workspace takes no marks",
+      (await gapError({
+        workspaceId: gapWorkspace.id, userId: alice.id, startSample: 0, kind: "NOTHING_TO_TRANSCRIBE",
+      })) === "WORKSPACE_ARCHIVED"
+    );
+    // Gone again, so the overviews below count only their own workspaces.
+    await prisma.transcriptGapMarkEvent.deleteMany({ where: { workspaceId: gapWorkspace.id } });
+    await prisma.transcriptSpan.deleteMany({ where: { workspaceId: gapWorkspace.id } });
+    await prisma.transcriptWorkspace.delete({ where: { id: gapWorkspace.id } });
+  }
+
   // --- span states, straight from the database -----------------------------
   console.log("\nspan states");
   {
@@ -2671,6 +2776,7 @@ async function main() {
       await tx.transcriptPublicationSpan.deleteMany({ where: { publication: workspaces } });
       await tx.transcriptPublication.deleteMany({ where: workspaces });
       await tx.transcriptSpanFlagEvent.deleteMany({ where: workspaces });
+      await tx.transcriptGapMarkEvent.deleteMany({ where: workspaces });
       await tx.transcriptSpanComment.deleteMany({ where: workspaces });
       await tx.transcriptSpanDecision.deleteMany({ where: workspaces });
       await tx.transcriptSpan.updateMany({ where: workspaces, data: { currentRevisionId: null } });

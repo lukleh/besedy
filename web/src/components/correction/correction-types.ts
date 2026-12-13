@@ -189,6 +189,27 @@ export const spanStripSchema = z.object({
   spans: z.array(stripSpanSchema),
 });
 
+export const gapMarkKindSchema = z.enum(["NOTHING_TO_TRANSCRIBE", "SPEECH_MISSING"]);
+export type GapMarkKind = z.infer<typeof gapMarkKindSchema>;
+
+/** A stretch no span covers, with its current mark (ADR 0017). */
+export const gapSchema = z.object({
+  startSample: z.number(),
+  endSample: z.number(),
+  startSeconds: z.number(),
+  endSeconds: z.number(),
+  mark: z
+    .object({ kind: gapMarkKindSchema, actorKey: z.string(), name: z.string().nullable(), markedAt: z.string() })
+    .nullable(),
+});
+
+export type GapView = z.infer<typeof gapSchema>;
+
+export const gapListSchema = z.object({
+  workspaceId: z.string(),
+  gaps: z.array(gapSchema),
+});
+
 export const presentPersonSchema = z.object({
   userId: z.string(),
   name: z.string().nullable(),

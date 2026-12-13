@@ -7,7 +7,7 @@
 // person. Everything a corrector does here is one deliberate command
 // carrying the revision they were looking at.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
@@ -37,6 +37,15 @@ import {
 import { isCarriedOverActor } from "@/lib/correction/system-actor";
 import { CorrectionStrip } from "./correction-strip";
 import { PersonChip } from "./person-chip";
+import {
+  CorrectionGapAudio,
+  CorrectionGapPanel,
+  CorrectionGapRow,
+  gapEndingAt,
+  gapProgress,
+  useCorrectionGaps,
+} from "./correction-gap";
+import type { GapView } from "./correction-types";
 import { useCorrectionPresence } from "./use-correction-presence";
 import { PRESENCE_HEARTBEAT_SECONDS } from "@/lib/correction/presence-window";
 import { CorrectionFlags, type FlagToggle } from "./correction-flags";
@@ -284,6 +293,19 @@ export function CorrectionSurface({
     linkedSpanId ? { segment: linkedSpanId } : { offset: resume ? pageOffsetOf(resume.ordinal) : 0 }
   );
   const [draft, setDraft] = useState("");
+  // A stretch no segment covers, open in place of the segment (ADR 0017).
+  // The segment stays selected underneath, and clicking it comes back to it.
+  const [openGapStart, setOpenGapStart] = useState<number | null>(null);
+  const openGapRef = useRef<number | null>(null);
+  useEffect(() => {
+    openGapRef.current = openGapStart;
+  }, [openGapStart]);
+  const { gaps, mark: markGap } = useCorrectionGaps(catalogId, hash, workspace.id);
+  const openGap = useMemo(
+    () => (openGapStart === null ? null : (gaps.find((gap) => gap.startSample === openGapStart) ?? null)),
+    [gaps, openGapStart]
+  );
+  const gapStanding = useMemo(() => gapProgress(gaps), [gaps]);
   // Whether the selected span still needs listening before it can be
   // approved. The share itself is shown by HeardMeter, which follows the
   // player on its own; the surface only re-renders when the gate flips.
@@ -603,6 +625,43 @@ export function CorrectionSurface({
     [playRange]
   );
 
+  /** Play part of the open stretch. */
+  const playGapRange = useCallback((gap: GapView, start: number, end: number, autoPlay = true) => {
+    playback.interrupt();
+    setSeekRequest((previous) => ({
+      spanId: `gap:${gap.startSample}`,
+      time: Math.max(gap.startSeconds, start),
+      end: Math.min(gap.endSeconds, end),
+      key: (previous?.key ?? 0) + 1,
+      autoPlay,
+    }));
+  }, [playback]);
+
+  const openGapRow = useCallback((gap: GapView) => {
+    if (openGapRef.current === gap.startSample) return;
+    playerRef.current?.pause();
+    openGapRef.current = gap.startSample;
+    setOpenGapStart(gap.startSample);
+    playGapRange(gap, gap.startSeconds, gap.endSeconds, false);
+  }, [playGapRange]);
+
+  const toggleGapPlayback = useCallback((gap: GapView) => {
+    const player = playerRef.current;
+    if (!player) return;
+    if (player.isPlayRequested()) {
+      player.pause();
+      return;
+    }
+    const time = player.getCurrentTime();
+    if (time >= gap.startSeconds && time < gap.endSeconds) player.play(gap.endSeconds);
+    else playGapRange(gap, gap.startSeconds, gap.endSeconds);
+  }, [playGapRange]);
+
+  const gapBack = useCallback((gap: GapView) => {
+    const back = Math.max(gap.startSeconds, Math.min(gap.endSeconds, currentTimeRef.current) - 3);
+    playGapRange(gap, back, gap.endSeconds);
+  }, [playGapRange]);
+
   const cycleRate = useCallback(() => {
     setRate((current) => {
       const index = PLAYBACK_RATES.indexOf(current as (typeof PLAYBACK_RATES)[number]);
@@ -614,9 +673,11 @@ export function CorrectionSurface({
     (span: SpanView, play = false) => {
       // The span on screen keeps its position and playback: clicking it
       // again must not throw away where the person paused.
-      if (span.id === selectedIdRef.current) return;
+      if (span.id === selectedIdRef.current && openGapRef.current === null) return;
       playerRef.current?.pause();
       playback.interrupt();
+      openGapRef.current = null;
+      setOpenGapStart(null);
       setSelectedSpanId(span.id);
       setSeekRequest((previous) => ({
         spanId: span.id,
@@ -650,8 +711,8 @@ export function CorrectionSurface({
     catalogId,
     hash,
     workspace.id,
-    selected?.id ?? null,
-    selected ? draft.trim() !== selected.text.trim() : false
+    openGap ? null : (selected?.id ?? null),
+    selected && !openGap ? draft.trim() !== selected.text.trim() : false
   );
   const presentBySpan = useMemo(() => {
     const bySpan = new Map<string, PresentPerson[]>();
@@ -676,6 +737,8 @@ export function CorrectionSurface({
       }
       playerRef.current?.pause();
       playback.interrupt();
+      openGapRef.current = null;
+      setOpenGapStart(null);
       setAnchor({ offset: pageOffsetOf(target.ordinal) });
       setSelectedSpanId(target.spanId);
       setPlayOnArrival(play ? target.spanId : null);
@@ -1007,7 +1070,11 @@ export function CorrectionSurface({
   const handleShortcut = useCallback(
     (event: KeyboardEvent) => {
       if (!selected || !event.altKey || event.metaKey || event.ctrlKey) return;
-      const actions: Record<string, () => void> = {
+      const actions: Record<string, () => void> = openGap ? {
+        KeyP: () => toggleGapPlayback(openGap),
+        KeyB: () => gapBack(openGap),
+        KeyS: () => cycleRate(),
+      } : {
         KeyP: () => toggleSpanPlayback(selected),
         KeyR: () => playRegion(selected, "current"),
         ArrowLeft: () => playRegion(selected, "previous"),
@@ -1020,7 +1087,7 @@ export function CorrectionSurface({
       event.preventDefault();
       action();
     },
-    [selected, toggleSpanPlayback, playRegion, playBack, cycleRate]
+    [selected, openGap, toggleSpanPlayback, playRegion, playBack, toggleGapPlayback, gapBack, cycleRate]
   );
   const shortcutRef = useRef(handleShortcut);
   useEffect(() => {
@@ -1036,6 +1103,12 @@ export function CorrectionSurface({
     selectedIdRef.current = selected?.id ?? null;
     textareaRef.current?.focus();
   }, [selected?.id]);
+
+  // The stretch after the last segment, shown once the list reaches the end.
+  const lastSpan = spans.at(-1);
+  const lastGap = gaps.at(-1);
+  const trailingGap =
+    lastSpan && lastGap && lastGap.startSeconds >= lastSpan.endSeconds - 1 / 16000 ? lastGap : undefined;
 
   const previousSpan = selected ? spans.find((span) => span.ordinal === selected.ordinal - 1) : undefined;
   // A span the model wrote nothing for: speech it dropped, or nothing at all.
@@ -1150,6 +1223,12 @@ export function CorrectionSurface({
             data-testid="correction-waiting-count"
           >
             {waitingIds.size > 0 ? t("waitingForYou", { count: waitingIds.size }) : t("nothingLeft")}
+            {gapStanding.total > 0 && (
+              <span className="block text-xs font-normal text-muted-foreground" data-testid="correction-gap-progress">
+                {t("gaps.progress", { marked: gapStanding.marked, total: gapStanding.total })}
+                {gapStanding.missing > 0 && <> · {t("gaps.missingCount", { count: gapStanding.missing })}</>}
+              </span>
+            )}
           </p>
         )}
         {spansQuery.hasPreviousPage && (
@@ -1163,15 +1242,24 @@ export function CorrectionSurface({
             {t("loadEarlier")}
           </Button>
         )}
-        {spans.map((span) => (
+        {spans.map((span) => {
+          const gapBefore = gapEndingAt(gaps, span.startSeconds);
+          return (
+          <Fragment key={span.id}>
+          {gapBefore && (
+            <CorrectionGapRow
+              gap={gapBefore}
+              open={openGap?.startSample === gapBefore.startSample}
+              onOpen={() => openGapRow(gapBefore)}
+            />
+          )}
           <button
-            key={span.id}
             ref={span.id === selected?.id ? selectedListItemRef : undefined}
             type="button"
             onClick={() => selectSpan(span)}
             // What still waits for this person stands out in the list.
             className={`w-full rounded-md border-l-4 px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted ${
-              span.id === selected?.id ? "bg-muted" : ""
+              span.id === selected?.id && !openGap ? "bg-muted" : ""
             } ${waitingIds.has(span.id) ? "border-primary" : "border-transparent"}`}
             data-waiting={waitingIds.has(span.id) || undefined}
           >
@@ -1210,7 +1298,16 @@ export function CorrectionSurface({
               {span.text || t("noText")}
             </span>
           </button>
-        ))}
+          </Fragment>
+          );
+        })}
+        {!spansQuery.hasNextPage && trailingGap && (
+          <CorrectionGapRow
+            gap={trailingGap}
+            open={openGap?.startSample === trailingGap.startSample}
+            onOpen={() => openGapRow(trailingGap)}
+          />
+        )}
         {spansQuery.hasNextPage && (
           <Button
             variant="ghost"
@@ -1225,7 +1322,15 @@ export function CorrectionSurface({
       </aside>
 
       <section className="space-y-4">
-        {selected && (
+        {openGap && (
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid="correction-gap-header">
+            <span>{t("gaps.title")}</span>
+            <span className="font-mono">
+              {formatClock(openGap.startSeconds)}–{formatClock(openGap.endSeconds)}
+            </span>
+          </div>
+        )}
+        {selected && !openGap && (
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span>
               {t("spanOf", {
@@ -1265,8 +1370,24 @@ export function CorrectionSurface({
           playbackEnd={seekRequest?.end}
           autoPlayOnSeek={seekRequest?.autoPlay ?? false}
           playbackRate={rate}
-          playbackRange={selected ? { start: selected.startSeconds, end: selected.endSeconds } : { start: 0, end: 0 }}
-          renderControls={(controls) => selected ? (
+          playbackRange={
+            openGap
+              ? { start: openGap.startSeconds, end: openGap.endSeconds }
+              : selected ? { start: selected.startSeconds, end: selected.endSeconds } : { start: 0, end: 0 }
+          }
+          renderControls={(controls) => openGap ? (
+            <CorrectionGapAudio
+              key={`gap-${openGap.startSample}`}
+              gap={openGap}
+              controls={controls}
+              playRequested={playRequested}
+              onTogglePlay={() => toggleGapPlayback(openGap)}
+              onBack={() => gapBack(openGap)}
+              rate={rate}
+              onCycleRate={cycleRate}
+              subscribeTime={subscribeTime}
+            />
+          ) : selected ? (
             <CorrectionSpanAudio
               key={selected.id}
               controls={controls}
@@ -1290,7 +1411,13 @@ export function CorrectionSurface({
           onSeek={handlePlayerSeek}
         />
 
-        {selected ? (
+        {openGap ? (
+          <CorrectionGapPanel
+            gap={openGap}
+            pending={markGap.isPending}
+            onMark={(kind) => markGap.mutate({ gap: openGap, kind })}
+          />
+        ) : selected ? (
           <>
             {previousSpan && previousSpan.text && (
               <p className="text-sm text-muted-foreground" data-testid="correction-previous-context">
