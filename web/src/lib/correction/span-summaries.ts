@@ -1,4 +1,4 @@
-import { Prisma, type TranscriptRevisionOrigin } from "@/generated/prisma/client";
+import { Prisma, type TranscriptRevisionOrigin, type TranscriptSpanKind } from "@/generated/prisma/client";
 import prisma from "@/lib/db";
 import type { SpanDecisionSummary, SpanState } from "@/lib/correction/span-state";
 import { spanStatesSql } from "@/lib/correction/span-state-sql";
@@ -6,6 +6,8 @@ import { spanStatesSql } from "@/lib/correction/span-state-sql";
 /** One span with the decisions on its current revision already reduced. */
 export interface SpanSummaryRow {
   id: string;
+  /** ADR 0018: a segment, or a gap between segments */
+  kind: TranscriptSpanKind;
   ordinal: number;
   startSeconds: number;
   endSeconds: number;
@@ -118,6 +120,7 @@ export async function loadSpanSummaries(
     take: options.limit,
     select: {
       id: true,
+      kind: true,
       ordinal: true,
       startSeconds: true,
       endSeconds: true,
@@ -144,6 +147,7 @@ export async function loadSpanSummaries(
 
   return spans.map((span) => ({
     id: span.id,
+    kind: span.kind,
     ordinal: span.ordinal,
     startSeconds: span.startSeconds,
     endSeconds: span.endSeconds,

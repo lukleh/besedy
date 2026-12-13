@@ -1,12 +1,36 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { computeGaps, MIN_GAP_SECONDS } from "@/lib/correction/gaps";
-import { gapEndingAt, gapProgress } from "@/components/correction/correction-gap";
-import type { GapView } from "@/components/correction/correction-types";
+import { computeGaps, GAP_SAMPLE_RATE, MIN_GAP_SECONDS } from "@/lib/correction/gaps";
+
+// The same file tests/test_correction_segmentation.py checks the Python rule
+// against, so a workspace's stored gaps and the nightly integrity check's
+// expected ones cannot differ.
+const contract = JSON.parse(
+  readFileSync(path.resolve(__dirname, "../../../contracts/correction-gaps.json"), "utf-8")
+) as {
+  minGapSamples: number;
+  cases: { name: string; spans: [number, number][]; totalSamples: number; expected: [number, number][] }[];
+};
+
+describe("correction gaps contract", () => {
+  it("uses the contract's minimum", () => {
+    expect(MIN_GAP_SECONDS * GAP_SAMPLE_RATE).toBe(contract.minGapSamples);
+  });
+
+  it.each(contract.cases.map((testCase) => [testCase.name, testCase] as const))("%s", (_name, testCase) => {
+    const gaps = computeGaps(
+      testCase.spans.map(([startSample, endSample]) => ({ startSample, endSample })),
+      testCase.totalSamples
+    );
+    expect(gaps.map((gap) => [gap.startSample, gap.endSample])).toEqual(testCase.expected);
+  });
+});
 
 const s = (seconds: number) => seconds * 16000;
 const span = (start: number, end: number) => ({ startSample: s(start), endSample: s(end) });
 
-describe("stretches between spans", () => {
+describe("gaps between segments", () => {
   it("finds stretches before, between and after the spans", () => {
     expect(computeGaps([span(12, 20), span(20, 25), span(40, 45)], s(60))).toEqual([
       { startSample: 0, endSample: s(12) },
@@ -33,32 +57,5 @@ describe("stretches between spans", () => {
 
   it("finds an empty recording to be one stretch", () => {
     expect(computeGaps([], s(15))).toEqual([{ startSample: 0, endSample: s(15) }]);
-  });
-});
-
-function gap(start: number, end: number, kind: "NOTHING_TO_TRANSCRIBE" | "SPEECH_MISSING" | null = null): GapView {
-  return {
-    startSample: s(start),
-    endSample: s(end),
-    startSeconds: start,
-    endSeconds: end,
-    mark: kind ? { kind, actorKey: "user-1", name: "Jana", markedAt: "2026-12-13T10:00:00.000Z" } : null,
-  };
-}
-
-describe("stretches in the list", () => {
-  it("places a stretch before the segment it ends at", () => {
-    const gaps = [gap(0, 12), gap(25, 40)];
-    expect(gapEndingAt(gaps, 40)).toBe(gaps[1]);
-    expect(gapEndingAt(gaps, 12)).toBe(gaps[0]);
-    expect(gapEndingAt(gaps, 20)).toBeUndefined();
-  });
-
-  it("counts marked stretches and those missing speech", () => {
-    expect(gapProgress([gap(0, 12, "NOTHING_TO_TRANSCRIBE"), gap(25, 40, "SPEECH_MISSING"), gap(45, 60)])).toEqual({
-      total: 3,
-      marked: 2,
-      missing: 1,
-    });
   });
 });

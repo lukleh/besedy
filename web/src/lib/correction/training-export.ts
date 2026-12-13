@@ -166,7 +166,18 @@ async function buildTrainingExportSnapshot(
     const chunks = new Map<number, TrainingExportChunk>();
     for (const span of summaries) {
       const placement = regionsBySpan.get(span.id);
-      if (!placement || !span.currentRevision) continue;
+      // A gap is not speech the model was given (ADR 0018): approved empty it
+      // would teach silence over chatter, and typed text has no speech regions.
+      if (span.kind === "GAP") continue;
+      if (
+        !placement ||
+        placement.chunkOrdinal === null ||
+        placement.firstRegionIndex === null ||
+        placement.lastRegionIndex === null ||
+        !span.currentRevision
+      ) {
+        continue;
+      }
       const chunk = chunks.get(placement.chunkOrdinal) ?? {
         chunk: placement.chunkOrdinal,
         eligible: true,

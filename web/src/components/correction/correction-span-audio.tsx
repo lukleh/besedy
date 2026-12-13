@@ -256,16 +256,21 @@ export function CorrectionSpanAudio({
             : playRequested ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
           {t(playbackAction)}
         </Button>
-        <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => onRegion("previous")} aria-label={t("previousRegion")}>
-          <ChevronLeft className="h-3.5 w-3.5" />
-        </Button>
-        <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => onRegion("current")}>
-          <Repeat className="h-3.5 w-3.5" />
-          {t("repeatRegion")}
-        </Button>
-        <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => onRegion("next")} aria-label={t("nextRegion")}>
-          <ChevronRight className="h-3.5 w-3.5" />
-        </Button>
+        {/* A gap has no speech regions to step through (ADR 0018). */}
+        {regions.length > 0 && (
+          <>
+            <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => onRegion("previous")} aria-label={t("previousRegion")}>
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </Button>
+            <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => onRegion("current")}>
+              <Repeat className="h-3.5 w-3.5" />
+              {t("repeatRegion")}
+            </Button>
+            <Button size="sm" variant="ghost" className="gap-1.5" onClick={() => onRegion("next")} aria-label={t("nextRegion")}>
+              <ChevronRight className="h-3.5 w-3.5" />
+            </Button>
+          </>
+        )}
         <Button size="sm" variant="ghost" className="gap-1.5" onClick={onBack}>
           <RotateCcw className="h-3.5 w-3.5" />
           {t("back")}

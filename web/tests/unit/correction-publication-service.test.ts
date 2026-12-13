@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   completeIndexSync,
+  publishedSegments,
   publishTranscript,
   unpublishTranscript,
 } from '@/lib/correction/publication-service';
@@ -327,4 +328,30 @@ it('requires legacy publication disagreement to be unpublished before publishing
   expect(mocks.evaluateWorkspace).not.toHaveBeenCalled();
   expect(mocks.prisma.transcriptPublication.create).not.toHaveBeenCalled();
   expect(workspace.searchPublicationId).toBe('publication-1');
+});
+
+// ADR 0018: a gap is a piece of the check, but an approved empty gap says
+// only that nothing there belongs in the transcript.
+describe('publishedSegments', () => {
+  const row = (kind: 'SEGMENT' | 'GAP', start: number, end: number, text: string) => ({
+    span: { kind, startSeconds: start, endSeconds: end },
+    revision: { text },
+  });
+
+  it('leaves out a gap approved with no text and keeps everything else', () => {
+    expect(
+      publishedSegments([
+        row('GAP', 0, 12, ''),
+        row('SEGMENT', 12, 20, 'Dobrý den.'),
+        // A segment a corrector emptied keeps its place and timing, as before.
+        row('SEGMENT', 20, 25, ''),
+        row('GAP', 25, 400, '  '),
+        row('GAP', 400, 460, 'Dotaz z publika.'),
+      ]),
+    ).toEqual([
+      { start: 12, end: 20, text: 'Dobrý den.' },
+      { start: 20, end: 25, text: '' },
+      { start: 400, end: 460, text: 'Dotaz z publika.' },
+    ]);
+  });
 });

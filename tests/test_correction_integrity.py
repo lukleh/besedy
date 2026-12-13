@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import wave
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -31,6 +32,12 @@ CATALOG = "20251224_093000"
 WORKSPACE = "11111111-2222-3333-4444-555555555555"
 
 
+def _flip_last_byte(path: Path) -> None:
+    data = bytearray(path.read_bytes())
+    data[-1] ^= 0xFF
+    path.write_bytes(bytes(data))
+
+
 @pytest.fixture
 def workspace(tmp_path: Path) -> tuple[dict, Path]:
     root = tmp_path / "corrections"
@@ -41,7 +48,14 @@ def workspace(tmp_path: Path) -> tuple[dict, Path]:
 
     audio = tmp_path / "audio_staged" / ("a" * 64 + ".wav")
     audio.parent.mkdir()
-    audio.write_bytes(b"RIFF staged bytes")
+    segmentation = cs.segment_transcript(TRANSCRIPT)
+    # Long enough for a gap after the last span, so the audio's length matters.
+    total_samples = segmentation.spans[-1].end_sample + cs.MIN_GAP_SAMPLES
+    with wave.open(str(audio), "wb") as staged:
+        staged.setnchannels(1)
+        staged.setsampwidth(2)
+        staged.setframerate(cs.SAMPLE_RATE)
+        staged.writeframes(b"\0\0" * total_samples)
     audio_sha = hashlib.sha256(audio.read_bytes()).hexdigest()
 
     (workspace_dir / "workspace.json").write_text(
@@ -63,7 +77,6 @@ def workspace(tmp_path: Path) -> tuple[dict, Path]:
         ),
         encoding="utf-8",
     )
-    segmentation = cs.segment_transcript(TRANSCRIPT)
     row = {
         "id": WORKSPACE,
         "workflow_group_id": CATALOG,
@@ -86,6 +99,7 @@ def workspace(tmp_path: Path) -> tuple[dict, Path]:
             ]
             for s in segmentation.spans
         ],
+        "gaps": [list(gap) for gap in cs.gap_bounds(segmentation.spans, total_samples)],
         "bad_revision_hashes": 0,
     }
     return row, root
@@ -161,10 +175,10 @@ def test_equivalent_staged_audio_paths_pass_with_path_mapping(workspace, tmp_pat
         (lambda row, root: row.update(source_chunk_count=5), "chunk count"),
         (lambda row, root: row["segmentation_params"].update(splitGapSamples=1), "parameters"),
         (lambda row, root: row.update(bad_revision_hashes=2), "revisions"),
-        (
-            lambda row, root: Path(row["staged_audio_path"]).write_bytes(b"RIFF staged BYTES"),
-            "content",
-        ),
+        (lambda row, root: row["gaps"].pop(), "stored gaps"),
+        (lambda row, root: row["gaps"][-1].__setitem__(1, 1), "stored gaps"),
+        (lambda row, root: row["gaps"].append([0, 1]), "stored gaps"),
+        (lambda row, root: _flip_last_byte(Path(row["staged_audio_path"])), "content"),
         (lambda row, root: Path(row["staged_audio_path"]).write_bytes(b"short"), "size"),
         (lambda row, root: Path(row["staged_audio_path"]).unlink(), "unreadable"),
         (
@@ -210,7 +224,7 @@ def test_audio_hashing_rotates_through_the_workspaces(workspace) -> None:
     assert all(audio_hash_due(workspace_id, 1, start) for workspace_id in ids)
 
     row, root = workspace
-    Path(row["staged_audio_path"]).write_bytes(b"RIFF staged BYTES")
+    _flip_last_byte(Path(row["staged_audio_path"]))
     nights = [
         check_workspaces([row], root, audio_hash_every_days=7, today=start + timedelta(day))[
             WORKSPACE

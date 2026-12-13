@@ -1003,6 +1003,16 @@ enum TranscriptSpanFlagKind {
   CUT_WORD
   EXCLUDE_FROM_TRAINING
   OTHER
+  /// Something here belongs in the transcript and is not in it (ADR 0018)
+  TRANSCRIPTION_MISSING
+}
+
+/// ADR 0018: what a piece of a check was cut from.
+enum TranscriptSpanKind {
+  /// Cut from the speech the source transcribed
+  SEGMENT
+  /// A stretch between segments the source wrote nothing for
+  GAP
 }
 
 enum TranscriptSpanFlagAction {
@@ -1084,11 +1094,13 @@ model TranscriptWorkspace {
   @@map("transcript_workspace")
 }
 
-/// One source segment. Boundaries are fixed for the life of the workspace.
+/// One piece of a check: a source segment, or a gap between segments (ADR
+/// 0018). Boundaries are fixed for the life of the workspace.
 model TranscriptSpan {
-  id                String   @id @default(uuid()) @db.Uuid
-  workspaceId       String   @map("workspace_id") @db.Uuid
-  /// Source order, 0-based
+  id                String             @id @default(uuid()) @db.Uuid
+  workspaceId       String             @map("workspace_id") @db.Uuid
+  kind              TranscriptSpanKind @default(SEGMENT)
+  /// Order in the recording over segments and gaps alike, 0-based
   ordinal           Int
   startSeconds      Float    @map("start_seconds")
   endSeconds        Float    @map("end_seconds")
@@ -1096,15 +1108,15 @@ model TranscriptSpan {
   originalTextHash  String   @map("original_text_hash") @db.VarChar(64)
   /// Set immediately after the imported revision rows are written
   currentRevisionId String?  @map("current_revision_id") @db.Uuid
-  /// ADR 0012: the decoded chunk this span belongs to, 0-based.
-  chunkOrdinal      Int      @map("chunk_ordinal")
-  /// First and last index into the frozen source's clip_timestamps
-  firstRegionIndex  Int      @map("first_region_index")
-  lastRegionIndex   Int      @map("last_region_index")
+  /// ADR 0012: the decoded chunk a segment belongs to, 0-based. A gap has none.
+  chunkOrdinal      Int?     @map("chunk_ordinal")
+  /// First and last index into the frozen source's clip_timestamps; none for a gap
+  firstRegionIndex  Int?     @map("first_region_index")
+  lastRegionIndex   Int?     @map("last_region_index")
   /// Exact bounds in samples of the staged 16 kHz audio
   startSample       Int      @map("start_sample")
   endSample         Int      @map("end_sample")
-  /// The span's VAD regions as [[startSample, endSample], ...]
+  /// The segment's VAD regions as [[startSample, endSample], ...]; empty for a gap
   speechRegions     Json     @map("speech_regions")
   /// The machine words assigned to the span, as the source stored them
   machineWords      Json     @map("machine_words")

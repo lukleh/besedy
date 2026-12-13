@@ -24,7 +24,8 @@ import {
   segmentTranscript,
   type Segmentation,
 } from "@/lib/correction/segmentation";
-import { identifyStagedAudio } from "@/lib/correction/staged-audio";
+import { computeGaps } from "@/lib/correction/gaps";
+import { identifyStagedAudio, readStagedAudioSampleCount } from "@/lib/correction/staged-audio";
 import { fingerprintContent, hashSpanText } from "@/lib/correction/text";
 import type { SpanState } from "@/lib/correction/span-state";
 import {
@@ -63,6 +64,8 @@ export interface WorkspaceSummary {
 
 export interface SpanView {
   id: string;
+  /** ADR 0018: a segment, or a gap between segments */
+  kind: "SEGMENT" | "GAP";
   ordinal: number;
   startSeconds: number;
   endSeconds: number;
@@ -269,9 +272,15 @@ export async function startWorkspace(input: StartWorkspaceInput): Promise<Worksp
     throw error;
   }
   const stagedAudio = await identifyStagedAudio(source.data.meta, audioHash);
+  // The gap after the last segment ends where the audio does, so the pieces
+  // cannot be built without the audio's length.
+  const totalSamples = await readStagedAudioSampleCount(stagedAudio.path);
+  if (totalSamples === null) {
+    throw new CorrectionError("STAGED_AUDIO_MISMATCH", "The staged audio for this recording is not a PCM WAV file");
+  }
 
   const workspaceId = randomUUID();
-  const spans = buildSpanRows(segmentation);
+  const spans = buildSpanRows(segmentation, totalSamples);
   const spanDurationSeconds = spans.reduce(
     (total, span) => total + (span.endSample - span.startSample) / SEGMENTATION_PARAMS.sampleRate,
     0
@@ -334,6 +343,7 @@ export async function startWorkspace(input: StartWorkspaceInput): Promise<Worksp
           data: spans.map((span) => ({
             id: span.id,
             workspaceId,
+            kind: span.kind,
             ordinal: span.ordinal,
             startSeconds: span.startSample / SEGMENTATION_PARAMS.sampleRate,
             endSeconds: span.endSample / SEGMENTATION_PARAMS.sampleRate,
@@ -395,10 +405,12 @@ export async function startWorkspace(input: StartWorkspaceInput): Promise<Worksp
 interface ImportedSpan {
   id: string;
   revisionId: string;
+  kind: "SEGMENT" | "GAP";
   ordinal: number;
-  chunk: number;
-  firstRegion: number;
-  lastRegion: number;
+  /** A gap belongs to no chunk and has no speech regions */
+  chunk: number | null;
+  firstRegion: number | null;
+  lastRegion: number | null;
   startSample: number;
   endSample: number;
   speechRegions: number[][];
@@ -408,25 +420,48 @@ interface ImportedSpan {
 }
 
 /**
- * One row per segmented span, in order. A span without machine text is
- * imported like any other: two approvals confirm that nothing was said there,
- * or a corrector writes the speech the model dropped.
+ * One row per piece of the check, in the order of the recording: the
+ * segmented spans, and a gap wherever at least MIN_GAP_SECONDS lie between
+ * them, before the first or after the last (ADR 0018). A piece without
+ * machine text, a gap or a segment the model wrote nothing for, is imported
+ * like any other: two approvals confirm that nothing belongs there, or a
+ * corrector writes what the model left out.
  */
-function buildSpanRows(segmentation: Segmentation): ImportedSpan[] {
-  return segmentation.spans.map((span, ordinal) => ({
-    id: randomUUID(),
-    revisionId: randomUUID(),
-    ordinal,
-    chunk: span.chunk,
-    firstRegion: span.firstRegion,
-    lastRegion: span.lastRegion,
-    startSample: span.startSample,
-    endSample: span.endSample,
-    speechRegions: span.regions.map((region) => [region.start, region.end]),
-    machineWords: span.words,
-    text: span.text,
-    textHash: hashSpanText(span.text),
-  }));
+export function buildSpanRows(segmentation: Segmentation, totalSamples: number): ImportedSpan[] {
+  const emptyHash = hashSpanText("");
+  const pieces: Omit<ImportedSpan, "ordinal">[] = [
+    ...segmentation.spans.map((span) => ({
+      id: randomUUID(),
+      revisionId: randomUUID(),
+      kind: "SEGMENT" as const,
+      chunk: span.chunk,
+      firstRegion: span.firstRegion,
+      lastRegion: span.lastRegion,
+      startSample: span.startSample,
+      endSample: span.endSample,
+      speechRegions: span.regions.map((region) => [region.start, region.end]),
+      machineWords: span.words,
+      text: span.text,
+      textHash: hashSpanText(span.text),
+    })),
+    ...computeGaps(segmentation.spans, totalSamples).map((gap) => ({
+      id: randomUUID(),
+      revisionId: randomUUID(),
+      kind: "GAP" as const,
+      chunk: null,
+      firstRegion: null,
+      lastRegion: null,
+      startSample: gap.startSample,
+      endSample: gap.endSample,
+      speechRegions: [],
+      machineWords: [],
+      text: "",
+      textHash: emptyHash,
+    })),
+  ];
+  // A gap starts where a segment ends, so start samples never tie.
+  pieces.sort((a, b) => a.startSample - b.startSample);
+  return pieces.map((piece, ordinal) => ({ ...piece, ordinal }));
 }
 
 export interface SpanPage {
@@ -494,6 +529,7 @@ function toSpanView(span: SpanSummaryRow, commentCount: number, flags: SpanFlag[
   const revision = span.currentRevision;
   return {
     id: span.id,
+    kind: span.kind,
     ordinal: span.ordinal,
     startSeconds: span.startSeconds,
     endSeconds: span.endSeconds,
@@ -615,7 +651,6 @@ async function archiveLockedWorkspace(
       decisions: await tx.transcriptSpanDecision.count({ where: { workspaceId } }),
       comments: await tx.transcriptSpanComment.count({ where: { workspaceId } }),
       flags: await tx.transcriptSpanFlagEvent.count({ where: { workspaceId } }),
-      gapMarks: await tx.transcriptGapMarkEvent.count({ where: { workspaceId } }),
     };
     if (Object.values(work).some((count) => count > 0)) {
       throw new CorrectionError(

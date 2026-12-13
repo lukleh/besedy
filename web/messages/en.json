@@ -497,21 +497,9 @@
     },
     "gaps": {
       "row": "No text · {length}",
-      "title": "Stretch without text",
-      "hint": "No segment covers this part of the recording. Listen to it and say what it is. A break, chatter outside the talk, music or silence is not transcribed. If the talk goes on here and the text is missing, report missing speech.",
-      "play": "Play stretch",
-      "pause": "Pause",
-      "resume": "Resume",
-      "position": "Position in the stretch",
-      "unmarked": "Not checked",
-      "NOTHING_TO_TRANSCRIBE": "Nothing to transcribe",
-      "SPEECH_MISSING": "Speech missing",
-      "clear": "Clear mark",
-      "marked": "Marked: {mark}",
-      "markedBy": "Marked: {mark} ({name})",
-      "markFailed": "The mark could not be saved.",
-      "progress": "Stretches without text: {marked} of {total} checked",
-      "missingCount": "speech missing: {count}"
+      "title": "Gap without text",
+      "hint": "The model wrote nothing for this part of the recording. Listen to what is in it. A break, chatter outside the talk, music or silence is not transcribed: confirm that there is nothing to transcribe. If the talk goes on here, write the text, or flag “Transcription missing”.",
+      "confirm": "Nothing to transcribe"
     },
     "flags": {
       "language": "Language",
@@ -520,6 +508,7 @@
       "OTHER_LANGUAGE": "Other language",
       "MUSIC_NOISE": "Music / noise",
       "CUT_WORD": "Cut word",
+      "TRANSCRIPTION_MISSING": "Transcription missing",
       "OTHER": "Something else",
       "EXCLUDE_FROM_TRAINING": "Keep out of training"
     },

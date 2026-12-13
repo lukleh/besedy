@@ -847,6 +847,25 @@ interface MaterializeTarget {
   workspace: { sourceBackend: string; sourceFingerprint: string };
 }
 
+/**
+ * The segments a publication renders. Every piece is in the manifest, so it
+ * records which revision of each was approved, but a gap approved with no
+ * text says only that nothing there belongs in the transcript (ADR 0018): it
+ * is left out, as it was when gaps were not pieces, rather than published as
+ * a segment of several empty minutes. A gap somebody wrote text into is
+ * published like any segment, and so is a segment emptied by a corrector.
+ */
+export function publishedSegments(
+  rows: readonly {
+    span: { kind: "SEGMENT" | "GAP"; startSeconds: number; endSeconds: number };
+    revision: { text: string };
+  }[]
+): RenderableSegment[] {
+  return rows
+    .filter((row) => row.span.kind !== "GAP" || row.revision.text.trim() !== "")
+    .map((row) => ({ start: row.span.startSeconds, end: row.span.endSeconds, text: row.revision.text }));
+}
+
 async function materializeArtifacts(
   publication: MaterializeTarget
 ): Promise<{ fingerprint: string; jsonPath: string }> {
@@ -863,7 +882,7 @@ async function materializeArtifacts(
     orderBy: { ordinal: "asc" },
     select: {
       ordinal: true,
-      span: { select: { startSeconds: true, endSeconds: true } },
+      span: { select: { kind: true, startSeconds: true, endSeconds: true } },
       revision: { select: { text: true } },
     },
   });
@@ -872,11 +891,7 @@ async function materializeArtifacts(
     throw new CorrectionError("NOT_ELIGIBLE_FOR_PUBLICATION", "The publication manifest is empty");
   }
 
-  const segments: RenderableSegment[] = rows.map((row) => ({
-    start: row.span.startSeconds,
-    end: row.span.endSeconds,
-    text: row.revision.text,
-  }));
+  const segments = publishedSegments(rows);
 
   const document = materializeCorrectedTranscript({
     source,

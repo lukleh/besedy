@@ -49,6 +49,11 @@ MAX_CHUNK_SPEECH_SAMPLES = 30 * SAMPLE_RATE
 SPLIT_GAP_SAMPLES = 1 * SAMPLE_RATE
 MAX_SPAN_SAMPLES = 30 * SAMPLE_RATE
 MERGE_BELOW_SAMPLES = 2 * SAMPLE_RATE
+# ADR 0018: at least this much audio between two spans, before the first or
+# after the last, is a gap: a piece of the check of its own. Shorter pauses
+# belong to speaking. The web app applies the same rule
+# (web/src/lib/correction/gaps.ts).
+MIN_GAP_SAMPLES = 10 * SAMPLE_RATE
 # A word of a source without decoded chunks that starts further than this from
 # every VAD region was said where no speech was detected. It goes to no span.
 MAX_WORD_DISTANCE_SECONDS = 1.0
@@ -481,6 +486,19 @@ def segment_transcript(transcript: Mapping[str, Any]) -> Segmentation:
                 )
             )
     return Segmentation(version=SEGMENTATION_VERSION, chunk_count=len(chunks), spans=tuple(spans))
+
+
+def gap_bounds(spans: Sequence[Span], total_samples: int) -> list[tuple[int, int]]:
+    """The gaps between ``spans`` in audio of ``total_samples``, as (start, end)."""
+    gaps: list[tuple[int, int]] = []
+    covered = 0
+    for span in spans:
+        if span.start_sample - covered >= MIN_GAP_SAMPLES:
+            gaps.append((covered, span.start_sample))
+        covered = max(covered, span.end_sample)
+    if total_samples - covered >= MIN_GAP_SAMPLES:
+        gaps.append((covered, total_samples))
+    return gaps
 
 
 def span_to_contract(span: Span) -> dict[str, Any]:

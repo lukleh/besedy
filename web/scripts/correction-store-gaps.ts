@@ -1,0 +1,86 @@
+#!/usr/bin/env tsx
+/**
+ * One-time cutover for ADR 0018: store the gaps of every live check started
+ * before gaps were pieces. Run once after the migration; see
+ * docs/web/data-and-database.md. Without --apply it only reports.
+ */
+import { parseArgs } from "node:util";
+
+async function main() {
+  const { values } = parseArgs({
+    options: {
+      apply: { type: "boolean" },
+      workspace: { type: "string" },
+      "map-path": { type: "string", multiple: true },
+      help: { type: "boolean", short: "h" },
+    },
+  });
+  if (values.help) {
+    console.log(`Usage: npm run correction:store-gaps -- [--apply] [--workspace <id>] [--map-path FROM=TO]
+
+Stores, for every live correction workspace that has none yet, the gaps of at
+least 10 s between its segments as pieces of the check, and carries over the
+marks made on them. Without --apply nothing is written.
+
+DATABASE_URL must select the intended database. The staged audio is read at
+the path each workspace recorded; --map-path rewrites a leading FROM to TO
+when this machine sees it elsewhere. Exits 1 when a workspace could not be
+handled.`);
+    return;
+  }
+  const maps = (values["map-path"] ?? []).map((entry) => {
+    const at = entry.indexOf("=");
+    if (at <= 0) throw new Error(`--map-path needs FROM=TO, got ${entry}`);
+    return [entry.slice(0, at), entry.slice(at + 1)] as const;
+  });
+  const mapped = (recorded: string) => {
+    const hit = maps.find(([from]) => recorded.startsWith(from));
+    return hit ? hit[1] + recorded.slice(hit[0].length) : recorded;
+  };
+
+  const [{ default: prisma }, { storeWorkspaceGaps }, { readWavDurationSeconds }, { GAP_SAMPLE_RATE }] =
+    await Promise.all([
+      import("../src/lib/db"),
+      import("../src/lib/correction/store-gaps"),
+      import("../src/lib/correction/staged-audio"),
+      import("../src/lib/correction/gaps"),
+    ]);
+  let failed = 0;
+  try {
+    const workspaces = await prisma.transcriptWorkspace.findMany({
+      where: { status: "ACTIVE", ...(values.workspace ? { id: values.workspace } : {}) },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, audioHash: true, stagedAudioPath: true },
+    });
+    for (const workspace of workspaces) {
+      try {
+        const seconds = await readWavDurationSeconds(mapped(workspace.stagedAudioPath));
+        if (seconds === null) throw new Error("the staged audio is not a PCM WAV file");
+        const report = await storeWorkspaceGaps(workspace.id, Math.round(seconds * GAP_SAMPLE_RATE), {
+          apply: Boolean(values.apply),
+        });
+        console.log(JSON.stringify({ audioHash: workspace.audioHash, ...report }));
+        if (report.marks.notCarried.length > 0) failed += 1;
+      } catch (error) {
+        failed += 1;
+        console.log(
+          JSON.stringify({
+            audioHash: workspace.audioHash,
+            workspaceId: workspace.id,
+            status: "failed",
+            error: error instanceof Error ? error.message : String(error),
+          })
+        );
+      }
+    }
+    console.error(`${workspaces.length} live workspaces, ${failed} with problems${values.apply ? "" : " (dry run)"}`);
+  } finally {
+    await prisma.$disconnect();
+  }
+  if (failed > 0) process.exitCode = 1;
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

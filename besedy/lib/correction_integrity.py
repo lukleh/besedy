@@ -8,6 +8,8 @@ checks, for each live workspace:
 - the frozen source file still has the fingerprint recorded at start;
 - cutting that source again gives exactly the stored spans and their original
   text, with the stored segmentation version and parameters;
+- the stored gaps (ADR 0018) are exactly the ones between those spans in the
+  staged audio, whose length is read from its WAV header;
 - the staged audio still has the recorded size, and its SHA-256 on the nights
   its turn comes (``--audio-hash-every-days``; hashing every WAV every night
   reads hundreds of megabytes per workspace);
@@ -35,6 +37,7 @@ import argparse
 import hashlib
 import json
 import sys
+import wave
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -97,6 +100,7 @@ def check_workspace(
     if hashlib.sha256(source_bytes).hexdigest() != workspace["source_fingerprint"]:
         problems.append("frozen source fingerprint changed")
 
+    segmentation: cs.Segmentation | None = None
     if workspace["segmentation_version"] != cs.SEGMENTATION_VERSION:
         problems.append(
             f"unsupported segmentation {workspace['segmentation_version']}, this code cuts "
@@ -148,6 +152,24 @@ def check_workspace(
             problems.append("staged audio size changed")
         elif hash_audio and source_file_sha256(audio_path) != workspace["staged_audio_sha256"]:
             problems.append("staged audio content changed")
+        elif segmentation is not None:
+            # Only against audio that is still the recorded one: its length
+            # decides where the gap after the last span ends.
+            try:
+                with wave.open(str(audio_path), "rb") as audio:
+                    total_samples = audio.getnframes()
+            except (OSError, EOFError, wave.Error) as exc:
+                problems.append(f"staged audio length unreadable, gaps not checked: {exc}")
+            else:
+                expected_gaps = [
+                    list(gap) for gap in cs.gap_bounds(segmentation.spans, total_samples)
+                ]
+                stored_gaps = [list(gap) for gap in workspace.get("gaps") or []]
+                if stored_gaps != expected_gaps:
+                    problems.append(
+                        f"stored gaps differ from the ones between the spans "
+                        f"({len(stored_gaps)} stored, {len(expected_gaps)} expected)"
+                    )
 
     try:
         manifest, protected = read_manifest(workspace_dir / MANIFEST_NAME)

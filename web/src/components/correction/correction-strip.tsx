@@ -1,14 +1,14 @@
 "use client";
 
-// A bar over the whole recording: every segment at its own place, coloured by
-// what it still needs. It shows where the gaps and the disputes are, which a
+// A bar over the whole recording: every piece, segment or gap, at its own
+// place, coloured by what it still needs. It shows where the gaps and the disputes are, which a
 // list of several hundred segments cannot, and a click on it jumps there.
 
 import { useMemo, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { formatClock } from "@/lib/correction/format";
 import { GAP_SAMPLE_RATE, MIN_GAP_SECONDS } from "@/lib/correction/gaps";
-import type { GapView, PresentPerson, SpanState, StripSpan } from "./correction-types";
+import type { PresentPerson, SpanState, StripSpan } from "./correction-types";
 import { PersonChip } from "./person-chip";
 
 const COLOURS: Record<SpanState, string> = {
@@ -34,27 +34,31 @@ const LAYER: Record<SpanState, string> = {
 };
 
 /**
- * A stretch no segment covers (ADR 0017): a break, chatter, or speech the
- * transcript left out. Its own colour, so it reads as something to look at
- * and not as the bar's empty background.
+ * A gap nobody has looked at yet (ADR 0018): a break, chatter, or speech the
+ * transcript left out. Its own colour, so the places the model wrote nothing
+ * for can be found on the bar. Once somebody decides on it, it takes the
+ * colour of its state like any other piece.
  */
 const NO_TEXT_COLOUR = "bg-violet-400";
 
 /**
  * Above unchecked and finished segments, below a dispute and a single
  * approval. A short segment is widened to MIN_WIDTH_PX and would otherwise
- * cover a short stretch after it on a long recording; a stretch is something
- * to look at, so it wins over what nobody has looked at yet.
+ * cover a short gap after it on a long recording.
  */
 const NO_TEXT_LAYER = "z-[15]";
+
+function isOpenGap(span: StripSpan): boolean {
+  return span.kind === "GAP" && span.state === "not_reviewed";
+}
 
 const MIN_WIDTH_PX = 2;
 
 /**
- * A pause shorter than a stretch without text (ADR 0017) is drawn as part of
- * the segment before it, so the breaths between segments do not stripe the
- * bar. From MIN_GAP_SECONDS on it is such a stretch and is drawn as one; half
- * a sample of tolerance keeps a pause of exactly that length on that side.
+ * A pause too short to be a gap (ADR 0018) is drawn as part of the piece
+ * before it, so the breaths between segments do not stripe the bar. From
+ * MIN_GAP_SECONDS on it is a gap, a piece of its own; half a sample of
+ * tolerance keeps a pause of exactly that length on that side.
  */
 const JOINED_BELOW_SECONDS = MIN_GAP_SECONDS - 0.5 / GAP_SAMPLE_RATE;
 
@@ -86,11 +90,6 @@ interface CorrectionStripProps {
   spans: readonly StripSpan[];
   /** The span on screen, to mark where the person is */
   selectedOrdinal: number | null;
-  /** The stretches no segment covers, drawn in their own colour */
-  gaps?: readonly GapView[];
-  /** The stretch on screen instead of a span, to mark where the person is */
-  openGapStartSample?: number | null;
-  onJumpGap?: (gap: GapView) => void;
   /** The others who have the recording open, to mark where each of them is */
   present?: readonly PresentPerson[];
   onJump: (span: StripSpan) => void;
@@ -115,41 +114,17 @@ export function presenceMarkers(
 }
 
 const NOBODY: readonly PresentPerson[] = [];
-const NO_GAPS: readonly GapView[] = [];
 
 export function CorrectionStrip({
   spans,
   selectedOrdinal,
-  gaps = NO_GAPS,
-  openGapStartSample = null,
   present = NOBODY,
   onJump,
-  onJumpGap,
 }: CorrectionStripProps) {
   const t = useTranslations("correction.strip");
-  // The bar is as long as the recording: a stretch after the last segment
-  // reaches past it.
-  const total = useMemo(
-    () => [...spans, ...gaps].reduce((max, piece) => Math.max(max, piece.endSeconds), 0),
-    [spans, gaps]
-  );
-  const openGap = openGapStartSample === null ? null : gaps.find((gap) => gap.startSample === openGapStartSample);
-  const gapPieces = useMemo(
-    () =>
-      gaps.map((gap) => (
-        <button
-          key={gap.startSample}
-          type="button"
-          tabIndex={-1}
-          aria-hidden="true"
-          title={formatClock(gap.startSeconds)}
-          data-gap-start={gap.startSample}
-          className={`absolute top-0 h-full cursor-pointer ${NO_TEXT_COLOUR} ${NO_TEXT_LAYER}`}
-          style={stripPlacement(gap, null, total)}
-        />
-      )),
-    [gaps, total]
-  );
+  // The bar is as long as the recording: its last piece ends where the audio does.
+  const total = useMemo(() => spans.reduce((max, span) => Math.max(max, span.endSeconds), 0), [spans]);
+  const hasGaps = useMemo(() => spans.some((span) => span.kind === "GAP"), [spans]);
   const byId = useMemo(() => new Map(spans.map((span) => [span.spanId, span])), [spans]);
   const selected = selectedOrdinal === null ? null : spans.find((span) => span.ordinal === selectedOrdinal);
   const markers = useMemo(() => presenceMarkers(present), [present]);
@@ -169,7 +144,10 @@ export function CorrectionStrip({
           title={formatClock(span.startSeconds)}
           data-span-id={span.spanId}
           data-state={span.state}
-          className={`absolute top-0 h-full cursor-pointer ${COLOURS[span.state]} ${LAYER[span.state]}`}
+          data-kind={span.kind}
+          className={`absolute top-0 h-full cursor-pointer ${
+            isOpenGap(span) ? `${NO_TEXT_COLOUR} ${NO_TEXT_LAYER}` : `${COLOURS[span.state]} ${LAYER[span.state]}`
+          }`}
           style={stripPlacement(span, spans[index + 1]?.startSeconds ?? null, total)}
         />
       )),
@@ -230,15 +208,12 @@ export function CorrectionStrip({
         aria-label={t("label")}
         className="relative isolate h-6 w-full overflow-hidden bg-muted"
         onClick={(event) => {
-          const { spanId, gapStart } = (event.target as HTMLElement).dataset;
+          const { spanId } = (event.target as HTMLElement).dataset;
           const target = spanId ? byId.get(spanId) : undefined;
           if (target) onJump(target);
-          const gap = gapStart ? gaps.find((candidate) => candidate.startSample === Number(gapStart)) : undefined;
-          if (gap) onJumpGap?.(gap);
         }}
       >
         {pieces}
-        {gapPieces}
         {markers.map((marker) => (
           <div
             key={marker.spanId}
@@ -246,10 +221,10 @@ export function CorrectionStrip({
             style={{ left: `${(marker.startSeconds / total) * 100}%` }}
           />
         ))}
-        {(openGap ?? selected) && (
+        {selected && (
           <div
             className="pointer-events-none absolute top-0 z-40 h-full w-0.5 bg-foreground"
-            style={{ left: `${((openGap ?? selected)!.startSeconds / total) * 100}%` }}
+            style={{ left: `${(selected.startSeconds / total) * 100}%` }}
             data-testid="correction-strip-marker"
           />
         )}
@@ -261,7 +236,7 @@ export function CorrectionStrip({
             {t(state)}
           </li>
         ))}
-        {gaps.length > 0 && (
+        {hasGaps && (
           <li className="flex items-center gap-1.5" data-testid="correction-strip-no-text">
             <span className={`inline-block h-2.5 w-2.5 rounded-sm ${NO_TEXT_COLOUR}`} />
             {t("no_text")}

@@ -1,6 +1,6 @@
 # ADR 0017: Stretches between spans in a transcript check
 
-- **Status:** Proposed
+- **Status:** Superseded by [ADR 0018](0018-correction-gaps-are-pieces.md)
 - **Date:** 2026-12-13
 - **Canonical references:** [correction data contract](0012-correction-data-contract.md), [source without decoded chunks](0016-correction-source-without-decoded-chunks.md), [transcript correction](0006-transcript-correction.md)
 

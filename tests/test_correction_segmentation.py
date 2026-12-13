@@ -295,3 +295,30 @@ def test_regions_must_be_ordered_and_non_empty() -> None:
     result = cs.segment_transcript(_transcript([(0, 32000), (32000, 64000)], segments))
     assert _ranges(result) == [(0, 1)]
     assert cs.segment_transcript(_transcript([(0, 1), (16000.0, 32000)], segments)).chunk_count == 1
+
+
+GAPS_CONTRACT = json.loads(
+    (CONTRACT_PATH.parent / "correction-gaps.json").read_text(encoding="utf-8")
+)
+
+
+def test_gap_minimum_matches_module() -> None:
+    assert GAPS_CONTRACT["minGapSamples"] == cs.MIN_GAP_SAMPLES
+
+
+@pytest.mark.parametrize("case", GAPS_CONTRACT["cases"], ids=lambda case: case["name"])
+def test_gaps_match_contract(case: dict) -> None:
+    spans = [
+        cs.Span(
+            chunk=0,
+            first_region=index,
+            last_region=index,
+            start_sample=start,
+            end_sample=end,
+            regions=(cs.Region(start, end),),
+            word_indices=(),
+            text="",
+        )
+        for index, (start, end) in enumerate(case["spans"])
+    ]
+    assert [list(gap) for gap in cs.gap_bounds(spans, case["totalSamples"])] == case["expected"]
