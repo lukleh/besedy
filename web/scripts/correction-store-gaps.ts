@@ -4,6 +4,7 @@
  * before gaps were pieces. Run once after the migration; see
  * docs/web/data-and-database.md. Without --apply it only reports.
  */
+import { stat } from "node:fs/promises";
 import { parseArgs } from "node:util";
 
 async function main() {
@@ -23,18 +24,19 @@ least 10 s between its segments as pieces of the check, and carries over the
 marks made on them. Without --apply nothing is written.
 
 DATABASE_URL must select the intended database. The staged audio is read at
-the path each workspace recorded; --map-path rewrites a leading FROM to TO
-when this machine sees it elsewhere. Exits 1 when a workspace could not be
-handled.`);
+the path each workspace recorded and must have the size recorded with it;
+--map-path rewrites a leading directory FROM to TO when this machine sees it
+elsewhere. Exits 1 when a workspace could not be handled.`);
     return;
   }
   const maps = (values["map-path"] ?? []).map((entry) => {
     const at = entry.indexOf("=");
     if (at <= 0) throw new Error(`--map-path needs FROM=TO, got ${entry}`);
-    return [entry.slice(0, at), entry.slice(at + 1)] as const;
+    return [entry.slice(0, at).replace(/\/+$/, ""), entry.slice(at + 1).replace(/\/+$/, "")] as const;
   });
+  // Whole directories only, so /data does not also rewrite /data2.
   const mapped = (recorded: string) => {
-    const hit = maps.find(([from]) => recorded.startsWith(from));
+    const hit = maps.find(([from]) => recorded.startsWith(`${from}/`));
     return hit ? hit[1] + recorded.slice(hit[0].length) : recorded;
   };
 
@@ -50,11 +52,15 @@ handled.`);
     const workspaces = await prisma.transcriptWorkspace.findMany({
       where: { status: "ACTIVE", ...(values.workspace ? { id: values.workspace } : {}) },
       orderBy: { createdAt: "asc" },
-      select: { id: true, audioHash: true, stagedAudioPath: true },
+      select: { id: true, audioHash: true, stagedAudioPath: true, stagedAudioSize: true },
     });
     for (const workspace of workspaces) {
       try {
-        const seconds = await readWavDurationSeconds(mapped(workspace.stagedAudioPath));
+        const audioPath = mapped(workspace.stagedAudioPath);
+        if (BigInt((await stat(audioPath)).size) !== workspace.stagedAudioSize) {
+          throw new Error("the staged audio is not the size the workspace recorded");
+        }
+        const seconds = await readWavDurationSeconds(audioPath);
         if (seconds === null) throw new Error("the staged audio is not a PCM WAV file");
         const report = await storeWorkspaceGaps(workspace.id, Math.round(seconds * GAP_SAMPLE_RATE), {
           apply: Boolean(values.apply),

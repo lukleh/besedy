@@ -466,8 +466,14 @@ DATABASE_URL=... npm run correction:store-gaps -- --apply
 It prints one JSON line per live workspace (`stored`, `already_stored`,
 `no_gaps` or `failed`) and exits 1 when any workspace could not be handled. It
 reads each workspace's staged audio at its recorded path for the audio's
-length; `--map-path FROM=TO` rewrites a leading path where this machine sees
-it elsewhere, and `--workspace <id>` limits the run to one workspace. A second
+length and refuses a file that is not the recorded size; `--map-path FROM=TO`
+rewrites a leading directory where this machine sees it elsewhere, and
+`--workspace <id>` limits the run to one workspace. Run it where the staged
+audio is readable, with the Node version the web app is built with and a
+`DATABASE_URL` that reaches the database from there (the web env file's host
+name resolves only inside the Compose network). A workspace with a
+publication in progress is reported as `failed` and converted by the next
+run. A second
 run changes nothing. Per workspace, in one transaction under the workspace
 lock, it inserts the gap rows with an empty machine revision, renumbers
 `ordinal` over all pieces in the order of the recording, and updates the

@@ -18,8 +18,18 @@ import { CorrectionError } from "@/lib/correction/errors";
 import { recordDecision } from "@/lib/correction/decision-service";
 import { recordFlag } from "@/lib/correction/flag-service";
 import { computeGaps, GAP_SAMPLE_RATE } from "@/lib/correction/gaps";
+import { IN_FLIGHT_PUBLICATION_STATUSES } from "@/lib/correction/publication-status";
 import { hashSpanText } from "@/lib/correction/text";
 import { lockWorkspace } from "@/lib/correction/workspace-lock";
+
+/**
+ * How far the last segment may reach past the staged audio's end. The VAD
+ * pads its last window, so a region at the end of a recording can end a
+ * fraction of a second after the audio does; the training export allows the
+ * same second (`END_SLACK_SAMPLES`). Such a check has no gap after its last
+ * segment.
+ */
+const END_SLACK_SAMPLES = GAP_SAMPLE_RATE;
 
 /** Above any ordinal a workspace holds, so shifted rows never meet new ones. */
 const ORDINAL_SHIFT = 1_000_000;
@@ -43,6 +53,24 @@ export async function storeWorkspaceGaps(
   const structure = await prisma.$transaction(
     async (tx) => {
       await lockWorkspace(tx, workspaceId);
+      // Under the lock, as every writer checks: an archived workspace is not
+      // converted, and a publication on its way holds a snapshot of the
+      // pieces that must not change underneath it. Run again afterwards.
+      const workspace = await tx.transcriptWorkspace.findUnique({
+        where: { id: workspaceId },
+        select: {
+          status: true,
+          publications: {
+            where: { status: { in: IN_FLIGHT_PUBLICATION_STATUSES } },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      });
+      if (workspace?.status !== "ACTIVE") throw new Error("the workspace is not live");
+      if (workspace.publications.length > 0) {
+        throw new Error("a publication of the workspace is in progress; run again when it has finished");
+      }
       const before = await tx.transcriptSpan.findMany({
         where: { workspaceId },
         orderBy: { ordinal: "asc" },
@@ -58,8 +86,10 @@ export async function storeWorkspaceGaps(
         }
       }
       const last = segments.at(-1);
-      if (last && totalSamples < last.endSample) {
-        throw new Error(`the staged audio (${totalSamples} samples) ends before the last segment (${last.endSample})`);
+      if (last && totalSamples + END_SLACK_SAMPLES < last.endSample) {
+        throw new Error(
+          `the staged audio (${totalSamples} samples) ends more than a second before the last segment does (${last.endSample})`
+        );
       }
 
       const gaps = computeGaps(segments, totalSamples);
@@ -183,9 +213,12 @@ export async function storeWorkspaceGaps(
  * every piece now has: "nothing to transcribe" is that person's approval of
  * the empty text, "speech missing" the transcription-missing flag. Both go
  * through the ordinary services under a key derived from the mark, so a rerun
- * records nothing twice. A mark that cannot be carried (its author is gone or
- * has withdrawn consent, the gap's text has moved on) is reported and stays
- * in its table.
+ * records nothing twice. The approval is of the gap's empty machine text,
+ * which is what the mark was about, whatever the gap says by now: a mark
+ * carried earlier replays, and one that comes after somebody wrote text into
+ * the gap is not carried. A mark that cannot be carried (its author is gone
+ * or has withdrawn consent, the gap's text has moved on) is reported and
+ * stays in its table.
  */
 async function carryMarks(workspaceId: string, apply: boolean): Promise<StoreGapsReport["marks"]> {
   const marks = await prisma.$queryRaw<
@@ -206,9 +239,13 @@ async function carryMarks(workspaceId: string, apply: boolean): Promise<StoreGap
     }
     const gap = await prisma.transcriptSpan.findFirst({
       where: { workspaceId, kind: "GAP", startSample: mark.startSample },
-      select: { id: true, currentRevisionId: true },
+      select: {
+        id: true,
+        revisions: { where: { origin: "MACHINE", previousRevisionId: null }, select: { id: true }, take: 1 },
+      },
     });
-    if (!gap?.currentRevisionId || !mark.userId) {
+    const machineRevisionId = gap?.revisions[0]?.id;
+    if (!gap || !machineRevisionId || !mark.userId) {
       result.notCarried.push(`${mark.startSample}: ${gap ? "its author is gone" : "no gap starts there"}`);
       continue;
     }
@@ -218,7 +255,7 @@ async function carryMarks(workspaceId: string, apply: boolean): Promise<StoreGap
         await recordDecision({
           ...command,
           kind: "APPROVE",
-          expectedRevisionId: gap.currentRevisionId,
+          expectedRevisionId: machineRevisionId,
           // The mark did not record listening, and neither does the approval.
           playback: { heardFraction: 0, minPlaybackRate: 1, maxPlaybackRate: 1 },
         });

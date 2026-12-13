@@ -102,18 +102,29 @@ It is done by a tool and not by a migration because the gap after the last
 segment needs the staged audio's length, which SQL cannot read; the migration
 guard keeps refusing any migration that rewrites correction rows.
 
+The tool leaves a workspace alone while a publication of it is in progress,
+because that publication holds a snapshot of the pieces; it is run again
+afterwards. A last segment may end up to a second after the staged audio
+does, since the voice-activity detector pads its last window; such a check
+has no gap after it.
+
 `transcript_gap_mark_event` stays, unread by the application, until the
 cutover is done everywhere; the tool reads it. A later change drops the table,
 its enum and the tool together.
 
 ## Consequences
 
-- Every live check gains pieces, and work: on 2026-12-13 that was 1,520 gaps
+- Every live check gains pieces, and work: on 2026-12-13 that was 1,565 gaps
   over 196 checks, each needing two approvals. A check whose segments are all
   done is no longer finished until its gaps are.
 - Progress is weighted by duration, so a seven-minute break weighs as much as
   some fifteen segments. Finishing it takes two clicks by two people.
 - "Piece 37 of 590" counts gaps; the totals grow.
+- A check that was published before its gaps were stored shows as edited
+  since publication, by as many pieces as it gained gaps, and is offered for
+  publishing again once they are done. The new publication's manifest then
+  records the approved gaps; its text is the same unless somebody wrote into
+  one.
 - A gap can be approved without being played. That is deliberate (point 4),
   and the stored decision says how much was heard.
 - A gap that holds real speech can be transcribed by hand, flagged, or left

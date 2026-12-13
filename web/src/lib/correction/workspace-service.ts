@@ -651,6 +651,9 @@ async function archiveLockedWorkspace(
       decisions: await tx.transcriptSpanDecision.count({ where: { workspaceId } }),
       comments: await tx.transcriptSpanComment.count({ where: { workspaceId } }),
       flags: await tx.transcriptSpanFlagEvent.count({ where: { workspaceId } }),
+      // Marks made before gaps were pieces (ADR 0018), until the cutover has
+      // carried them over and the table is dropped.
+      gapMarks: await tx.transcriptGapMarkEvent.count({ where: { workspaceId } }),
     };
     if (Object.values(work).some((count) => count > 0)) {
       throw new CorrectionError(

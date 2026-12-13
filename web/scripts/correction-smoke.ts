@@ -1729,6 +1729,36 @@ async function main() {
       planned
     );
 
+    // The VAD pads its last window, so the last segment may end a little
+    // after the audio does. Such a check has no gap after it.
+    const overhang = await storeWorkspaceGaps(gapWorkspace.id, seconds(45) - 6591, { apply: false });
+    const tooShort = await storeWorkspaceGaps(gapWorkspace.id, seconds(43), { apply: false }).then(
+      () => null,
+      (error: Error) => error.message
+    );
+    check(
+      "a last segment may end up to a second after the audio; more is refused",
+      overhang.status === "planned" && overhang.gaps === 2 && tooShort !== null,
+      { overhang, tooShort }
+    );
+
+    const archive = (archivedAt: Date | null) =>
+      prisma.transcriptWorkspace.update({
+        where: { id: gapWorkspace.id },
+        data: { status: archivedAt ? "ARCHIVED" : "ACTIVE", archivedAt },
+      });
+    await archive(new Date());
+    const notLive = await storeWorkspaceGaps(gapWorkspace.id, seconds(60), { apply: true }).then(
+      () => null,
+      (error: Error) => error.message
+    );
+    await archive(null);
+    check(
+      "an archived workspace is not converted",
+      notLive !== null && (await pieces()).length === 3,
+      notLive
+    );
+
     const stored = await storeWorkspaceGaps(gapWorkspace.id, seconds(60), { apply: true });
     const after = await pieces();
     check(
@@ -1801,6 +1831,24 @@ async function main() {
       settled[3].summary.state === "done" &&
         settled[5].currentRevision?.text === "Dotaz z publika." && typed.state === "needs_second_approval",
       settled.map((row) => row.summary.state)
+    );
+
+    // The carried approval was of the gap's empty text. Once somebody writes
+    // into that gap, a later run replays it and approves nothing new.
+    await saveAndApprove({
+      workspaceId: gapWorkspace.id, spanId: summaries[3].id, userId: bob.id,
+      expectedRevisionId: summaries[3].currentRevision!.id, text: "Přestávka.",
+      playback: { heardFraction: 1, minPlaybackRate: 1, maxPlaybackRate: 1 },
+    });
+    const decisionsBefore = await prisma.transcriptSpanDecision.count({ where: { workspaceId: gapWorkspace.id } });
+    const afterEdit = await storeWorkspaceGaps(gapWorkspace.id, seconds(60), { apply: true });
+    const edited = (await loadSpanSummaries(gapWorkspace.id))[3];
+    check(
+      "a run after the gap's text changed replays the carried mark and approves nothing new",
+      afterEdit.marks.notCarried.length === 0 &&
+        (await prisma.transcriptSpanDecision.count({ where: { workspaceId: gapWorkspace.id } })) === decisionsBefore &&
+        edited.summary.state === "needs_second_approval" && edited.summary.approverIds.join() === bob.id,
+      { marks: afterEdit.marks, state: edited.summary }
     );
 
     async function refused(data: Record<string, unknown>): Promise<boolean> {
