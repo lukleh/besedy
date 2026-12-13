@@ -94,13 +94,13 @@ function spanOffset(span: SpanView, seconds: number): string {
 }
 
 /** The precise timeline; dragging previews the position and seeks on release. */
-function SpanSeek({
+export function SpanSeek({
   span,
   subscribeTime,
   onSeek,
   label,
 }: {
-  span: SpanView;
+  span: Pick<SpanView, "startSeconds" | "endSeconds">;
   subscribeTime: TimeSubscription;
   onSeek: (time: number) => void;
   label: string;

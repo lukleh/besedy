@@ -1896,3 +1896,100 @@ describe("CorrectionSurface", () => {
     );
   });
 });
+
+describe("CorrectionSurface stretches without text", () => {
+  const gap = {
+    startSample: 160000,
+    endSample: 480000,
+    startSeconds: 10,
+    endSeconds: 30,
+    mark: null as null | { kind: string; actorKey: string; name: string | null; markedAt: string },
+  };
+
+  function serveWithGap() {
+    const spans = [span(0), span(1, { startSeconds: 30, endSeconds: 40, speechRegions: [[480000, 640000]] })];
+    fetchJsonMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/strip")) return {
+        workspaceId: WORKSPACE.id,
+        spans: spans.map((s) => ({
+          spanId: s.id, ordinal: s.ordinal, startSeconds: s.startSeconds, endSeconds: s.endSeconds,
+          state: s.state, wantsMe: true,
+        })),
+      };
+      if (url.endsWith("/gaps") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as { kind: string | null };
+        gap.mark = body.kind ? { kind: body.kind, actorKey: "user-1", name: "Jana", markedAt: "2026-12-13T10:00:00.000Z" } : null;
+        return { startSample: gap.startSample, mark: gap.mark, replayed: false, changed: true };
+      }
+      if (url.endsWith("/gaps")) return { workspaceId: WORKSPACE.id, gaps: [gap] };
+      if (url.includes("/spans?offset=0")) return page(0, 2, 2, spans);
+      if (/\/spans\/span-\d+$/.test(url)) return { spanId: "x", history: [] };
+      throw new Error(`unexpected ${url}`);
+    });
+  }
+
+  beforeEach(() => {
+    gap.mark = null;
+  });
+
+  it("shows the stretch between its segments, plays it and records what it is", async () => {
+    serveWithGap();
+    renderSurface({ spanId: "span-0", ordinal: 0 });
+    const row = await screen.findByTestId("correction-gap-row");
+    // In time order: after the first segment, before the second.
+    const order = Array.from(row.parentElement!.children).flatMap((el) =>
+      el === row ? ["gap"] : el.textContent?.includes("machine 0") ? ["0"] : el.textContent?.includes("machine 1") ? ["1"] : []
+    );
+    expect(order).toEqual(["0", "gap", "1"]);
+    expect(screen.getByTestId("correction-gap-progress")).toHaveTextContent("gaps.progress");
+
+    await userEvent.click(row);
+    expect(await screen.findByTestId("correction-gap-panel")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("machine 0")).not.toBeInTheDocument();
+    expect(lastPlayerProps()).toMatchObject({ playbackRange: { start: 10, end: 30 }, seekTo: 10, autoPlayOnSeek: false });
+
+    await userEvent.click(screen.getByRole("button", { name: "play" }));
+    expect(lastPlayerProps()).toMatchObject({ seekTo: 10, playbackEnd: 30, autoPlayOnSeek: true });
+
+    await userEvent.click(screen.getByRole("button", { name: "NOTHING_TO_TRANSCRIBE" }));
+    await waitFor(() =>
+      expect(fetchJsonMock).toHaveBeenCalledWith(
+        expect.stringMatching(/\/correction\/gaps$/),
+        expect.objectContaining({ method: "POST" })
+      )
+    );
+    const posted = fetchJsonMock.mock.calls.find(([, init]) => init?.method === "POST")!;
+    expect(JSON.parse(String(posted[1]!.body))).toMatchObject({ startSample: 160000, kind: "NOTHING_TO_TRANSCRIBE" });
+    expect(await screen.findByTestId("correction-gap-mark")).toHaveTextContent("markedBy");
+    expect(screen.getByRole("button", { name: "NOTHING_TO_TRANSCRIBE" })).toBeDisabled();
+
+    // The segment underneath comes back with a click, positioned on itself.
+    await userEvent.click(screen.getByText("machine 0", { selector: "span" }));
+    expect(await screen.findByDisplayValue("machine 0")).toBeInTheDocument();
+    expect(screen.queryByTestId("correction-gap-panel")).not.toBeInTheDocument();
+    expect(lastPlayerProps()).toMatchObject({ playbackRange: { start: 0, end: 10 }, seekTo: 0 });
+    // Its text box was unmounted under the stretch; it has the focus again.
+    await waitFor(() => expect(screen.getByDisplayValue("machine 0")).toHaveFocus());
+  });
+
+  it("says why a mark was refused", async () => {
+    serveWithGap();
+    const reads = fetchJsonMock.getMockImplementation()!;
+    fetchJsonMock.mockImplementation(async (input, init) => {
+      if (init?.method === "POST") {
+        throw new ApiError("This correction workspace has been archived", 409, { code: "WORKSPACE_ARCHIVED" });
+      }
+      return reads(input, init);
+    });
+    renderSurface({ spanId: "span-0", ordinal: 0 });
+    await userEvent.click(await screen.findByTestId("correction-gap-row"));
+    await userEvent.click(screen.getByRole("button", { name: "SPEECH_MISSING" }));
+    await waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledWith(
+        expect.objectContaining({ description: "This correction workspace has been archived", variant: "destructive" })
+      )
+    );
+    expect(screen.queryByTestId("correction-gap-mark")).not.toBeInTheDocument();
+  });
+});

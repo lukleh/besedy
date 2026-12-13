@@ -151,3 +151,23 @@ export async function identifyStagedAudio(
   }
   return { path: recorded, size, sha256: hash.digest("hex") };
 }
+
+/**
+ * Length in 16 kHz samples of a workspace's staged audio, read from its WAV
+ * header, or null when the file cannot be read. Only the stretch after the
+ * last span needs it, so a missing file hides that stretch and nothing else.
+ */
+export async function readStagedAudioSampleCount(recordedPath: string): Promise<number | null> {
+  try {
+    const check = await validatePathAsync(rewritePath(recordedPath));
+    if (!check.valid) {
+      logger.warn("Staged audio path rejected", { reason: check.reason ?? "unknown reason" });
+      return null;
+    }
+    const seconds = await readWavDurationSeconds(check.resolvedPath);
+    return seconds === null ? null : Math.round(seconds * 16000);
+  } catch (error) {
+    logger.warn("Staged audio length unreadable", { error: error instanceof Error ? error.message : String(error) });
+    return null;
+  }
+}
