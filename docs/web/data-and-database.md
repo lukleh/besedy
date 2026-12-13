@@ -391,7 +391,6 @@ authoritative for work in progress; the rendered artifacts are immutable files.
 | `transcript_span_revision`    | Immutable normalized text, chained to its predecessor, with its origin and guide revision |
 | `transcript_span_decision`    | Immutable approve / disapprove / withdraw by one person, with how much of the span they heard |
 | `transcript_span_flag_event`  | Immutable set / clear of one flag on a span's audio                 |
-| `transcript_gap_mark_event`   | Retired (ADR 0018): marks made on gaps before they were pieces. Read only by `npm run correction:store-gaps`; dropped with that tool after the cutover |
 | `transcript_contributor_consent` | A person's acceptance of the contributor terms, with the text they saw |
 | `transcript_workspace_presence` | Who has a workspace open now and on which span; advisory, expires on its own, not correction data |
 | `transcript_span_comment`     | Optional discussion, recording the revision its author saw         |
@@ -452,47 +451,14 @@ workspace live (ADR 0016). A workspace that holds text, decisions, comments or
 flags by people is replaced only when the call also sets `archiveHumanWork`;
 otherwise it answers `WORKSPACE_HAS_WORK`.
 
-#### Storing the gaps of existing checks (ADR 0018 cutover)
-
-A workspace started before gaps were pieces has none stored. After the
-migration `20261213150000_correction_gap_pieces` is applied, store them once:
-
-```bash
-cd web
-DATABASE_URL=... npm run correction:store-gaps              # reports, writes nothing
-DATABASE_URL=... npm run correction:store-gaps -- --apply
-```
-
-It prints one JSON line per live workspace (`stored`, `already_stored`,
-`no_gaps` or `failed`) and exits 1 when any workspace could not be handled. It
-reads each workspace's staged audio at its recorded path for the audio's
-length and refuses a file that is not the recorded size; `--map-path FROM=TO`
-rewrites a leading directory where this machine sees it elsewhere, and
-`--workspace <id>` limits the run to one workspace. Run it where the staged
-audio is readable, with the Node version the web app is built with and a
-`DATABASE_URL` that reaches the database from there (the web env file's host
-name resolves only inside the Compose network). A workspace with a
-publication in progress is reported as `failed` and converted by the next
-run. A second
-run changes nothing. Per workspace, in one transaction under the workspace
-lock, it inserts the gap rows with an empty machine revision, renumbers
-`ordinal` over all pieces in the order of the recording, and updates the
-workspace's piece count and duration; it commits only if the result is in
-order with the same segments. Marks made on gaps before they were pieces
-(`transcript_gap_mark_event`) are not converted: each line lists the ones
-still standing as `oldMarks`, with their place, kind and author, for a person
-to say again on the gap. Until it has run, a live check shows its segments only, and the
-nightly integrity check reports the missing gaps. Take a database backup
-first, as before any deploy. The tool and the retired table are removed once
-no live workspace is left without stored gaps.
-
 Two more guards keep the correction data as it was recorded:
 
 - `web/tests/unit/correction-migration-guard.test.ts` fails on any migration
   after the contract that drops, renames or retypes a correction column,
   deletes or rewrites correction rows, or makes deletes cascade into them. The
-  sole pinned exception is the guarded retirement of unused pre-contract machine
-  snapshots described in ADR 0012.
+  pinned exceptions are the guarded retirement of unused pre-contract machine
+  snapshots described in ADR 0012 and the drop of the empty gap-marks table
+  that ADR 0018 retired.
 - CI also runs `npm run test:correction-contract-migration` against a separate
   disposable `besedy_contract_migration_test` database prepared with only the
   migrations preceding the current-contract cutover. Its rollback scenarios

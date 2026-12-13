@@ -46,7 +46,6 @@
     "test:e2e:mobile:update": "TEST_RUN_ID=$(date +%Y%m%d_%H%M%S) playwright test tests/e2e/mobile/ --update-snapshots",
     "test:e2e:visual-gallery": "tsx tests/e2e/scripts/generate-visual-report.ts",
     "archive:register": "tsx scripts/register-archive.ts",
-    "correction:store-gaps": "tsx scripts/correction-store-gaps.ts",
     "catalog:sync": "tsx scripts/sync-catalog-db.ts",
     "catalog:verify": "tsx scripts/verify-catalog-db-parity.ts",
     "artwork": "tsx scripts/artwork.ts",

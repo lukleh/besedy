@@ -1652,7 +1652,6 @@ async function main() {
   // --- gaps as pieces (ADR 0018) --------------------------------------------
   console.log("\ngaps as pieces");
   {
-    const { storeWorkspaceGaps } = await import("@/lib/correction/store-gaps");
     const { loadSpanSummaries } = await import("@/lib/correction/span-summaries");
     const gapHash = createHash("sha256").update(randomUUID()).digest("hex");
     const hashOf = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -1662,8 +1661,8 @@ async function main() {
         audioHash: gapHash,
         sourceBackend: BACKEND,
         sourceFingerprint: "0".repeat(64),
-        spanCount: 3,
-        spanDurationSeconds: 18,
+        spanCount: 6,
+        spanDurationSeconds: 60,
         segmentationVersion: SEGMENTATION_VERSION,
         segmentationParams: SEGMENTATION_PARAMS,
         sourceChunkCount: 1,
@@ -1672,142 +1671,37 @@ async function main() {
         stagedAudioSha256: "0".repeat(64),
       },
     });
-    // A check as it was started before gaps were pieces: speech at 12-25 s
-    // and 40-45 s of a minute, so ten seconds or more lie before, between and
-    // after, and marks made on those stretches under ADR 0017.
-    const segmentIds: string[] = [];
-    for (const [ordinal, start, end] of [[0, 12, 20], [1, 20, 25], [2, 40, 45]]) {
+    // Speech at 12-25 s and 40-45 s of a minute, and the gaps of ten seconds
+    // or more before, between and after it, as starting a check stores them
+    // (`buildSpanRows`, covered by its unit test).
+    const layout: ["SEGMENT" | "GAP", number, number][] = [
+      ["GAP", 0, 12], ["SEGMENT", 12, 20], ["SEGMENT", 20, 25], ["GAP", 25, 40], ["SEGMENT", 40, 45], ["GAP", 45, 60],
+    ];
+    for (const [ordinal, [kind, start, end]] of layout.entries()) {
+      const text = kind === "GAP" ? "" : "text";
       const span = await prisma.transcriptSpan.create({
         data: {
-          workspaceId: gapWorkspace.id, ordinal, startSeconds: start, endSeconds: end,
-          originalText: "text", originalTextHash: hashOf("text"),
-          chunkOrdinal: 0, firstRegionIndex: ordinal, lastRegionIndex: ordinal,
+          workspaceId: gapWorkspace.id, kind, ordinal, startSeconds: start, endSeconds: end,
+          originalText: text, originalTextHash: hashOf(text),
+          ...(kind === "GAP" ? {} : { chunkOrdinal: 0, firstRegionIndex: ordinal, lastRegionIndex: ordinal }),
           startSample: seconds(start), endSample: seconds(end),
-          speechRegions: [[seconds(start), seconds(end)]], machineWords: [],
+          speechRegions: kind === "GAP" ? [] : [[seconds(start), seconds(end)]], machineWords: [],
         },
       });
       const revision = await prisma.transcriptSpanRevision.create({
         data: {
-          workspaceId: gapWorkspace.id, spanId: span.id, text: "text", textHash: hashOf("text"),
+          workspaceId: gapWorkspace.id, spanId: span.id, text, textHash: hashOf(text),
           authorId: null, origin: "MACHINE", guideRevisionId: guide.revisionId!,
         },
       });
       await prisma.transcriptSpan.update({ where: { id: span.id }, data: { currentRevisionId: revision.id } });
-      segmentIds.push(span.id);
     }
-    const mark = (userId: string, start: number, end: number, kind: "NOTHING_TO_TRANSCRIBE" | "SPEECH_MISSING" | null) =>
-      prisma.transcriptGapMarkEvent.create({
-        data: {
-          workspaceId: gapWorkspace.id, startSample: seconds(start), endSample: seconds(end), kind,
-          actorKey: userId, userId,
-        },
-      });
-    await mark(alice.id, 0, 12, "SPEECH_MISSING");
-    await mark(alice.id, 0, 12, null);
-    await mark(alice.id, 25, 40, "NOTHING_TO_TRANSCRIBE");
-    await mark(bob.id, 45, 60, "SPEECH_MISSING");
-
-    const pieces = () =>
-      prisma.transcriptSpan.findMany({
-        where: { workspaceId: gapWorkspace.id },
-        orderBy: { ordinal: "asc" },
-        select: {
-          id: true, kind: true, ordinal: true, startSeconds: true, endSeconds: true,
-          chunkOrdinal: true, originalText: true, currentRevisionId: true,
-        },
-      });
-    const shape = (rows: Awaited<ReturnType<typeof pieces>>) =>
-      JSON.stringify(rows.map((row) => [row.kind, row.ordinal, row.startSeconds, row.endSeconds]));
-
-    const planned = await storeWorkspaceGaps(gapWorkspace.id, seconds(60), { apply: false });
-    check(
-      "a dry run says what it would store and writes nothing",
-      planned.status === "planned" && planned.gaps === 3 && planned.segments === 3 &&
-        planned.oldMarks.length === 2 &&
-        shape(await pieces()) === JSON.stringify([["SEGMENT", 0, 12, 20], ["SEGMENT", 1, 20, 25], ["SEGMENT", 2, 40, 45]]),
-      planned
-    );
-
-    // The VAD pads its last window, so the last segment may end a little
-    // after the audio does. Such a check has no gap after it.
-    const overhang = await storeWorkspaceGaps(gapWorkspace.id, seconds(45) - 6591, { apply: false });
-    const tooShort = await storeWorkspaceGaps(gapWorkspace.id, seconds(43), { apply: false }).then(
-      () => null,
-      (error: Error) => error.message
-    );
-    check(
-      "a last segment may end up to a second after the audio; more is refused",
-      overhang.status === "planned" && overhang.gaps === 2 && tooShort !== null,
-      { overhang, tooShort }
-    );
-
-    const archive = (archivedAt: Date | null) =>
-      prisma.transcriptWorkspace.update({
-        where: { id: gapWorkspace.id },
-        data: { status: archivedAt ? "ARCHIVED" : "ACTIVE", archivedAt },
-      });
-    await archive(new Date());
-    const notLive = await storeWorkspaceGaps(gapWorkspace.id, seconds(60), { apply: true }).then(
-      () => null,
-      (error: Error) => error.message
-    );
-    await archive(null);
-    check(
-      "an archived workspace is not converted",
-      notLive !== null && (await pieces()).length === 3,
-      notLive
-    );
-
-    const stored = await storeWorkspaceGaps(gapWorkspace.id, seconds(60), { apply: true });
-    const after = await pieces();
-    check(
-      "the gaps are stored as pieces, in the order of the recording",
-      stored.status === "stored" && stored.gaps === 3 &&
-        shape(after) === JSON.stringify([
-          ["GAP", 0, 0, 12], ["SEGMENT", 1, 12, 20], ["SEGMENT", 2, 20, 25],
-          ["GAP", 3, 25, 40], ["SEGMENT", 4, 40, 45], ["GAP", 5, 45, 60],
-        ]),
-      { stored, after }
-    );
-    check(
-      "the segments are the rows that were there, in the order they were in",
-      JSON.stringify(after.filter((row) => row.kind === "SEGMENT").map((row) => row.id)) === JSON.stringify(segmentIds)
-    );
-    check(
-      "a gap has an empty machine revision and no chunk",
-      after
-        .filter((row) => row.kind === "GAP")
-        .every((row) => row.chunkOrdinal === null && row.originalText === "" && row.currentRevisionId !== null) &&
-        (await prisma.transcriptSpanRevision.count({
-          where: { workspaceId: gapWorkspace.id, origin: "MACHINE", text: "", guideRevisionId: guide.revisionId! },
-        })) === 3
-    );
-    const counted = await prisma.transcriptWorkspace.findUniqueOrThrow({
-      where: { id: gapWorkspace.id },
-      select: { spanCount: true, spanDurationSeconds: true },
-    });
-    check(
-      "the workspace counts all its pieces",
-      counted.spanCount === 6 && counted.spanDurationSeconds === 60,
-      counted
-    );
-
     const summaries = await loadSpanSummaries(gapWorkspace.id);
     check(
-      "old marks are listed for a person to say again, and nothing is decided or flagged for them",
-      JSON.stringify(stored.oldMarks.map((old) => [old.startSeconds, old.kind])) ===
-        JSON.stringify([[25, "NOTHING_TO_TRANSCRIBE"], [45, "SPEECH_MISSING"]]) &&
-        summaries.every((row) => row.summary.state === "not_reviewed") &&
-        (await prisma.transcriptSpanDecision.count({ where: { workspaceId: gapWorkspace.id } })) === 0 &&
-        (await prisma.transcriptSpanFlagEvent.count({ where: { workspaceId: gapWorkspace.id } })) === 0,
-      { oldMarks: stored.oldMarks, states: summaries.map((row) => row.summary.state) }
-    );
-
-    const again = await storeWorkspaceGaps(gapWorkspace.id, seconds(60), { apply: true });
-    check(
-      "a second run stores nothing more",
-      again.status === "already_stored" && shape(await pieces()) === shape(after),
-      again
+      "a gap is a piece in its place in the recording, waiting for review like any other",
+      JSON.stringify(summaries.map((row) => row.kind)) === JSON.stringify(layout.map(([kind]) => kind)) &&
+        summaries.every((row) => row.summary.state === "not_reviewed"),
+      summaries.map((row) => [row.kind, row.summary.state])
     );
 
     // A gap is settled like any piece, and nobody has to listen to it first.
@@ -1857,7 +1751,6 @@ async function main() {
     // Gone again, so the overviews below count only their own workspaces.
     const mine = { workspaceId: gapWorkspace.id };
     await prisma.transcriptSpanFlagEvent.deleteMany({ where: mine });
-    await prisma.transcriptGapMarkEvent.deleteMany({ where: mine });
     await prisma.transcriptSpanDecision.deleteMany({ where: mine });
     await prisma.transcriptSpan.updateMany({ where: mine, data: { currentRevisionId: null } });
     await prisma.transcriptSpanRevision.deleteMany({ where: mine });
@@ -2887,7 +2780,6 @@ async function main() {
       await tx.transcriptPublicationSpan.deleteMany({ where: { publication: workspaces } });
       await tx.transcriptPublication.deleteMany({ where: workspaces });
       await tx.transcriptSpanFlagEvent.deleteMany({ where: workspaces });
-      await tx.transcriptGapMarkEvent.deleteMany({ where: workspaces });
       await tx.transcriptSpanComment.deleteMany({ where: workspaces });
       await tx.transcriptSpanDecision.deleteMany({ where: workspaces });
       await tx.transcriptSpan.updateMany({ where: workspaces, data: { currentRevisionId: null } });

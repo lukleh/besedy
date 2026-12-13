@@ -112,9 +112,13 @@ afterwards. A last segment may end up to a second after the staged audio
 does, since the voice-activity detector pads its last window; such a check
 has no gap after it.
 
-`transcript_gap_mark_event` stays, unread by the application, until the
-cutover is done everywhere; the tool reads it for its list. A later change drops the table,
-its enum and the tool together.
+`transcript_gap_mark_event` stayed, unread by the application, until the
+cutover was done; the tool read it for its list.
+
+The cutover ran on production on 2026-12-13: 185 of 196 live checks gained
+1,565 gaps, none failed, and no marks were standing. The tool was then
+removed, and migration `20261213190000_drop_correction_gap_marks` drops the
+marks table and its enum. It refuses to run while the table holds a row.
 
 ## Consequences
 
