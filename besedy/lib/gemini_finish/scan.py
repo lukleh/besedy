@@ -2,7 +2,9 @@
 
 A second transcript of the same recording from another backend serves as a
 ruler: where it has speech and Gemini has none, Gemini left something out.
-Its text never goes into the Gemini transcript.
+Its text never goes into the Gemini transcript. The findings are a report:
+nothing is sent to the service again; people mark missing speech in the
+transcript check.
 """
 
 from __future__ import annotations
@@ -15,7 +17,6 @@ from typing import Any
 HOLE_SECONDS = 20.0  # a pause this long where the ruler has speech is a hole
 HOLE_RULER_WORDS_PER_SECOND = 0.7
 PAUSE_SECONDS = 45.0  # a pause this long where the ruler is quiet too: a break, reported only
-REQUEST_MARGIN_SECONDS = 20  # audio sent on each side of a hole, so the joins can be checked
 THIN_WINDOW_SECONDS = 300.0
 THIN_RATIO = 0.6
 THIN_MIN_RULER_WORDS = 100
@@ -29,13 +30,12 @@ SQUEEZE_PAUSE_SECONDS = 5.0
 
 @dataclass(frozen=True)
 class Finding:
-    """One stretch to look at; ``request`` is the (start, length) to send again, if any."""
+    """One stretch to look at."""
 
     kind: str  # hole | tail | pause | thin | burst | repeat | squeeze
     start: float
     end: float
     detail: str
-    request: tuple[int, int] | None = None
 
 
 def transcript_words(transcript: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -65,7 +65,7 @@ def find_gaps(
     The edges count: before the first word and after the last one.
     """
     if not words:
-        return [Finding("hole", 0.0, duration, "no words at all", (0, int(duration) + 1))]
+        return [Finding("hole", 0.0, duration, "no words at all")]
     found: list[Finding] = []
     first = float(words[0]["start"])
     edges = [(0.0, first)]
@@ -79,14 +79,8 @@ def find_gaps(
         spoken = _ruler_count(ruler, a + 2, b - 2)
         if spoken >= HOLE_RULER_WORDS_PER_SECOND * length:
             kind = "tail" if k == last else "hole"
-            start = max(0, int(a) - REQUEST_MARGIN_SECONDS)
-            end = min(int(duration) + 1, int(b) + REQUEST_MARGIN_SECONDS + 1)
             detail = f"{length:.0f} s without words; the ruler has {spoken} words there"
-            if k == 0:
-                # fill puts words between two words the transcript has; none stands before this
-                found.append(Finding(kind, a, b, detail + "; before the first word, not fillable"))
-            else:
-                found.append(Finding(kind, a, b, detail, (start, end - start)))
+            found.append(Finding(kind, a, b, detail))
         elif length >= PAUSE_SECONDS:
             detail = f"{length:.0f} s without words; the ruler has {spoken} words there"
             found.append(Finding("pause", a, b, detail))
@@ -106,7 +100,7 @@ def find_thin(
         ours = _ruler_count(starts, t, end)
         if theirs >= THIN_MIN_RULER_WORDS and ours < THIN_RATIO * theirs:
             detail = f"{ours} words against the ruler's {theirs}"
-            found.append(Finding("thin", t, end, detail, (int(t), int(end - t) + 1)))
+            found.append(Finding("thin", t, end, detail))
         t = end
     return found
 
@@ -176,16 +170,7 @@ def find_squeezes(words: Sequence[Mapping[str, Any]]) -> list[Finding]:
             i = j + 1
         else:
             i += 1
-    return [
-        Finding(
-            "squeeze",
-            a,
-            b,
-            "words crammed together before a pause",
-            (max(0, int(a) - 30), int(b - a) + 60),
-        )
-        for a, b in spans
-    ]
+    return [Finding("squeeze", a, b, "words crammed together before a pause") for a, b in spans]
 
 
 def scan(transcript: Mapping[str, Any], ruler: Mapping[str, Any] | None) -> list[Finding]:

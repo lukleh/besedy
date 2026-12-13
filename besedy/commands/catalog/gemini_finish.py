@@ -1,4 +1,4 @@
-"""Finish one recording's Gemini transcript: gaps, then autocorrection.
+"""Finish one recording's Gemini transcript: a look for gaps, then autocorrection.
 
 The pipeline stores the service's answer (``response.json``) and the
 transcript built from it. This command is the manual step after that; see
@@ -264,67 +264,7 @@ def handle_scan(args: argparse.Namespace) -> int:
     if ruler is None:
         print("no ruler transcript: holes and thin stretches are not checked", file=sys.stderr)
     for f in scanning.scan(data, ruler):
-        send = f" | send --start {f.request[0]} --length {f.request[1]}" if f.request else ""
-        if send and f.kind == "tail":
-            send += " --tail"
-        print(f"  {f.kind:8} {scanning.clock(f.start)}-{scanning.clock(f.end)} {f.detail}{send}")
-    return 0
-
-
-def handle_fill(args: argparse.Namespace) -> int:
-    rec = resolve_recording(args)
-    steps = dv.steps_of(_current(rec))
-    if dv.pre_review(steps) != steps:
-        raise FinishError("the transcript is reviewed; fills come before the review")
-    full = dv.derive(rec.folder, steps)
-    # everything that can be refused is refused before the stretch is sent and paid for
-    if args.start < 0 or args.length <= 0 or args.drop_lead < 0 or args.drop_tail < 0:
-        raise FinishError("--start, --drop-lead and --drop-tail are 0 or more, --length is above 0")
-    end = min(args.start + args.length, float(full["meta"]["duration"]))
-    try:
-        splice.find_hole(full, args.start, end, tail=args.tail)
-    except splice.SpliceError as exc:
-        raise FinishError(str(exc)) from exc
-    name, digest, answer = request_stretch(rec, args.start, args.length)
-    clip = gt.transcript_from_response(answer, sha256=None)
-    if args.show_seam:
-        lo, hi = args.show_seam
-        ours, theirs = splice.seam_words(full, clip, args.start, lo, hi)
-        print("transcript:", " ".join(ours))
-        print("clip:      ", " ".join(theirs))
-    try:
-        _, report = splice.fill_gap(
-            full,
-            clip,
-            args.start,
-            tail=args.tail,
-            drop_lead=args.drop_lead,
-            drop_tail=args.drop_tail,
-            seam_checked=args.seam_checked,
-        )
-    except splice.SpliceError as exc:
-        if exc.report:
-            print("\n".join(exc.report.lines()))
-        raise FinishError(str(exc)) from exc
-    print("\n".join(report.lines()))
-    step = {
-        "step": "fill",
-        "file": name,
-        "sha256": digest,
-        "start": args.start,
-        "tail": args.tail,
-        "drop_lead": args.drop_lead,
-        "drop_tail": args.drop_tail,
-        "seam_checked": args.seam_checked,
-        "hole": [round(report.hole_start, 3), round(report.hole_end, 3)],
-        "words": report.inserted,
-        "at": _now(),
-    }
-    if args.apply:
-        _publish(rec, steps + [step])
-        print(f"written {rec.transcript}")
-    else:
-        print("dry run: add --apply to write it")
+        print(f"  {f.kind:8} {scanning.clock(f.start)}-{scanning.clock(f.end)} {f.detail}")
     return 0
 
 
@@ -528,10 +468,10 @@ def register_parser(
     """Register the 'gemini-finish' subparser."""
     parser = subparsers.add_parser(
         "gemini-finish",
-        help="Finish one recording's Gemini transcript: gaps, then autocorrection",
+        help="Finish one recording's Gemini transcript: a look for gaps, then autocorrection",
         description=(
-            "The manual step after the pipeline stored a recording's Gemini answer: find "
-            "gaps and send them to Gemini again, then apply a reviewed list of word "
+            "The manual step after the pipeline stored a recording's Gemini answer: report "
+            "gaps (nothing is sent again for them), then apply a reviewed list of word "
             "replacements and cut the regions a transcript check needs. Answers are kept "
             "in the recording's transcript folder and never overwritten; transcript.json "
             "records the steps it was made by. See docs/gemini-finish.md."
@@ -564,28 +504,6 @@ def register_parser(
         return p
 
     step("scan", "List holes, long pauses, thin stretches, loops and squeezes", handle_scan)
-
-    fill = step(
-        "fill", "Send a stretch to Gemini again and put its words into the hole", handle_fill
-    )
-    fill.add_argument("--start", type=int, required=True, help="Second the stretch starts at")
-    fill.add_argument("--length", type=int, required=True, help="Seconds to send")
-    fill.add_argument(
-        "--tail", action="store_true", help="The hole runs to the end of the recording"
-    )
-    fill.add_argument("--drop-lead", type=int, default=0, help="Leave out this many leading words")
-    fill.add_argument("--drop-tail", type=int, default=0, help="Leave out this many trailing words")
-    fill.add_argument("--seam-checked", action="store_true", help="Accept joins you have looked at")
-    fill.add_argument(
-        "--show-seam",
-        type=float,
-        nargs=2,
-        metavar=("FROM", "TO"),
-        help="Print both texts' words between these seconds",
-    )
-    fill.add_argument(
-        "--apply", action="store_true", help="Write the transcript (default: dry run)"
-    )
 
     pieces = step("pieces", "Send a recording in pieces and join them", handle_pieces)
     pieces.add_argument(

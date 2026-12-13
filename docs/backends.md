@@ -201,8 +201,9 @@ for the transcript and deletes the upload. See
   `response.json` and builds `transcript.json` from it; `meta.derivation`
   names the answer and its SHA-256. A rerun moves the earlier answer and
   transcript to `previous/`; no answer is overwritten or deleted.
-- **Finishing.** Filling the stretches it left out and applying a reviewed
-  correction is a manual step that keeps its files the same way:
+- **Finishing.** Applying a reviewed correction is a manual step that keeps
+  its files the same way. Stretches the service left out are reported, not
+  sent again:
   [gemini-finish.md](gemini-finish.md).
 - **Not reproducible.** The model is served by Google and can change behind
   the same name; a rerun with `--overwrite` may differ.

@@ -23,26 +23,27 @@ Until it is finished, readers see that raw transcript.
 ## Manual: finishing a recording
 
 A person starts this for one recording, usually with an AI agent doing the
-reading. It has two jobs, in this order, and produces one thing: the finished
-`transcript.json`. Every answer it gets from the service and the review it
-applies are kept as files next to the transcript, and the transcript records
+reading. It reads a report of gaps, then corrects the text, and produces one
+thing: the finished `transcript.json`. For a recording the service answered in
+one request, that is the review alone. Every answer from the service and the
+review it applies are kept as files next to the transcript, and the transcript records
 which files it was made from.
 
 All commands are `catalog gemini-finish <step> <audio hash>`; add
 `--transcripts-root` when the default does not point at the catalog.
 
-### 1. Gaps
+### 1. A look for gaps
 
 The service sometimes leaves out a stretch of speech, loops (writes a block
 twice), or fails a whole long recording. Another backend's transcript of the
 same audio (default: the configured faster-whisper variant, `--ruler`) shows
 where speech is; its text never goes into the Gemini transcript.
 
-- `scan` lists:
-  - **hole**: 20 s or more without words where the ruler has speech. Send it
-    again.
+- `scan` is a report. It lists:
+  - **hole** (**tail** at the end of the recording): 20 s or more without
+    words where the ruler has speech.
   - **pause**: 45 s or more without words where the ruler is quiet too. Usually
-    silence or a break; leave it.
+    silence or a break.
   - **thin**: a 5-minute window with under 60 % of the ruler's words.
   - **burst** or **repeat**: the service looped. A song with a chorus repeats
     too, so read it first. A looped block can be removed at `apply` with
@@ -50,35 +51,19 @@ where speech is; its text never goes into the Gemini transcript.
     the words right before it.
   - **squeeze**: words crammed into a second before a pause. Usually only
     timing.
-
-  It suggests the stretch to send for each hole. A hole before the recording's
-  first word gets no suggestion: `fill` puts words between two words the
-  transcript has, so it cannot place them there.
-- `fill --start S --length L` sends that stretch alone to Gemini and shows how
-  its words would go into the hole. It also checks how well the clip and the
-  transcript agree just before and after the hole (the seams). `--apply`
-  writes the result. If a seam disagrees:
-  - `--show-seam FROM TO` prints both texts;
-  - `--drop-lead N` / `--drop-tail N` leave out words the transcript already
-    has;
-  - `--seam-checked` accepts joins a person has read.
-
-  `--tail` is for a hole at the end of the recording. What can be checked
-  without the answer (the transcript is not cut yet, the stretch lies inside
-  the recording and holds a pause of 20 s or more) is checked before anything
-  is sent. The answer is kept in
-  `requests/<start>-<length>/response.json` and reused, so a dry run and the
-  apply cost one request, and a stretch is never sent twice. Fills come before
-  the review: `fill` refuses a reviewed transcript.
-- When a stretch comes back nearly empty again, do not force it. Smaller pieces
-  have not helped. It is often a break with chatter, which is right to leave
-  out. Ask someone to listen.
+- Left-out speech is not sent to the service again. The transcript keeps the
+  gap, and people mark it as missing speech in the transcript check.
+  Transcripts finished earlier may hold words from a stretch that was sent
+  again (a `fill` step, see [Files of a recording](#files-of-a-recording));
+  those stay as they are and still rebuild, but no command makes a new one.
 - `pieces --cuts 0 C1 C2 …` is for a recording the service cannot finish in one
   request:
   - Cut at pauses, about every 20 minutes.
   - Each piece is sent; a failed piece is retried once; two failures in a row
-    stop.
-  - Each answer is kept under `requests/`, like a fill's.
+    stop. A cut at or past the end of the recording is refused before anything
+    is sent.
+  - Each answer is kept in `requests/<start>-<length>/response.json` and
+    reused, so a piece is never sent twice.
   - `--apply` writes the joined transcript only when the recording has none
     yet; otherwise the answers are kept and nothing is replaced.
 
@@ -140,9 +125,9 @@ so an answer is written once and never changed or deleted:
 | File | What it is | Written by |
 |---|---|---|
 | `response.json` | the service's answer for the whole recording | the pipeline |
-| `requests/<start>-<length>/response.json` | an answer for a stretch sent again (a fill or a piece) | `fill`, `pieces` |
+| `requests/<start>-<length>/response.json` | an answer for a stretch sent on its own: a piece, or in older transcripts a fill | `pieces` |
 | `review.json` | the applied review, with its unsure notes | `apply` |
-| `transcript.json` | the transcript everything reads; derived from the files above | the pipeline, `fill`, `pieces`, `apply` |
+| `transcript.json` | the transcript everything reads; derived from the files above | the pipeline, `pieces`, `apply` |
 | `previous/` | earlier answers, transcripts and reviews, named with their time; a file there is never replaced | a new pipeline run, `apply` |
 
 An answer (`"format": "gemini-transcribe-response/1"`) holds every timed word
@@ -160,7 +145,7 @@ by. Each step names the files it read with their SHA-256:
 | `response` | `response.json` | builds segments from the answer's words |
 | `pieces` | each piece's answer, with its start and end | joins the pieces |
 | `legacy` | a stored transcript | stands for history made by earlier tools that cannot be replayed |
-| `fill` | a stretch's answer, with its options | puts its words into the hole |
+| `fill` | a stretch's answer, with its options | puts its words into the hole; only in older transcripts, replayed and no longer made |
 | `review` | `review.json`, and the SHA-256 of the text it was written against | applies the replacements (and `drop_repeat`, if any) |
 | `cut` | the parameters | cuts the regions (`vad_segments`) |
 
@@ -172,7 +157,7 @@ that names a file whose SHA-256 differs fails.
 
 | What | Where |
 |---|---|
-| The commands and their rules: what a gap is, how a fill is checked, how replacements apply, how regions are cut | this repository (`besedy/lib/gemini_finish/`, `besedy/commands/catalog/gemini_finish.py`) |
+| The commands and their rules: what a gap is, how pieces are joined, how replacements apply, how regions are cut | this repository (`besedy/lib/gemini_finish/`, `besedy/commands/catalog/gemini_finish.py`) |
 | What the service returned, the applied review, the transcript and how it was made | the recording's transcript folder, see [Files of a recording](#files-of-a-recording) |
 | Drafts: the numbered text, the briefs, the reviewers' answers, the merged review before `apply` | `<state home>/gemini-finish/<catalog id>/<audio hash>/` |
 | What counts as an error: the review brief, written for the recordings' language, speakers and topics | `gemini-finish/review-brief.md` next to `besedy.toml` (deployment knowledge, not in this repository) |

@@ -9,7 +9,8 @@ always be rebuilt from them and checked against what is stored::
     pieces     answers for the pieces of a recording sent in parts, joined
     legacy     a transcript made by earlier tools that cannot be replayed;
                replaces everything before it
-    fill       an answer for a stretch sent again, put into the hole it fills
+    fill       an answer for a stretch sent again, put into the hole it fills;
+               only in older transcripts: replayed, no longer made
     review     word replacements applied to the text the review was written
                against, optionally dropping a block the service wrote twice
     cut        regions for the transcript check, from the transcript's own words

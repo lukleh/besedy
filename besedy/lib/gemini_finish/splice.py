@@ -1,8 +1,11 @@
 """Put the words of separately transcribed stretches into a Gemini transcript.
 
-``fill_gap`` inserts a stretch's words into the hole the whole-recording run
-left; the words before and after the hole stay as they were. ``stitch`` joins
-the pieces of a recording the service could not finish in one request.
+``stitch`` joins the pieces of a recording the service could not finish in
+one request. ``fill_gap`` inserts a stretch's words into the hole the
+whole-recording run left; the words before and after the hole stay as they
+were. Holes are no longer filled: no command makes a fill, and ``fill_gap``
+stays only to replay the ``fill`` steps older transcripts record
+(``derive.py``), so its results must not change.
 Both rebuild the segments with the workflow's own segment builder.
 """
 
@@ -71,19 +74,6 @@ class FillReport:
     seams_agree: bool = False
     total_words: int = 0
 
-    def lines(self) -> list[str]:
-        gap = self.hole_end - self.hole_start
-        pause = "-" if self.longest_pause_left is None else f"{self.longest_pause_left:.1f} s"
-        b, a = self.seam_before, self.seam_after
-        return [
-            f"hole {self.hole_start:.1f}-{self.hole_end:.1f} s ({gap:.0f} s) | words to insert "
-            f"{self.inserted} | longest pause left {pause} | seam before {b[0]:.2f} "
-            f"({b[1]}/{b[2]} words), after {a[0]:.2f} ({a[1]}/{a[2]})",
-            "   before: " + " ".join(self.words_before),
-            "   after:  " + " ".join(self.words_after),
-            f"   seams {'agree' if self.seams_agree else 'DISAGREE'}; words then {self.total_words}",
-        ]
-
 
 def _hole(fw: Sequence[Mapping[str, Any]], offset: float, clip_end: float) -> tuple[float, int]:
     """The longest pause between two of the words inside the clip: (length, index of its first word)."""
@@ -98,23 +88,6 @@ def _hole(fw: Sequence[Mapping[str, Any]], offset: float, clip_end: float) -> tu
     if gap < MIN_HOLE_SECONDS:
         raise SpliceError(f"the longest pause inside the clip is only {gap:.1f} s")
     return gap, i
-
-
-def find_hole(
-    full: Mapping[str, Any], offset: float, clip_end: float, *, tail: bool = False
-) -> tuple[float, float]:
-    """The hole a clip of ``offset``..``clip_end`` would fill, before the clip is asked for."""
-    if "vad_segments" in full:
-        raise SpliceError(
-            "the transcript is already cut into regions; fills come before the review"
-        )
-    if offset >= clip_end:
-        raise SpliceError("the stretch starts at or after the end of the recording")
-    fw = _words(full)
-    if tail:
-        fw.append({"word": "", "start": clip_end, "end": clip_end})
-    _, i = _hole(fw, offset, clip_end)
-    return fw[i]["end"], fw[i + 1]["start"]
 
 
 def fill_gap(
@@ -213,17 +186,6 @@ def fill_gap(
     out = copy.deepcopy(dict(full))
     _rebuild(out, words)
     return out, report
-
-
-def seam_words(
-    full: Mapping[str, Any], clip: Mapping[str, Any], offset: float, lo: float, hi: float
-) -> tuple[list[str], list[str]]:
-    """``second:word`` for the transcript's and the clip's words between ``lo`` and ``hi``."""
-
-    def show(ws: list[dict[str, Any]]) -> list[str]:
-        return [f"{w['start']:.1f}:{w['word']}" for w in ws if lo <= w["start"] <= hi]
-
-    return show(_words(full)), show(_words(clip, offset))
 
 
 def stitch(
