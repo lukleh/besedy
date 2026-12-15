@@ -1,4 +1,4 @@
-FROM python:3.12-slim-bookworm@sha256:54c85f3c47607a77f32adec749d3c81d1348bf25833671f512b26a9b6d778cb3
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PIP_NO_CACHE_DIR=1 \
@@ -12,18 +12,9 @@ RUN apt-get update \
         libsndfile1 \
     && rm -rf /var/lib/apt/lists/*
 
-# The lock holds nemo-toolkit[asr,nlp]==2.6.1 and its resolved dependencies,
-# deliberately without nvidia-resiliency-ext. megatron-core 0.17.1 (pulled in
-# by the nemo [nlp] extra) requires nvidia-resiliency-ext>=0.6.0 and reads its
-# __version__ at import time. nvrx 0.6.0 exists on PyPI but its wheels (0.5.0+)
-# target manylinux_2_39 (glibc >= 2.39); this image is Debian bookworm (glibc
-# 2.36), so pip caps nvrx at 0.4.1, which lacks __version__ and is below the
-# 0.6.0 minimum. Any installed nvrx therefore crashes the import of
-# megatron.core (and thus nemo.collections.asr). nvrx only provides
-# distributed-training async checkpointing, which ASR inference does not use,
-# so leaving it out lets has_nvrx_async_support() short-circuit to False
-# cleanly. (Alternative, not taken: move to a glibc >= 2.39 base so nvrx 0.6.0
-# installs.)
+# The lock holds nemo-toolkit[asr]==3.0.0 and its resolved dependencies. NeMo 3
+# has no [nlp] extra, so megatron-core and nvidia-resiliency-ext are not
+# installed (with 2.6.1 an installed nvrx broke the import on this glibc).
 COPY backends/nemo/requirements.lock /tmp/requirements.lock
 RUN python -m pip install --no-deps -r /tmp/requirements.lock \
     && rm /tmp/requirements.lock
