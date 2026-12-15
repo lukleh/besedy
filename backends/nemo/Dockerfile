@@ -19,36 +19,4 @@ COPY backends/nemo/requirements.lock /tmp/requirements.lock
 RUN python -m pip install --no-deps -r /tmp/requirements.lock \
     && rm /tmp/requirements.lock
 
-RUN python - <<'PY'
-from pathlib import Path
-
-from torch.utils.data import Sampler
-
-try:
-    import lhotse
-except Exception as exc:
-    print(f"Skipping lhotse patch (import failed: {exc})")
-    raise SystemExit(0)
-
-if Sampler.__init__ is object.__init__:
-    base = Path(lhotse.__file__).resolve().parent / "dataset" / "sampling" / "base.py"
-    if not base.exists():
-        print("Warning: lhotse base.py not found; skipping patch.")
-        raise SystemExit(0)
-    lines = base.read_text().splitlines()
-    target_block = [
-        "        super().__init__(",
-        "            data_source=None",
-        "        )  # the \"data_source\" arg is not used in Sampler...",
-    ]
-    for idx in range(len(lines) - len(target_block) + 1):
-        if lines[idx : idx + len(target_block)] == target_block:
-            lines[idx : idx + len(target_block)] = [
-                "        super().__init__()  # the \"data_source\" arg is not used in Sampler..."
-            ]
-            base.write_text("\n".join(lines) + "\n")
-            print("Patched lhotse CutSampler super().__init__ for torch sampler compatibility.")
-            break
-PY
-
 CMD ["python", "-c", "import nemo; from nemo.collections.asr.models import ASRModel; from lhotse.dataset.sampling import DynamicCutSampler; print(nemo.__version__)"]

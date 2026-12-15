@@ -15,7 +15,7 @@ cuda-bindings==12.9.7
 cuda-pathfinder==1.6.0
 cuda-toolkit==12.8.1
 faster-whisper==1.2.1
-filelock==4.2.4
+filelock==4.6.1
 flatbuffers==26.12.11
 fsspec==2026.9.0
 h11==0.16.0
@@ -63,7 +63,7 @@ rich==15.0.0
 safetensors==0.8.0
 scipy==1.17.1
 sentencepiece==0.2.3
-setuptools==78.1.0
+setuptools==81.0.0
 shellingham==1.5.4
 silero-vad==6.3
 soundfile==0.14.0
