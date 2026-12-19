@@ -282,3 +282,36 @@ def test_reuse_does_not_run_ffmpeg_or_copy_source_measurements(
     assert recorded["Full Path"] == str(staged)
     assert recorded["Size (bytes)"] == str(len(previous))
     assert all(recorded[column] == "" for column in AUDIO_QUALITY_COLUMNS)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("damage", ["empty", "truncated", "dangling"])
+def test_resume_repairs_invalid_staged_wav(tmp_path, require_ffmpeg, damage):
+    from dataclasses import replace
+
+    source = create_tone_wav(tmp_path / "source.wav")
+    row = replace(_row(source), audio_hash=fixture_audio_hash(source))
+    staged = tmp_path / f"{row.audio_hash}.wav"
+    if damage == "dangling":
+        staged.symlink_to(tmp_path / "missing")
+    else:
+        staged.write_bytes(b"" if damage == "empty" else source.read_bytes()[:-2])
+    manifest = ManifestWriter(tmp_path / "normalized.csv", include_analysis=False)
+    try:
+        prepared, skipped = stage_audio_files(
+            [row],
+            tmp_path,
+            manifest_writer=manifest,
+            include_audio_analysis=False,
+            analysis_ffmpeg="ffmpeg",
+            analysis_ffprobe="ffprobe",
+            continue_on_error=False,
+            reuse_existing=True,
+            protected={},
+        )
+    finally:
+        manifest.close()
+    assert not skipped
+    assert prepared[0].action != "existing"
+    assert not staged.is_symlink()
+    stage_helpers._validate_staged_wav(staged, 1.0)
