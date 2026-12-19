@@ -302,6 +302,10 @@ production web and jobs env files as Compose, so custom `BESEDY_WEB_IMAGE` and
 `BESEDY_JOBS_IMAGE` values are checked and retained rather than silently falling
 back to the default tags.
 
+Before recording a deployment, `prod-apply` waits for web health and verifies
+the commit returned by `/api/version` inside the container. A failure leaves
+the release out of the rollback retention history.
+
 The start is scoped to the `web` service and does not recreate the database
 container (which can corrupt indexes). The `prod-migrate` step also grants the
 app access to newly migrated tables and re-applies the `audit_log` DELETE
@@ -530,7 +534,9 @@ CONFIRM_PROD_ROLLBACK="$previous_commit:$backup" \
 ```
 
 The recipe verifies both retained images and that Prefect is idle, stops all
-writers, creates another retained backup of the failed state, validates and
+writers and checks the pool again. If the second check fails, it restarts
+only previously running services and stops before backup or restore.
+Otherwise it creates another retained backup of the failed state, validates and
 restores the selected archive into a fresh database, then starts the exact
 previous web/jobs images and re-registers that jobs deployment. Pause the host
 daily snapshot job first so its dump does not run during the restore. A missing image, active job, bad
