@@ -62,6 +62,7 @@ from besedy.core.symlinks import (
     validate_symlink_can_be_created,
 )
 from besedy.core.system import detect_logical_cpus
+from besedy.lib.audio.archive_outputs import archive_outputs_present
 from besedy.lib.audio.decode import decode_to_temp_wav
 from besedy.lib.audio.join import probe_audio_file
 from besedy.lib.audio.probe import measure_audio_duration_seconds
@@ -1329,11 +1330,17 @@ def handle_archive(
         select_aac_encoder(ffmpeg_binary) if (request.format == "m4a" or write_aac_copy) else False
     )
 
-    # 7. Filter rows to process (skip already archived unless overwrite)
-    if request.overwrite:
-        rows_to_process = rows
-    else:
-        rows_to_process = [r for r in rows if r.audio_hash not in already_archived]
+    # A row alone cannot establish that the previously published files survived.
+    reusable: set[str] = set()
+    if is_resume and not request.overwrite:
+        _, previous = _read_manifest(archived_csv_path)
+        requested = {row.audio_hash for row in rows}
+        reusable = {
+            entry["Hash"] for entry in previous
+            if entry["Hash"] in requested
+            and archive_outputs_present(entry, require_aac=write_aac_copy)
+        }
+    rows_to_process = [r for r in rows if r.audio_hash not in reusable]
 
     if not rows_to_process:
         print("\nAll files already archived. Nothing to do.")
@@ -1450,7 +1457,13 @@ def handle_archive(
                     if result.compressed:
                         entry = result.compressed
                         compressed.append(entry)
-                        manifest_writer.write_entry(entry)
+                        if entry.audio_hash in already_archived:
+                            if not update_manifest_rows(
+                                archived_csv_path, {entry.audio_hash: manifest_row(entry)}
+                            ):
+                                raise RuntimeError(f"Archive row disappeared: {entry.audio_hash}")
+                        else:
+                            manifest_writer.write_entry(entry)
                         if result.warning:
                             aac_warnings.append(entry.audio_hash)
                             retry = (
