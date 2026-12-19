@@ -222,4 +222,4 @@ The answer is JSON:
 
 `"segment": "all"` applies a replacement in every segment. The brief, not the
 code, says what the reviewer may change. The code only guarantees that no word
-is added, removed or moved.
+is added or moved, and that a word is removed only by a merge of split words.

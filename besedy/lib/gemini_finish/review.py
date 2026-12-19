@@ -231,6 +231,8 @@ def is_merge(src: Sequence[str], dst: Sequence[str]) -> bool:
     if len(src) < 2 or len(dst) != 1:
         return False
     joined, merged = _letters("".join(src)), _letters(dst[0])
+    if not joined or not merged:
+        return False
     return difflib.SequenceMatcher(None, joined, merged).ratio() >= MERGE_MIN_SIMILARITY
 
 
@@ -262,14 +264,15 @@ def apply_review(transcript: dict[str, Any], review: Mapping[str, Any]) -> Appli
     for s in segments:
         if s["text"] != " ".join(_tokens(s)):
             raise ReviewError("a segment's text is not its words")
-    joined = transcript["meta"].get("transcript_text") == " ".join(s["text"] for s in segments)
+    meta = transcript["meta"]
+    joined = meta.get("transcript_text") == " ".join(s["text"] for s in segments)
+    counted = meta.get("num_words") == sum(len(_tokens(s)) for s in segments)
     applied: list[dict[str, Any]] = []
     skipped: list[tuple[dict[str, Any], str]] = []
     changed = 0
 
     def apply(seg: Mapping[str, Any], src: list[str], dst: list[str]) -> int:
         words = seg["words"]
-        toks = [w["word"] for w in words]
         n = i = 0
         if len(dst) < len(src):  # a merge: one word spanning the run
             while i + len(src) <= len(words):
@@ -279,6 +282,7 @@ def apply_review(transcript: dict[str, Any], review: Mapping[str, Any]) -> Appli
                     n += len(src)
                 i += 1
             return n
+        toks = [w["word"] for w in words]
         while i + len(src) <= len(toks):
             if toks[i : i + len(src)] == src:
                 for k, token in enumerate(dst):
@@ -312,7 +316,9 @@ def apply_review(transcript: dict[str, Any], review: Mapping[str, Any]) -> Appli
     for s in segments:
         s["text"] = " ".join(_tokens(s))
     if joined:
-        transcript["meta"]["transcript_text"] = " ".join(s["text"] for s in segments)
+        meta["transcript_text"] = " ".join(s["text"] for s in segments)
+    if counted:  # a merge removes words
+        meta["num_words"] = sum(len(_tokens(s)) for s in segments)
     return Applied(applied, skipped, changed)
 
 
