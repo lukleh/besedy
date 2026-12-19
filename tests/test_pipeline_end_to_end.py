@@ -319,6 +319,11 @@ def test_replaced_source_never_reaches_staging_or_archive(pipeline_env, require_
     source = create_tone_wav(sources / "talk.wav", frequency=440, duration_seconds=3)
     assert catalog_cli.main(["create", str(sources)]) == 0
     (catalog,) = (text_root / "catalogs").glob("audio_catalog_2*_*[0-9].csv")
+    create_tone_wav(source, frequency=880, duration_seconds=3)
+    assert catalog_cli.main(["loudness", "--csv", str(catalog)]) != 0
+    captured = capsys.readouterr()
+    assert "audio hash mismatch" in captured.out + captured.err
+    create_tone_wav(source, frequency=440, duration_seconds=3)
     assert catalog_cli.main(["loudness", "--csv", str(catalog)]) == 0
     loudness = catalog.with_name(f"{catalog.stem}_loudness.csv")
     create_tone_wav(source, frequency=880, duration_seconds=3)

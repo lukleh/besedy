@@ -24,6 +24,7 @@ from rich.progress import (
 
 from besedy.core.system import detect_logical_cpus
 from besedy.lib.audio.quality import AudioQualityMetrics, analyze_audio_file
+from besedy.lib.catalog.hash_decoder_check import HashDecoderMismatchError
 from besedy.lib.catalog.manager import (
     DURATION_MISMATCH_TOLERANCE_SECONDS,
     LOSSLESS_DURATION_EXTENSIONS,
@@ -31,6 +32,7 @@ from besedy.lib.catalog.manager import (
     FileRecord,
     file_record_to_row,
 )
+from besedy.lib.catalog.verified_source import verified_source
 
 METADATA_LOGGER = logging.getLogger("audio_catalog.metadata")
 MetadataValue = str | float | None
@@ -248,6 +250,7 @@ def get_loudness_metrics(
     file_path: Path,
     ffmpeg: str,
     ffprobe: str,
+    expected_hash: str,
 ) -> tuple[AudioQualityMetrics | None, str | None]:
     """Get loudness and volume metrics (SLOW - requires audio decoding).
 
@@ -261,13 +264,16 @@ def get_loudness_metrics(
         return None, "file not found"
 
     try:
-        metrics = analyze_audio_file(
-            file_path,
-            timeout=None,
-            ffmpeg_binary=ffmpeg,
-            ffprobe_binary=ffprobe,
-        )
+        with verified_source(file_path, expected_hash, ffmpeg) as snapshot:
+            metrics = analyze_audio_file(
+                snapshot,
+                timeout=None,
+                ffmpeg_binary=ffmpeg,
+                ffprobe_binary=ffprobe,
+            )
         return metrics, None
+    except HashDecoderMismatchError:
+        raise
     except Exception as exc:
         return None, str(exc)
 
