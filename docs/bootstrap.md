@@ -37,8 +37,8 @@ end to end on Ubuntu 24.04 with an RTX 5070 Ti, starting from `git clone`.
    ([first deployment, step 3](web/operations.md#first-deployment-on-a-new-host)).
 5. **Models and backend images.** Accept the conditions of the gated pyannote
    models and export `HF_TOKEN` (or run `hf auth login`)
-   ([README backend requirements](../README.md#requirements)); without it the
-   pipeline stops at diarization. `run-pipeline` builds a missing backend
+   ([README backend requirements](../README.md#requirements)); without it a
+   pipeline with `[pipeline] speakers = true` stops at diarization. `run-pipeline` builds a missing backend
    image on first use, and on a GPU host its ColBERT index step builds the
    ColBERT image too. To build the backend images up front (about 11 minutes
    in the test run):

@@ -363,7 +363,12 @@ def validate_catalog(
 
     # Missing artifacts
     missing_transcripts = [h for h in catalog_hashes if h not in transcripts_by_hash]
-    missing_diarization = [h for h in catalog_hashes if h not in diarization_by_hash]
+    # Diarization is missing only where the pipeline is expected to produce it.
+    missing_diarization = (
+        [h for h in catalog_hashes if h not in diarization_by_hash]
+        if expected_diarization_backends
+        else []
+    )
 
     missing_original_audio: list[tuple[str, str]] = []
     for entry in catalog_entries:
