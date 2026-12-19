@@ -1,0 +1,46 @@
+import { act, renderHook } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+import { CorrectionDraftsProvider, useCorrectionDrafts } from "@/contexts/correction-drafts-context";
+
+function openTab() {
+  return renderHook(() => useCorrectionDrafts("user", "workspace"), {
+    wrapper: CorrectionDraftsProvider,
+  });
+}
+
+beforeEach(() => {
+  const stored = new Map<string, string>();
+  vi.mocked(localStorage.getItem).mockImplementation((key) => stored.get(key) ?? null);
+  vi.mocked(localStorage.setItem).mockImplementation((key, value) => void stored.set(key, value));
+  vi.mocked(localStorage.removeItem).mockImplementation((key) => void stored.delete(key));
+});
+
+it("retains another tab's span through editing, clearing and reload", () => {
+  const a = openTab();
+  const b = openTab();
+  act(() => a.result.current.setComment("one", "first"));
+  act(() => b.result.current.setComment("two", "second"));
+  expect(openTab().result.current.drafts).toEqual({
+    one: { comment: "first" }, two: { comment: "second" },
+  });
+  act(() => b.result.current.clearComment("two", "second"));
+  expect(openTab().result.current.drafts).toEqual({ one: { comment: "first" } });
+});
+
+it("rechecks the latest saved comment under the lock before clearing", () => {
+  const writes: (() => void)[] = [];
+  const request = vi.fn((_key: string, write: () => void) => writes.push(write));
+  vi.stubGlobal("navigator", { locks: { request } });
+  try {
+    const a = openTab();
+    const b = openTab();
+    act(() => a.result.current.setComment("one", "submitted"));
+    act(() => b.result.current.setComment("one", "newer"));
+    act(() => a.result.current.clearComment("one", "submitted"));
+    expect(writes).toHaveLength(3);
+    for (const write of writes) write();
+    expect(openTab().result.current.drafts).toEqual({ one: { comment: "newer" } });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

@@ -1,21 +1,11 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { z } from "zod";
+import {
+  changeDraft, persistDraftChange, readDrafts,
+  type Drafts, type SpanDraft, type TextDraft,
+} from "@/lib/correction/draft-storage";
 
-const textDraftSchema = z.object({
-  text: z.string(),
-  baseText: z.string(),
-  revisionId: z.string(),
-});
-const draftsSchema = z.record(z.string(), z.object({
-  text: textDraftSchema.optional(),
-  comment: z.string().optional(),
-}));
-
-type TextDraft = z.infer<typeof textDraftSchema>;
-type Drafts = z.infer<typeof draftsSchema>;
-type SpanDraft = Drafts[string];
 type DraftScopes = Record<string, Drafts>;
 
 interface CorrectionDraftsContextValue {
@@ -26,31 +16,6 @@ interface CorrectionDraftsContextValue {
 
 const CorrectionDraftsContext = createContext<CorrectionDraftsContextValue | undefined>(undefined);
 
-function readDrafts(key: string): Drafts {
-  try {
-    const parsed = draftsSchema.safeParse(JSON.parse(localStorage.getItem(key) ?? "{}"));
-    return parsed.success ? parsed.data : {};
-  } catch {
-    return {};
-  }
-}
-
-function DraftPersistence({ storageKey, drafts }: { storageKey: string; drafts: Drafts }) {
-  const hasDrafts = Object.keys(drafts).length > 0;
-
-  useEffect(() => {
-    try {
-      if (hasDrafts) localStorage.setItem(storageKey, JSON.stringify(drafts));
-      else localStorage.removeItem(storageKey);
-    } catch {
-      // The app provider retains drafts across navigation even when browser
-      // storage is blocked or full; only a reload loses them then.
-    }
-  }, [drafts, hasDrafts, storageKey]);
-
-  return null;
-}
-
 /** Own drafts above route and responsive layout changes, including the storage fallback. */
 export function CorrectionDraftsProvider({ children }: { children: ReactNode }) {
   const [scopes, setScopes] = useState<DraftScopes>({});
@@ -60,23 +25,17 @@ export function CorrectionDraftsProvider({ children }: { children: ReactNode }) 
   }, []);
 
   const update = useCallback((key: string, spanId: string, change: (current: SpanDraft) => SpanDraft) => {
-    setScopes((scopes) => {
-      const current = scopes[key] ?? readDrafts(key);
-      const next = { ...current };
-      const draft = change(current[spanId] ?? {});
-      if (draft.text || draft.comment) next[spanId] = draft;
-      else delete next[spanId];
-      return { ...scopes, [key]: next };
-    });
+    setScopes((current) => ({
+      ...current,
+      [key]: changeDraft(current[key] ?? readDrafts(key), spanId, change),
+    }));
+    void persistDraftChange(key, spanId, change);
   }, []);
 
   const value = useMemo(() => ({ scopes, restore, update }), [scopes, restore, update]);
 
   return (
     <CorrectionDraftsContext.Provider value={value}>
-      {Object.entries(scopes).map(([key, drafts]) => (
-        <DraftPersistence key={key} storageKey={key} drafts={drafts} />
-      ))}
       {children}
     </CorrectionDraftsContext.Provider>
   );
