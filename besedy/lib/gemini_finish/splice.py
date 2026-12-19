@@ -1,11 +1,10 @@
 """Put the words of separately transcribed stretches into a Gemini transcript.
 
-``stitch`` joins the pieces of a recording the service could not finish in
-one request. ``fill_gap`` inserts a stretch's words into the hole the
-whole-recording run left; the words before and after the hole stay as they
-were. Holes are no longer filled: no command makes a fill, and ``fill_gap``
-stays only to replay the ``fill`` steps older transcripts record
-(``derive.py``), so its results must not change.
+``fill_gap`` inserts a stretch's words into the hole the whole-recording run
+left; the words before and after the hole stay as they were. ``replace_range``
+swaps a thin stretch (a few scattered words where there was much more speech)
+for the stretch's own words, between two words both texts share. ``stitch`` joins
+the pieces of a recording the service could not finish in one request.
 Both rebuild the segments with the workflow's own segment builder.
 """
 
@@ -74,6 +73,19 @@ class FillReport:
     seams_agree: bool = False
     total_words: int = 0
 
+    def lines(self) -> list[str]:
+        gap = self.hole_end - self.hole_start
+        pause = "-" if self.longest_pause_left is None else f"{self.longest_pause_left:.1f} s"
+        b, a = self.seam_before, self.seam_after
+        return [
+            f"hole {self.hole_start:.1f}-{self.hole_end:.1f} s ({gap:.0f} s) | words to insert "
+            f"{self.inserted} | longest pause left {pause} | seam before {b[0]:.2f} "
+            f"({b[1]}/{b[2]} words), after {a[0]:.2f} ({a[1]}/{a[2]})",
+            "   before: " + " ".join(self.words_before),
+            "   after:  " + " ".join(self.words_after),
+            f"   seams {'agree' if self.seams_agree else 'DISAGREE'}; words then {self.total_words}",
+        ]
+
 
 def _hole(fw: Sequence[Mapping[str, Any]], offset: float, clip_end: float) -> tuple[float, int]:
     """The longest pause between two of the words inside the clip: (length, index of its first word)."""
@@ -88,6 +100,23 @@ def _hole(fw: Sequence[Mapping[str, Any]], offset: float, clip_end: float) -> tu
     if gap < MIN_HOLE_SECONDS:
         raise SpliceError(f"the longest pause inside the clip is only {gap:.1f} s")
     return gap, i
+
+
+def find_hole(
+    full: Mapping[str, Any], offset: float, clip_end: float, *, tail: bool = False
+) -> tuple[float, float]:
+    """The hole a clip of ``offset``..``clip_end`` would fill, before the clip is asked for."""
+    if "vad_segments" in full:
+        raise SpliceError(
+            "the transcript is already cut into regions; fills come before the review"
+        )
+    if offset >= clip_end:
+        raise SpliceError("the stretch starts at or after the end of the recording")
+    fw = _words(full)
+    if tail:
+        fw.append({"word": "", "start": clip_end, "end": clip_end})
+    _, i = _hole(fw, offset, clip_end)
+    return fw[i]["end"], fw[i + 1]["start"]
 
 
 def fill_gap(
@@ -186,6 +215,104 @@ def fill_gap(
     out = copy.deepcopy(dict(full))
     _rebuild(out, words)
     return out, report
+
+
+@dataclass
+class ReplaceReport:
+    replaced_from: float
+    replaced_to: float
+    removed: int
+    inserted: int
+    join_before: str
+    join_after: str
+    words_before: list[str] = field(default_factory=list)
+    words_after: list[str] = field(default_factory=list)
+    total_words: int = 0
+
+    def lines(self) -> list[str]:
+        span = self.replaced_to - self.replaced_from
+        return [
+            f"replace {self.replaced_from:.1f}-{self.replaced_to:.1f} s ({span:.0f} s) | "
+            f"words out {self.removed}, in {self.inserted} | joins at "
+            f"„{self.join_before}“ and „{self.join_after}“",
+            "   before: " + " ".join(self.words_before),
+            "   after:  " + " ".join(self.words_after),
+            f"   words then {self.total_words}",
+        ]
+
+
+def replace_range(
+    full: Mapping[str, Any],
+    clip: Mapping[str, Any],
+    offset: float,
+    start: float,
+    end: float,
+) -> tuple[dict[str, Any], ReplaceReport]:
+    """The transcript with its words between ``start`` and ``end`` swapped for the clip's.
+
+    ``offset`` is where the clip starts in the recording; ``start`` and ``end``
+    are seconds in the recording and must lie inside the clip. The transcript's
+    last word before ``start`` and first word after ``end`` are the joins: each
+    must stand in the clip as the same word at about the same time, or the clip
+    does not line up and nothing is replaced. Raises :class:`SpliceError`.
+    """
+    if "vad_segments" in full:
+        raise SpliceError(
+            "the transcript is already cut into regions; replacements come before the review"
+        )
+    clip_end = offset + float(clip["meta"]["duration"])
+    if not offset < start < end < clip_end:
+        raise SpliceError("the stretch to replace must lie inside the clip")
+    fw = _words(full)
+    cw = _words(clip, offset)
+    before = [k for k, w in enumerate(fw) if w["start"] < start]
+    after = [k for k, w in enumerate(fw) if w["start"] >= end]
+    if not before or not after:
+        raise SpliceError("the transcript needs a word before and after the stretch to join at")
+    i, j = before[-1], after[0]
+
+    def same_word(w: Mapping[str, Any]) -> bool:
+        return any(
+            _norm(c["word"]) == _norm(w["word"]) and abs(c["start"] - w["start"]) < 0.6 for c in cw
+        )
+
+    for side, w in (("before", fw[i]), ("after", fw[j])):
+        if not same_word(w):
+            raise SpliceError(
+                f"the join {side} the stretch („{w['word']}“ at {w['start']:.1f} s) "
+                "is not in the clip at that time; choose other ends"
+            )
+    ins = [w for w in cw if fw[i]["start"] + 0.3 < w["start"] < fw[j]["start"] - 0.3]
+    words = fw[: i + 1] + ins + fw[j:]
+    if any(words[k]["start"] > words[k + 1]["start"] + 0.5 for k in range(len(words) - 1)):
+        raise SpliceError("words out of order")
+    report = ReplaceReport(
+        replaced_from=start,
+        replaced_to=end,
+        removed=j - i - 1,
+        inserted=len(ins),
+        join_before=fw[i]["word"],
+        join_after=fw[j]["word"],
+        words_before=[w["word"] for w in fw[max(i - 7, 0) : i + 1]]
+        + ["‖"]
+        + [w["word"] for w in ins[:8]],
+        words_after=[w["word"] for w in ins[-8:]] + ["‖"] + [w["word"] for w in fw[j : j + 8]],
+        total_words=len(words),
+    )
+    out = copy.deepcopy(dict(full))
+    _rebuild(out, words)
+    return out, report
+
+
+def seam_words(
+    full: Mapping[str, Any], clip: Mapping[str, Any], offset: float, lo: float, hi: float
+) -> tuple[list[str], list[str]]:
+    """``second:word`` for the transcript's and the clip's words between ``lo`` and ``hi``."""
+
+    def show(ws: list[dict[str, Any]]) -> list[str]:
+        return [f"{w['start']:.1f}:{w['word']}" for w in ws if lo <= w["start"] <= hi]
+
+    return show(_words(full)), show(_words(clip, offset))
 
 
 def stitch(

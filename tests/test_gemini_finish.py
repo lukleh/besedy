@@ -101,7 +101,9 @@ class TestScan:
         holes = [f for f in found if f.kind == "hole"]
         assert len(holes) == 1
         assert holes[0].start == pytest.approx(BEFORE[-1]["end"])
-        assert holes[0].end == pytest.approx(AFTER[0]["start"])
+        assert holes[0].request is not None
+        start, length = holes[0].request
+        assert start <= 60 and start + length >= 162
 
     def test_pause_where_the_ruler_is_quiet_too(self):
         found = scanning.scan(FULL, FULL)
@@ -112,13 +114,10 @@ class TestScan:
             "pause"
         ]
 
-    def test_holes_at_both_ends_are_reported(self):
+    def test_a_hole_before_the_first_word_has_nothing_to_send(self):
         late = transcript(AFTER, 200.0)
-        assert [f for f in scanning.scan(late, RULER) if f.kind == "hole"][0].start == 0
-        early = transcript(BEFORE, 200.0)
-        assert [f.kind for f in scanning.scan(early, RULER) if f.kind in ("hole", "tail")] == [
-            "tail"
-        ]
+        first = [f for f in scanning.scan(late, RULER) if f.kind == "hole"][0]
+        assert first.start == 0 and first.request is None and "not fillable" in first.detail
 
     def test_thin_window(self):
         sparse = transcript(BEFORE[::4] + AFTER, 200.0)
@@ -134,8 +133,6 @@ class TestScan:
 
 
 class TestFill:
-    """No command fills a hole any more; ``fill_gap`` replays the fills older transcripts record."""
-
     def test_fills_the_hole_and_keeps_every_word(self):
         clip = clip_of(BEFORE + MISSING + AFTER, 60.0, 100.0)
         filled, report = splice.fill_gap(FULL, clip, 60.0)
@@ -162,6 +159,16 @@ class TestFill:
     def test_refuses_a_cut_transcript(self):
         with pytest.raises(splice.SpliceError, match="already cut"):
             splice.fill_gap({**FULL, "vad_segments": []}, FULL, 0.0)
+        with pytest.raises(splice.SpliceError, match="already cut"):
+            splice.find_hole({**FULL, "vad_segments": []}, 60.0, 160.0)
+
+    def test_the_hole_is_known_before_the_clip_is_asked_for(self):
+        a, b = splice.find_hole(FULL, 60.0, 160.0)
+        assert a == pytest.approx(BEFORE[-1]["end"]) and b == pytest.approx(AFTER[0]["start"])
+        with pytest.raises(splice.SpliceError, match="longest pause"):
+            splice.find_hole(FULL, 10.0, 60.0)
+        with pytest.raises(splice.SpliceError, match="end of the recording"):
+            splice.find_hole(FULL, 300.0, 200.0)
 
     def test_dropping_more_words_than_came_back_leaves_none(self):
         clip = clip_of(BEFORE + MISSING + AFTER, 60.0, 100.0)
@@ -169,6 +176,37 @@ class TestFill:
             splice.fill_gap(FULL, clip, 60.0, drop_tail=len(MISSING) + 5)
         with pytest.raises(splice.SpliceError, match="fewer than none"):
             splice.fill_gap(FULL, clip, 60.0, drop_lead=-1)
+
+
+THIN = transcript(BEFORE + MISSING[::12] + AFTER, 200.0)  # a few scattered words left
+
+
+class TestReplace:
+    def test_replaces_the_scattered_words_between_the_joins(self):
+        clip = clip_of(BEFORE + MISSING + AFTER, 60.0, 100.0)
+        replaced, report = splice.replace_range(THIN, clip, 60.0, 81.0, 141.0)
+        words = [w["word"] for s in replaced["segments"] for w in s["words"]]
+        assert words == [w["word"] for w in BEFORE + MISSING + AFTER]
+        assert report.removed == len(MISSING[::12]) and report.inserted == len(MISSING)
+        assert report.join_before == BEFORE[-1]["word"] and report.join_after == AFTER[0]["word"]
+        assert THIN["meta"]["num_words"] == len(BEFORE + MISSING[::12] + AFTER)  # unchanged
+
+    def test_refuses_a_clip_that_does_not_line_up(self):
+        late = [{**w, "start": w["start"] + 3, "end": w["end"] + 3} for w in BEFORE + MISSING]
+        clip = clip_of(late + AFTER, 60.0, 100.0)
+        with pytest.raises(splice.SpliceError, match="join before"):
+            splice.replace_range(THIN, clip, 60.0, 81.0, 141.0)
+
+    def test_the_stretch_must_lie_inside_the_clip(self):
+        clip = clip_of(BEFORE + MISSING + AFTER, 60.0, 100.0)
+        with pytest.raises(splice.SpliceError, match="inside the clip"):
+            splice.replace_range(THIN, clip, 60.0, 50.0, 141.0)
+        with pytest.raises(splice.SpliceError, match="inside the clip"):
+            splice.replace_range(THIN, clip, 60.0, 141.0, 81.0)
+
+    def test_refuses_a_cut_transcript(self):
+        with pytest.raises(splice.SpliceError, match="already cut"):
+            splice.replace_range({**THIN, "vad_segments": []}, THIN, 0.0, 1.0, 2.0)
 
 
 class TestStitch:
@@ -381,27 +419,6 @@ def store_request(
     gt.store_response((rec.folder / rec.request(start, length)).parent, answer)
 
 
-def store_filled(rec: command.Recording) -> None:
-    """A transcript with a fill step, written by hand the way the removed ``fill`` step wrote it."""
-    store_request(rec, 60, 100, BEFORE + MISSING + AFTER)
-    name = rec.request(60, 100)
-    step = {
-        "step": "fill",
-        "file": name,
-        "sha256": gt.sha256_of(rec.folder / name),
-        "start": 60,
-        "tail": False,
-        "drop_lead": 0,
-        "drop_tail": 0,
-        "seam_checked": False,
-        "hole": [79.9, 142.0],
-        "words": len(MISSING),
-        "at": "2026-12-12T00:00:00+00:00",
-    }
-    steps = dv.steps_of(read(rec.transcript)) + [step]
-    gt.write_json(rec.transcript, dv.derive(rec.folder, steps))
-
-
 @pytest.fixture
 def recording(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> command.Recording:
     config = make_workflow_config(
@@ -445,36 +462,16 @@ ANSWER = {
 
 
 class TestCommand:
-    def test_review_apply_and_verify(self, recording: command.Recording, capsys):
+    def test_fill_review_apply_and_verify(self, recording: command.Recording):
         answer_bytes = (recording.folder / gt.RESPONSE_FILE).read_bytes()
         assert run("scan", AUDIO_HASH) == 0
-        out = capsys.readouterr().out
-        assert "hole" in out and "send" not in out  # a report: nothing to send again
-        assert run("review-prepare", AUDIO_HASH) == 0
-        gt.write_json(recording.drafts / "review.raw.json", ANSWER)
-        assert run("review-merge", AUDIO_HASH) == 0
-        assert run("apply", AUDIO_HASH) == 0
-        done = read(recording.transcript)
-        assert done["meta"]["num_words"] == len(BEFORE + AFTER)  # the hole stays a hole
-        assert [s["step"] for s in done["meta"]["derivation"]["steps"]] == [
-            "response",
-            "review",
-            "cut",
-        ]
-        assert run("verify", AUDIO_HASH) == 0
-        assert (recording.folder / gt.RESPONSE_FILE).read_bytes() == answer_bytes
-
-    def test_there_is_no_fill_step_to_run(self):
-        with pytest.raises(SystemExit):
-            build_parser().parse_args(["gemini-finish", "fill", AUDIO_HASH])
-
-    def test_an_older_transcript_with_a_fill_is_replayed(self, recording: command.Recording):
-        """A fill step as earlier versions recorded it: review, apply and verify build on it."""
-        answer_bytes = (recording.folder / gt.RESPONSE_FILE).read_bytes()
-        store_filled(recording)
+        store_request(recording, 60, 100, BEFORE + MISSING + AFTER)
+        assert run("fill", AUDIO_HASH, "--start", "60", "--length", "100") == 0  # dry run
+        assert read(recording.transcript)["meta"]["num_words"] == len(BEFORE + AFTER)
+        assert run("fill", AUDIO_HASH, "--start", "60", "--length", "100", "--apply") == 0
         filled = read(recording.transcript)
         assert filled["meta"]["num_words"] == len(BEFORE + MISSING + AFTER)
-        assert run("verify", AUDIO_HASH) == 0
+        assert [s["step"] for s in filled["meta"]["derivation"]["steps"]] == ["response", "fill"]
 
         assert run("review-prepare", AUDIO_HASH) == 0
         assert (recording.drafts / "text.txt").exists()
@@ -494,6 +491,7 @@ class TestCommand:
 
         assert run("apply", AUDIO_HASH) == 0  # again: made from the same files, same result
         assert read(recording.transcript)["segments"] == done["segments"]
+        assert run("fill", AUDIO_HASH, "--start", "60", "--length", "100") == 1  # reviewed
         # the service's answer is never rewritten
         assert (recording.folder / gt.RESPONSE_FILE).read_bytes() == answer_bytes
 
@@ -523,6 +521,63 @@ class TestCommand:
         assert run("pieces", AUDIO_HASH, "--cuts", "0", "250") == 1
         assert "past the recording" in capsys.readouterr().err
         assert not (recording.folder / gt.REQUESTS_DIR).exists()
+
+    def test_fill_is_refused_before_anything_is_sent(
+        self, recording: command.Recording, monkeypatch, capsys
+    ):
+        sent: list[Any] = []
+        monkeypatch.setattr(command, "request_stretch", lambda *a: sent.append(a))
+        assert run("fill", AUDIO_HASH, "--start", "10", "--length", "50") == 1
+        assert run("fill", AUDIO_HASH, "--start", "500", "--length", "50") == 1
+        assert run("fill", AUDIO_HASH, "--start", "60", "--length", "0") == 1
+        assert sent == []
+        assert "longest pause" in capsys.readouterr().err
+
+    def test_replace_is_kept_and_replayed(self, recording: command.Recording):
+        store_request(recording, 60, 100, BEFORE + MISSING + AFTER)
+        argv = ("--start", "60", "--length", "100", "--from", "81", "--to", "141")
+        assert run("replace", AUDIO_HASH, *argv) == 0  # dry run
+        assert read(recording.transcript)["meta"]["num_words"] == len(BEFORE + AFTER)
+        assert run("replace", AUDIO_HASH, *argv, "--apply") == 0
+        replaced = read(recording.transcript)
+        assert replaced["meta"]["num_words"] == len(BEFORE + MISSING + AFTER)
+        steps = replaced["meta"]["derivation"]["steps"]
+        assert [s["step"] for s in steps] == ["response", "replace"]
+        assert steps[1]["from"] == 81 and steps[1]["to"] == 141
+        assert run("verify", AUDIO_HASH) == 0
+
+    def test_replace_is_refused_before_anything_is_sent(
+        self, recording: command.Recording, monkeypatch, capsys
+    ):
+        sent: list[Any] = []
+        monkeypatch.setattr(command, "request_stretch", lambda *a: sent.append(a))
+        base = ("--start", "60", "--length", "100")
+        assert run("replace", AUDIO_HASH, *base, "--from", "50", "--to", "141") == 1
+        assert run("replace", AUDIO_HASH, *base, "--from", "141", "--to", "81") == 1
+        assert (
+            run(
+                "replace",
+                AUDIO_HASH,
+                "--start",
+                "60",
+                "--length",
+                "0",
+                "--from",
+                "61",
+                "--to",
+                "62",
+            )
+            == 1
+        )
+        assert sent == []
+        assert "inside the stretch" in capsys.readouterr().err
+
+    def test_scan_names_the_tail_flag(self, recording: command.Recording, capsys):
+        short = transcript(BEFORE, 200.0)
+        short["meta"]["derivation"] = read(recording.transcript)["meta"]["derivation"]
+        gt.write_json(recording.transcript, short)
+        assert run("scan", AUDIO_HASH) == 0
+        assert "--tail" in capsys.readouterr().out
 
     def test_merge_needs_every_part(self, recording: command.Recording, monkeypatch, capsys):
         monkeypatch.setattr(rv, "MAX_PART_KB", 1)
