@@ -239,12 +239,14 @@ class TestReplace:
             splice.replace_range(full, clip, 0.0, 15.0, 25.0)
 
     def test_the_joins_are_known_before_the_clip_is_asked_for(self):
-        assert splice.replace_joins(THIN, 81.0, 141.0) == (
+        assert splice.replace_joins(THIN, 81.0, 141.0, 60.0, 160.0) == (
             len(BEFORE) - 1,
             len(BEFORE) + len(MISSING[::12]),
         )
         with pytest.raises(splice.SpliceError, match="before and after"):
-            splice.replace_joins(THIN, 150.0, 199.5)
+            splice.replace_joins(THIN, 150.0, 199.5, 140.0, 200.0)
+        with pytest.raises(splice.SpliceError, match="outside the clip"):
+            splice.replace_joins(THIN, 81.0, 141.0, 85.0, 135.0)
 
 
 class TestStitch:
@@ -609,9 +611,13 @@ class TestCommand:
         )
         no_join_after = ("--start", "140", "--length", "60", "--from", "150", "--to", "199.5")
         assert run("replace", AUDIO_HASH, *no_join_after) == 1
+        # both joins exist (about 80 and 142 s) but lie outside the 95-125 s clip
+        joins_outside = ("--start", "95", "--length", "30", "--from", "100", "--to", "120")
+        assert run("replace", AUDIO_HASH, *joins_outside) == 1
         assert sent == []
         err = capsys.readouterr().err
         assert "inside the stretch" in err and "before and after the stretch" in err
+        assert "outside the clip" in err
 
     def test_scan_names_the_tail_flag(self, recording: command.Recording, capsys):
         short = transcript(BEFORE, 200.0)

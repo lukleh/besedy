@@ -21,6 +21,7 @@ from besedy.lib.data.transcript_conversion import normalize_segments
 from besedy.lib.workflow.gemini_transcript import build_segments
 
 MIN_HOLE_SECONDS = 20.0
+JOIN_TOLERANCE_SECONDS = 0.6  # a replacement's join stands in the clip within this much
 SEAM_RATIO = 0.75
 MIN_WORDS_PER_SECOND = (
     0.35  # fewer words than this for the hole's length: the stretch came back thin
@@ -241,11 +242,15 @@ class ReplaceReport:
         ]
 
 
-def replace_joins(full: Mapping[str, Any], start: float, end: float) -> tuple[int, int]:
+def replace_joins(
+    full: Mapping[str, Any], start: float, end: float, clip_start: float, clip_end: float
+) -> tuple[int, int]:
     """The transcript's words a replacement of ``start``..``end`` joins at: (before, after).
 
     The last word starting before ``start`` and the first starting at or after
-    ``end``. Known before the stretch is asked for. Raises :class:`SpliceError`.
+    ``end``. Both must lie in the clip ``clip_start``..``clip_end`` (within the
+    join tolerance), or the clip cannot hold them. Known before the stretch is
+    asked for. Raises :class:`SpliceError`.
     """
     if "vad_segments" in full:
         raise SpliceError(
@@ -258,7 +263,16 @@ def replace_joins(full: Mapping[str, Any], start: float, end: float) -> tuple[in
     after = [k for k, w in enumerate(fw) if w["start"] >= end]
     if not before or not after:
         raise SpliceError("the transcript needs a word before and after the stretch to join at")
-    return before[-1], after[0]
+    i, j = before[-1], after[0]
+    for side, w in (("before", fw[i]), ("after", fw[j])):
+        if not (
+            clip_start - JOIN_TOLERANCE_SECONDS < w["start"] < clip_end + JOIN_TOLERANCE_SECONDS
+        ):
+            raise SpliceError(
+                f"the join {side} the stretch („{w['word']}“ at {w['start']:.1f} s) lies "
+                "outside the clip; send a longer stretch or choose other ends"
+            )
+    return i, j
 
 
 def replace_range(
@@ -277,10 +291,10 @@ def replace_range(
     the second; the clip's words strictly between those two go in. Raises
     :class:`SpliceError` when the clip does not line up or brings no words.
     """
-    i, j = replace_joins(full, start, end)
     clip_end = offset + float(clip["meta"]["duration"])
-    if not offset < start < end < clip_end:
+    if start < end and not offset < start < end < clip_end:
         raise SpliceError("the stretch to replace must lie inside the clip")
+    i, j = replace_joins(full, start, end, offset, clip_end)
     fw = _words(full)
     cw = _words(clip, offset)
 
@@ -290,7 +304,7 @@ def replace_range(
             for k, c in enumerate(cw)
             if k > after
             and _norm(c["word"]) == _norm(w["word"])
-            and abs(c["start"] - w["start"]) < 0.6
+            and abs(c["start"] - w["start"]) < JOIN_TOLERANCE_SECONDS
         ]
         if not found:
             raise SpliceError(

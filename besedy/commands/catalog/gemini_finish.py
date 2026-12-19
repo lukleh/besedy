@@ -341,7 +341,7 @@ def handle_replace(args: argparse.Namespace) -> int:
     if not args.start < args.replace_from < args.replace_to < end:
         raise FinishError("--from and --to must lie inside the stretch, --from before --to")
     try:
-        splice.replace_joins(full, args.replace_from, args.replace_to)
+        splice.replace_joins(full, args.replace_from, args.replace_to, args.start, end)
     except splice.SpliceError as exc:
         raise FinishError(str(exc)) from exc
     name, digest, answer = request_stretch(rec, args.start, args.length)
