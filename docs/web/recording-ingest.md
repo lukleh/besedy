@@ -457,7 +457,14 @@ admin poll reads the matching flow attempt's result and syncs the catalog.
 ## Removing an ingested recording
 
 Every row on **Admin -> Ingest** in a finished state has a **Remove** action
-(confirm dialog). Two cases:
+(confirm dialog). Before removing by hash, the worker checks every matching
+primary source under the catalog ingest lock. If another intake owns the
+recording (for example, a successful retry after a failed catalog add), the
+worker reports `removal_owner_mismatch` and leaves both intakes' files and
+shared web data untouched. An absent row allows a partially completed removal
+to resume.
+
+The two removal paths are
 
 - The recording reached the catalog (`SUCCEEDED`, or `FAILED` after the file
   was accepted): the row becomes `REMOVING` and the host worker runs
