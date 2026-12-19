@@ -14,7 +14,7 @@ AGENTS.md is the starting point. These docs extend it with context that is not o
 - [rag-system.md](rag-system.md) -- ColBERT retrieval architecture and incremental sync
 - [rag-oblique-eval.md](rag-oblique-eval.md) -- time-grounded evaluation for implicit retrieval queries
 - [backends.md](backends.md) -- ML backend infrastructure: serving, config tuning, verification
-- [gemini-finish.md](gemini-finish.md) -- what the pipeline does with a Gemini transcript and the manual step that finishes it: a report of gaps, then autocorrection
+- [gemini-finish.md](gemini-finish.md) -- what the pipeline does with a Gemini transcript and the manual step that finishes it: gaps, then autocorrection
 - [web/architecture.md](web/architecture.md) -- web app stack, dev patterns, API surface
 - [web/offline.md](web/offline.md) -- current Downloads/service-worker implementation and the target first-class offline Besedy mode
 - [web/jobs-prefect.md](web/jobs-prefect.md) -- preferred Prefect-based jobs orchestration plan with a thin Besedy-owned API facade
