@@ -12,12 +12,17 @@ from pathlib import Path
 
 from besedy.core.symlinks import create_or_update_symlink
 from besedy.lib.rag_bundle import (
+    colbert_bundle_metadata_error_message,
     resolve_colbert_bundle_artifacts,
     resolve_colbert_scope_bundle,
     validate_colbert_bundle,
     write_colbert_active_pointer,
 )
-from besedy.lib.rag_chunk_corpus import TranscriptSource, build_chunks_for_transcript
+from besedy.lib.rag_chunk_corpus import (
+    TranscriptSource,
+    TranscriptSourceBuild,
+    build_chunks_for_transcript,
+)
 from besedy.lib.rag_chunk_store import count_chunks_by_audio_hash, list_chunks
 from besedy.lib.rag_colbert_artifacts import (
     _make_unique_bundle_dir,
@@ -260,6 +265,40 @@ def _replace_explicit_bundle_dir(*, target_dir: Path, staging_dir: Path) -> None
             backup_dir.rename(target_dir)
         raise
     _remove_existing_path(backup_dir)
+
+
+def _sync_rebuild_reason(
+    bundle: Path,
+    metadata: dict[str, object],
+    source: TranscriptSourceBuild,
+    *,
+    explicit: bool,
+    chunking_fingerprint: str,
+    bundle_fingerprint: str,
+) -> str | None:
+    """Check scope before automatic rebuilds or targeted mutations."""
+    for field, expected in (
+        ("workflow_group_id", source.workflow_group_id),
+        ("backend_key", source.backend_key),
+        ("transcripts_root", source.transcripts_root),
+    ):
+        if metadata.get(field) != expected:
+            reason = f"ColBERT scope mismatch for {field} in {bundle}"
+            if explicit:
+                raise ValueError(f"{reason}. Choose a different --index-dir or use --rebuild.")
+            return reason
+
+    error = colbert_bundle_metadata_error_message(
+        index_meta_path=resolve_colbert_bundle_artifacts(bundle).index_meta_path,
+        payload=metadata,
+    )
+    if error:
+        return error
+    if metadata.get("chunking_fingerprint") != chunking_fingerprint:
+        return "chunking fingerprint changed"
+    if metadata.get("bundle_fingerprint") != bundle_fingerprint:
+        return "bundle fingerprint changed"
+    return None
 
 
 def _resolve_sync_bundle_context(
