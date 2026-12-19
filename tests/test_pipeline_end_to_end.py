@@ -310,3 +310,22 @@ def test_pipeline_remeasures_incomplete_loudness_before_transcription(
     assert {row["Hash"] for row in normalized} == {row["Hash"] for row in source_rows}
     assert set(backends.transcribed_hashes) == {row["Hash"] for row in source_rows}
     assert (audio_root / f"audio_staged_{timestamp}" / f"{incomplete['Hash']}.wav").is_file()
+
+
+def test_replaced_source_never_reaches_staging_or_archive(pipeline_env, require_ffmpeg, capsys):
+    tmp_path, text_root, audio_root, backends = pipeline_env
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    source = create_tone_wav(sources / "talk.wav", frequency=440, duration_seconds=3)
+    assert catalog_cli.main(["create", str(sources)]) == 0
+    (catalog,) = (text_root / "catalogs").glob("audio_catalog_2*_*[0-9].csv")
+    assert catalog_cli.main(["loudness", "--csv", str(catalog)]) == 0
+    loudness = catalog.with_name(f"{catalog.stem}_loudness.csv")
+    create_tone_wav(source, frequency=880, duration_seconds=3)
+    for step in ("stage-audio", "archive"):
+        assert catalog_cli.main([step, "--csv", str(loudness)]) != 0
+        captured = capsys.readouterr()
+        assert "audio hash mismatch" in captured.out + captured.err
+    assert not list(audio_root.rglob("*.wav"))
+    assert not list(audio_root.rglob("*.webm"))
+    assert not backends.calls

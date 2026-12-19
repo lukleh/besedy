@@ -14,7 +14,7 @@ from besedy.lib.audio.normalize import stage_audio_files
 from besedy.lib.audio.quality import AUDIO_QUALITY_COLUMNS, analyze_audio_file
 from besedy.lib.audio.types import ManifestWriter
 from besedy.lib.workflow.common import CsvAudioRow
-from tests.helpers.audio import create_silent_wav, create_tone_wav
+from tests.helpers.audio import create_silent_wav, create_tone_wav, fixture_audio_hash
 
 HASH = "a" * 64
 
@@ -42,6 +42,7 @@ def conversion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         shutil.copyfile(source, output)
         return True, None
 
+    monkeypatch.setattr("besedy.lib.catalog.verified_source.audio_content_sha256sum", lambda *a, **kw: HASH)
     monkeypatch.setattr(stage_helpers, "decode_to_temp_wav", decode)
     monkeypatch.setattr(stage_helpers.shutil, "which", lambda _binary: "/usr/bin/ffprobe")
     monkeypatch.setattr(
@@ -191,7 +192,7 @@ def test_manifest_records_output_measurements_only_for_fresh_conversion(
     source = create_tone_wav(tmp_path / "source.wav", amplitude=0.01)
     source_metrics = analyze_audio_file(source)
     row = CsvAudioRow(
-        HASH,
+        fixture_audio_hash(source),
         str(source),
         duration_seconds=1.0,
         integrated_loudness_lufs=source_metrics.integrated_loudness_lufs,

@@ -27,7 +27,7 @@ from besedy.commands.catalog.archive import (
 )
 from besedy.lib.workflow.common import CsvAudioRow
 from scripts import migrate_archive_manifest as migration
-from tests.helpers.audio import create_tone_wav
+from tests.helpers.audio import create_tone_wav, fixture_audio_hash
 
 AAC_COLUMNS = list(aac_manifest_values(None, None, None))
 LEGACY_COLUMNS = [name for name in ArchivedManifestWriter.FIELDNAMES if name not in AAC_COLUMNS]
@@ -379,7 +379,7 @@ def test_migrated_legacy_manifest_runs_real_aac_backfill(tmp_path: Path, require
     if not shutil.which("ffprobe"):
         pytest.skip("ffprobe not available")
     source = create_tone_wav(tmp_path / "talk.wav", duration_seconds=2)
-    row = CsvAudioRow(audio_hash="a" * 64, full_path=str(source), duration_seconds=2)
+    row = CsvAudioRow(audio_hash=fixture_audio_hash(source), full_path=str(source), duration_seconds=2)
     webm = tmp_path / "talk.webm"
     compressed = compress_audio_file(
         row,

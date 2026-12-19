@@ -30,6 +30,7 @@ from besedy.commands.catalog.archive import (
     update_manifest_rows,
 )
 from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED, CsvAudioRow
+from tests.helpers.audio import fixture_audio_hash
 
 
 class TestNearestOpusSampleRate:
@@ -500,7 +501,7 @@ class TestAacCopyEncoding:
     """Real ffmpeg: the copy is AAC in MP4 and lines up with the Opus archive."""
 
     def _row(self, source: Path) -> CsvAudioRow:
-        return CsvAudioRow(audio_hash="c" * 64, full_path=str(source), duration_seconds=6.0)
+        return CsvAudioRow(audio_hash=fixture_audio_hash(source), full_path=str(source), duration_seconds=6.0)
 
     def test_writes_opus_and_aac_with_matching_durations(self, tmp_path, require_ffmpeg):
         source = _tone(tmp_path / "talk.mp3")
@@ -550,7 +551,7 @@ class TestAacCopyEncoding:
             check=True,
         )
         catalog_duration = round(float(_probe(source)["duration"]))
-        row = CsvAudioRow(audio_hash="c" * 64, full_path=str(source), duration_seconds=catalog_duration)
+        row = CsvAudioRow(audio_hash=fixture_audio_hash(source), full_path=str(source), duration_seconds=catalog_duration)
         output = tmp_path / "out" / "talk.webm"
         aac = output.with_suffix(".m4a")
 
@@ -673,7 +674,7 @@ class TestAtomicArchivePublication:
     @pytest.fixture
     def archived_pair(self, tmp_path, require_ffmpeg):
         source = _tone(tmp_path / "talk.mp3", seconds=2)
-        row = CsvAudioRow(audio_hash="f" * 64, full_path=str(source), duration_seconds=2.0)
+        row = CsvAudioRow(audio_hash=fixture_audio_hash(source), full_path=str(source), duration_seconds=2.0)
         output = tmp_path / "out" / "talk.webm"
         kwargs = dict(
             format="opus",
@@ -821,7 +822,7 @@ class TestAtomicArchivePublication:
         aac = output.with_suffix(".m4a")
         before = (output.read_bytes(), aac.read_bytes())
         source = _tone(tmp_path / "changed.mp3", seconds=1)
-        row = CsvAudioRow(audio_hash="f" * 64, full_path=str(source), duration_seconds=1.0)
+        row = CsvAudioRow(audio_hash=fixture_audio_hash(source), full_path=str(source), duration_seconds=1.0)
 
         result = archive_module.backfill_aac_copy(
             row,
@@ -842,7 +843,7 @@ class TestAtomicArchivePublication:
         self, tmp_path, require_ffmpeg, monkeypatch, format
     ):
         source = _tone(tmp_path / "talk.mp3", seconds=1)
-        row = CsvAudioRow(audio_hash="f" * 64, full_path=str(source), duration_seconds=1.0)
+        row = CsvAudioRow(audio_hash=fixture_audio_hash(source), full_path=str(source), duration_seconds=1.0)
         output = tmp_path / "out" / ("talk.webm" if format == "opus" else "talk.m4a")
 
         def fail(_cmd, candidate):
@@ -876,7 +877,7 @@ class TestArchiveAndBackfill:
         source = _tone(tmp_path / "media" / "talk.mp3", seconds=3)
         loudness = tmp_path / "audio_catalog_20260101_000000_loudness.csv"
         loudness.write_text(
-            f"Hash,Full Path,Duration\n{'d' * 64},{source},00:00:03\n", encoding="utf-8"
+            f"Hash,Full Path,Duration\n{fixture_audio_hash(source)},{source},00:00:03\n", encoding="utf-8"
         )
         return loudness, loudness.with_name(f"{loudness.stem}_archived.csv")
 
@@ -998,7 +999,7 @@ class TestArchiveAndBackfill:
         broken.write_bytes(b"not audio at all")
         loudness = tmp_path / "audio_catalog_20260101_000000_loudness.csv"
         loudness.write_text(
-            f"Hash,Full Path,Duration\n{'d' * 64},{good},00:00:03\n{'e' * 64},{broken},00:00:03\n",
+            f"Hash,Full Path,Duration\n{fixture_audio_hash(good)},{good},00:00:03\n{'e' * 64},{broken},00:00:03\n",
             encoding="utf-8",
         )
 
@@ -1007,7 +1008,7 @@ class TestArchiveAndBackfill:
         )
         assert handle_archive(request) == EXIT_ROWS_SKIPPED
         _, rows = _read_rows(loudness.with_name(f"{loudness.stem}_archived.csv"))
-        assert [row["Hash"] for row in rows] == ["d" * 64]
+        assert [row["Hash"] for row in rows] == [fixture_audio_hash(good)]
 
 
 class TestBackfillSafety:

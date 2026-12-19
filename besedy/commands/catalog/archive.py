@@ -72,7 +72,9 @@ from besedy.lib.audio.processing import (
 )
 from besedy.lib.audio.quality import needs_declipping
 from besedy.lib.audio.types import format_size
+from besedy.lib.catalog.hash_decoder_check import HashDecoderMismatchError
 from besedy.lib.catalog.manager import require_csv_columns
+from besedy.lib.catalog.verified_source import verified_source
 from besedy.lib.data.atomic_io import atomic_path, rewrite_lock
 from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED, CsvAudioRow
 
@@ -397,6 +399,16 @@ def prepare_source(
     The caller owns ``temp_wav`` and must delete it. On failure returns
     ``(None, reason)`` and leaves no temp file behind.
     """
+    try:
+        with verified_source(source, row.audio_hash, ffmpeg_binary) as snapshot:
+            return _prepare_snapshot(row, snapshot, ffmpeg_binary, ffprobe_binary)
+    except (OSError, ValueError) as exc:
+        return None, str(exc)
+
+
+def _prepare_snapshot(
+    row: CsvAudioRow, source: Path, ffmpeg_binary: str, ffprobe_binary: str
+) -> tuple[PreparedSource | None, str | None]:
     # Probe input bitrate and sample rate for capping (never upconvert)
     input_bitrate = probe_input_bitrate(source, ffprobe_binary)
     input_sample_rate = probe_input_sample_rate(source, ffprobe_binary)
@@ -1105,6 +1117,8 @@ def _run_backfill_jobs(
         row, compressed_path = jobs[index]
         try:
             result = future.result()
+        except HashDecoderMismatchError:
+            raise
         except Exception as exc:  # one broken job must not end the run
             result = AacBackfillResult(
                 row.audio_hash,
@@ -1423,6 +1437,8 @@ def handle_archive(
 
                     try:
                         result = future.result()
+                    except HashDecoderMismatchError:
+                        raise
                     except Exception as exc:
                         result = CompressionResult(
                             compressed=None,
