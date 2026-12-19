@@ -7,7 +7,10 @@ writes a review::
      "unsure": [{"segment": 12, "text": "...", "note": "..."}]}
 
 A replacement swaps an exact run of words for the same number of words, in
-one segment or in every segment ("all"); no word is ever added or removed.
+one segment or in every segment ("all"). The one exception is a merge: in a
+named segment, a run of words the engine split apart becomes one word, which
+keeps the first word's start and the last word's end and must spell nearly the
+same letters. No word is ever added, and none is removed except by a merge.
 What counts as an error is written in the brief, which is deployment
 knowledge and lives outside this repository; this module holds only the
 mechanics: the text to read, the briefs, merging, checking and applying.
@@ -16,8 +19,10 @@ mechanics: the text to read, the briefs, merging, checking and applying.
 from __future__ import annotations
 
 import copy
+import difflib
 import math
 import string
+import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -25,6 +30,7 @@ from typing import Any
 from besedy.lib.gemini_finish.scan import clock
 
 PUNCTUATION = string.punctuation + "„“”‚‘’…–—«»"
+MERGE_MIN_SIMILARITY = 0.8  # letters of the joined words against the merged word
 MAX_PART_KB = 180  # a longer text is split into parts, one reviewer each
 BRIEF_MARKERS = ("@TEXT_FILE@", "@SCOPE@", "@VOCABULARY_FILE@", "@OUTPUT_FILE@", "@WORK_DIR@")
 
@@ -215,6 +221,35 @@ def tidy(review: dict[str, Any], transcript: Mapping[str, Any]) -> tuple[int, in
     return widened, rematched
 
 
+def _letters(text: str) -> str:
+    bare = unicodedata.normalize("NFKD", text.lower())
+    return "".join(c for c in bare if c.isalnum())
+
+
+def is_merge(src: Sequence[str], dst: Sequence[str]) -> bool:
+    """Whether ``src`` -> ``dst`` joins split words into one with nearly the same letters."""
+    if len(src) < 2 or len(dst) != 1:
+        return False
+    joined, merged = _letters("".join(src)), _letters(dst[0])
+    if not joined or not merged:
+        return False
+    return difflib.SequenceMatcher(None, joined, merged).ratio() >= MERGE_MIN_SIMILARITY
+
+
+def _problem(item: Mapping[str, Any]) -> str | None:
+    """Why a replacement cannot be applied, or None."""
+    src, dst = item["from"].split(), item["to"].split()
+    if not src or src == dst:
+        return "nothing changes"
+    if len(src) == len(dst):
+        return None
+    if not is_merge(src, dst):
+        return "word count differs and it is not a merge of split words"
+    if item["segment"] == "all":
+        return 'a merge names its segment, not "all"'
+    return None
+
+
 @dataclass
 class Applied:
     applied: list[dict[str, Any]]
@@ -229,15 +264,25 @@ def apply_review(transcript: dict[str, Any], review: Mapping[str, Any]) -> Appli
     for s in segments:
         if s["text"] != " ".join(_tokens(s)):
             raise ReviewError("a segment's text is not its words")
-    joined = transcript["meta"].get("transcript_text") == " ".join(s["text"] for s in segments)
+    meta = transcript["meta"]
+    joined = meta.get("transcript_text") == " ".join(s["text"] for s in segments)
+    counted = meta.get("num_words") == sum(len(_tokens(s)) for s in segments)
     applied: list[dict[str, Any]] = []
     skipped: list[tuple[dict[str, Any], str]] = []
     changed = 0
 
     def apply(seg: Mapping[str, Any], src: list[str], dst: list[str]) -> int:
         words = seg["words"]
-        toks = [w["word"] for w in words]
         n = i = 0
+        if len(dst) < len(src):  # a merge: one word spanning the run
+            while i + len(src) <= len(words):
+                if [w["word"] for w in words[i : i + len(src)]] == src:
+                    merged = dict(words[i], word=dst[0], end=words[i + len(src) - 1]["end"])
+                    words[i : i + len(src)] = [merged]
+                    n += len(src)
+                i += 1
+            return n
+        toks = [w["word"] for w in words]
         while i + len(src) <= len(toks):
             if toks[i : i + len(src)] == src:
                 for k, token in enumerate(dst):
@@ -251,8 +296,9 @@ def apply_review(transcript: dict[str, Any], review: Mapping[str, Any]) -> Appli
 
     for item in review["replacements"]:
         src, dst = item["from"].split(), item["to"].split()
-        if len(src) != len(dst) or not src or src == dst:
-            skipped.append((item, "word count differs or nothing changes"))
+        problem = _problem(item)
+        if problem:
+            skipped.append((item, problem))
             continue
         seg = item["segment"]
         if seg == "all":
@@ -270,7 +316,9 @@ def apply_review(transcript: dict[str, Any], review: Mapping[str, Any]) -> Appli
     for s in segments:
         s["text"] = " ".join(_tokens(s))
     if joined:
-        transcript["meta"]["transcript_text"] = " ".join(s["text"] for s in segments)
+        meta["transcript_text"] = " ".join(s["text"] for s in segments)
+    if counted:  # a merge removes words
+        meta["num_words"] = sum(len(_tokens(s)) for s in segments)
     return Applied(applied, skipped, changed)
 
 
