@@ -299,7 +299,22 @@ def handle_add(args: argparse.Namespace) -> int:
     # Append new records to catalog
     if result.new_records and not args.dry_run:
         rows_to_append = [file_record_to_row(record, columns) for record in result.new_records]
-        append_csv(catalog_path, rows_to_append, columns=columns, encoding=args.encoding)
+        try:
+            originals = append_csv(
+                catalog_path, rows_to_append, columns=columns, encoding=args.encoding
+            )
+        except (OSError, ValueError, csv.Error) as exc:
+            print(f"Error updating {catalog_path}: {exc}", file=sys.stderr)
+            return 1
+        # Another add may have won while we decoded the inputs. Its path is
+        # authoritative for both the summary and any new duplicate rows.
+        hash_to_original_path.update(originals)
+        result.duplicate_records.extend(
+            record
+            for record in result.new_records
+            if record.hash in originals and str(record.full_path) != originals[record.hash]
+        )
+        result.new_records = [r for r in result.new_records if r.hash not in originals]
 
     # Write duplicates CSV (merge existing + new)
     dup_count = 0
@@ -314,10 +329,7 @@ def handle_add(args: argparse.Namespace) -> int:
             # duplicates CSV that lost the existing rows. Hold its rewrite
             # lock and read the existing rows again: `catalog remove` and
             # `clean` may have rewritten the file since this run started.
-            with (
-                rewrite_lock(duplicates_csv_path),
-                atomic_path(duplicates_csv_path) as temp_dup_path,
-            ):
+            with rewrite_lock(duplicates_csv_path):
                 existing_duplicate_rows = []
                 if duplicates_csv_path.is_file():
                     existing_columns, existing_duplicate_rows = load_csv(
@@ -326,29 +338,27 @@ def handle_add(args: argparse.Namespace) -> int:
                     require_csv_columns(
                         existing_columns, DUPLICATES_CSV_COLUMNS, path=duplicates_csv_path
                     )
-                new_dup_count = write_duplicates_report(
-                    result.duplicate_records,
-                    result.new_records,
-                    hash_to_original_path,
-                    temp_dup_path,
-                )
-
-                # If we had existing rows, we need to prepend them
-                if existing_duplicate_rows and new_dup_count > 0:
-                    # Read the newly written rows
-                    _, new_rows = load_csv(temp_dup_path, encoding=args.encoding)
-                    # Combine: existing + new
-                    combined_rows = existing_duplicate_rows + new_rows
-                    dup_columns = list(DUPLICATES_CSV_COLUMNS)
-                    with temp_dup_path.open("w", newline="", encoding="utf-8") as f:
-                        writer = csv.DictWriter(
-                            f, fieldnames=dup_columns, quoting=csv.QUOTE_MINIMAL
+                seen_paths = {row["Duplicate Path"] for row in existing_duplicate_rows}
+                pending = []
+                for record in result.duplicate_records:
+                    path = str(record.full_path)
+                    if path != hash_to_original_path.get(record.hash) and path not in seen_paths:
+                        pending.append(record)
+                        seen_paths.add(path)
+                result.duplicate_records = pending
+                if pending:
+                    with atomic_path(duplicates_csv_path) as temp_dup_path:
+                        new_dup_count = write_duplicates_report(
+                            pending, result.new_records, hash_to_original_path, temp_dup_path
                         )
-                        writer.writeheader()
-                        writer.writerows(combined_rows)
-                    dup_count = len(combined_rows)
-                else:
-                    dup_count = new_dup_count
+                        if existing_duplicate_rows:
+                            _, new_rows = load_csv(temp_dup_path, encoding=args.encoding)
+                            with temp_dup_path.open("w", newline="", encoding=args.encoding) as f:
+                                writer = csv.DictWriter(f, fieldnames=DUPLICATES_CSV_COLUMNS)
+                                writer.writeheader()
+                                writer.writerows(existing_duplicate_rows)
+                                writer.writerows(new_rows)
+                dup_count = len(existing_duplicate_rows) + new_dup_count
         elif existing_duplicate_rows:
             # No new duplicates, but we have existing - keep them as-is
             dup_count = len(existing_duplicate_rows)

@@ -745,12 +745,21 @@ def append_csv(
     *,
     columns: Sequence[str],
     encoding: str,
-) -> None:
-    # Under the file's rewrite lock, so a concurrent rewrite (catalog remove,
-    # clean) never replaces the file between our open and its rename, leaving
-    # these rows in an unlinked copy.
+) -> dict[str, str]:
+    """Append unseen catalog hashes and return the originals present at commit time."""
     path = path.expanduser()
-    with rewrite_lock(path), path.open("a", encoding=encoding, newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(columns))
-        for row in rows:
-            writer.writerow({column: row.get(column, "") for column in columns})
+    with rewrite_lock(path):
+        current_columns, current = load_csv(path, encoding=encoding)
+        require_catalog_schema(current_columns, current, path=path)
+        if list(current_columns) != list(columns):
+            raise ValueError(f"{path} columns changed during scan; retry catalog add")
+        originals = {row["Hash"].strip(): row["Full Path"].strip() for row in current}
+        seen = set(originals)
+        with path.open("a", encoding=encoding, newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(columns))
+            for row in rows:
+                audio_hash = row["Hash"].strip()
+                if audio_hash not in seen:
+                    writer.writerow({column: row.get(column, "") for column in columns})
+                    seen.add(audio_hash)
+        return originals

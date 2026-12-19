@@ -127,3 +127,52 @@ def test_merge_creates_a_missing_output_directory(tmp_path: Path) -> None:
 
     assert handle_merge(args) == 0
     assert _read_hashes(output) == [KEEP, NEW]
+
+
+def test_overlapping_adds_recheck_hashes_and_duplicate_paths(tmp_path, monkeypatch):
+    from besedy.commands.catalog import add
+    from besedy.commands.catalog.file_processing import AddFilesResult
+    from besedy.lib.catalog.manager import FileRecord
+
+    catalog = tmp_path / "catalog.csv"
+    _write_csv(catalog, [KEEP])
+    source = tmp_path / "copy.wav"
+    source.touch()
+    args = argparse.Namespace(
+        csv=catalog,
+        paths=[source],
+        encoding="utf-8",
+        no_audio_filter=True,
+        skip_enrich=True,
+        ffprobe_binary="ffprobe",
+        ffprobe_timeout=10,
+        dry_run=False,
+        no_symlink=True,
+        verbose=False,
+    )
+
+    def interleaved_scan(**kwargs):
+        # The competing writer wins after our initial read, before commit.
+        if NEW not in _read_hashes(catalog):
+            append_csv(catalog, [_row(NEW)], columns=COLUMNS, encoding="utf-8")
+        record = FileRecord(
+            hash=NEW,
+            filename=source.name,
+            full_path=source,
+            hash_file=source,
+            exists=True,
+            size_bytes=1,
+            size_human="1 B",
+            status="EXISTS",
+            extension="wav",
+        )
+        return AddFilesResult([record], [], [], [])
+
+    monkeypatch.setattr(add, "add_files_to_catalog", interleaved_scan)
+    for _ in range(2):
+        assert add.handle_add(args) == 0
+    assert _read_hashes(catalog) == [KEEP, NEW]
+    with (tmp_path / "catalog_duplicates.csv").open() as handle:
+        (duplicate,) = csv.DictReader(handle)
+    assert duplicate["Original Path"] == _row(NEW)["Full Path"]
+    assert duplicate["Duplicate Path"] == str(source)
