@@ -70,6 +70,9 @@ def _write_config(tmp_path: Path, text_root: Path, audio_root: Path) -> Path:
     start = example.index("[[transcription_workflows]]")
     end = example.index("[vad]")
     config_text = example[:start] + PIPELINE_WORKFLOW + example[end:]
+    # Speaker detection on, so the pyannote and cluster-speakers steps run too.
+    assert config_text.count("speakers = false") == 1
+    config_text = config_text.replace("speakers = false", "speakers = true")
     for key, value in (("audio_artifacts_dir", audio_root), ("text_data_dir", text_root)):
         placeholder = f'{key} = ""'
         assert config_text.count(placeholder) == 1, f"{placeholder} not found once in the example"

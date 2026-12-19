@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -19,10 +20,19 @@ from besedy.commands.catalog.pipeline import (
 )
 from besedy.commands.catalog.pipeline_rag import default_pipeline_rag_backend_key
 from besedy.commands.catalog.rag_colbert_index import RagColbertIndexRequest
+from besedy.config import settings
 from besedy.lib.rag_chunk_corpus import slugify_backend_key
 from besedy.lib.runtime.backend_runtime import BackendRuntimeUnavailableError
 from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED
 from tests.helpers.workflows import make_workflow_config
+
+
+@pytest.fixture
+def speakers_on():
+    loaded = settings.get_config()
+    settings.set_config(replace(loaded, pipeline=settings.PipelineConfig(speakers=True)))
+    yield
+    settings.reset_config()
 
 
 class TestPrintStep:
@@ -50,8 +60,13 @@ class TestWorkflowConfiguration:
         transcription_workflows, _ = resolve_pipeline_workflows()
         assert len(transcription_workflows) > 0
 
-    def test_diarize_workflow_ids_not_empty(self):
-        """The pipeline should have at least one diarization workflow."""
+    def test_no_diarization_unless_speakers_is_on(self):
+        """Without [pipeline] speakers = true the pipeline runs no diarization."""
+        _, diarization_workflow_ids = resolve_pipeline_workflows()
+        assert diarization_workflow_ids == []
+
+    def test_diarize_workflow_ids_not_empty(self, speakers_on):
+        """With speakers on the pipeline has at least one diarization workflow."""
         _, diarization_workflow_ids = resolve_pipeline_workflows()
         assert len(diarization_workflow_ids) > 0
 
@@ -62,7 +77,7 @@ class TestWorkflowConfiguration:
             assert isinstance(wf.workflow_id, str)
             assert len(wf.workflow_id) > 0
 
-    def test_diarize_workflow_ids_are_strings(self):
+    def test_diarize_workflow_ids_are_strings(self, speakers_on):
         """All diarization workflow IDs are strings."""
         _, diarization_workflow_ids = resolve_pipeline_workflows()
         for wf_id in diarization_workflow_ids:
@@ -76,7 +91,7 @@ class TestWorkflowConfiguration:
         actual = {wf.workflow_id for wf in transcription_workflows}
         assert expected == actual, f"Expected {expected}, got {actual}"
 
-    def test_diarize_contains_expected_workflows(self):
+    def test_diarize_contains_expected_workflows(self, speakers_on):
         """The pipeline contains known diarization workflows."""
         expected = {"pyannote"}
         _, diarization_workflow_ids = resolve_pipeline_workflows()
@@ -156,6 +171,42 @@ def test_run_pipeline_owns_speaker_clustering(
     assert len(diarize_calls) == 1
     assert not hasattr(diarize_calls[0], "skip_cluster")
     assert len(cluster_calls) == expected_cluster_calls
+
+
+def test_run_pipeline_without_speakers_skips_diarization_and_clustering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timestamp = "20260102_030405"
+    csv_path = tmp_path / f"audio_catalog_{timestamp}.csv"
+    csv_path.write_text("Hash,Full Path\n", encoding="utf-8")
+    calls: list[str] = []
+    steps: list[tuple[int, int, str]] = []
+
+    monkeypatch.setattr(pipeline, "resolve_pipeline_workflows", lambda: ([], []))
+    monkeypatch.setattr(pipeline, "resolve_catalog_csv", lambda *_args, **_kwargs: csv_path)
+    monkeypatch.setattr(pipeline, "resolve_catalogs_root", lambda: tmp_path)
+    monkeypatch.setattr(pipeline, "resolve_transcripts_parent", lambda: tmp_path)
+    monkeypatch.setattr(pipeline, "handle_loudness", lambda _args: 0)
+    monkeypatch.setattr(pipeline, "handle_stage_audio", lambda _args: 0)
+    monkeypatch.setattr(pipeline, "handle_archive", lambda _args: 0)
+    monkeypatch.setattr(pipeline, "handle_diarize", lambda _r: calls.append("diarize") or 0)
+    monkeypatch.setattr(
+        pipeline, "handle_export_transcripts", lambda _r: calls.append("export") or 0
+    )
+    monkeypatch.setattr(
+        pipeline, "handle_cluster_speakers", lambda _r: calls.append("cluster") or 0
+    )
+    monkeypatch.setattr(
+        pipeline,
+        "print_step",
+        lambda step, total, name, *_args, **_kwargs: steps.append((step, total, name)),
+    )
+
+    result = handle_run_pipeline(_pipeline_args(skip_derived=False, skip_rag_colbert_index=True))
+
+    assert result == 0
+    assert calls == ["export"]
+    assert steps[-1] == (4, 4, "export-transcripts")
 
 
 PER_ROW_STEPS = (

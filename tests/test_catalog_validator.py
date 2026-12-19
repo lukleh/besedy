@@ -521,6 +521,54 @@ class TestValidateCatalog:
         assert "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" in result.missing_normalized_hashes
 
 
+class TestDiarizationCoverage:
+    """Speakers off: older diarization is neither counted nor reported; orphans still are."""
+
+    A = "a" * 64
+    B = "b" * 64
+    GONE = "c" * 64
+
+    def _catalog(self, tmp_path: Path) -> tuple[Path, Path, Path]:
+        rows = [
+            {
+                "Hash": h,
+                "Filename": f"{h}.wav",
+                "Full Path": str(tmp_path / f"{h}.wav"),
+                "Duration": "01:00:00",
+            }
+            for h in (self.A, self.B)
+        ]
+        csvs = []
+        for name in ("catalog.csv", "catalog_normalized.csv"):
+            path = tmp_path / name
+            TestValidateCatalog()._create_catalog_csv(path, rows)
+            csvs.append(path)
+        transcripts = tmp_path / "transcripts"
+        for h in (self.A, self.GONE):  # only one catalog recording has speakers
+            d = transcripts / "speaker_diarization" / "pyannote_model" / h
+            d.mkdir(parents=True)
+            (d / "speakers.json").write_text("{}")
+        return csvs[0], csvs[1], transcripts
+
+    def test_speakers_off_reports_no_partial_coverage(self, tmp_path):
+        result = validate_catalog(*self._catalog(tmp_path))
+        assert result.diarization_backend_counts == {}
+        assert result.diarization_missing == 0
+        assert result.orphaned_diarization == 1
+        report, _ = format_validation_report(result)
+        assert "Diarization backends coverage" not in report
+
+    def test_speakers_on_reports_partial_coverage(self, tmp_path):
+        result = validate_catalog(
+            *self._catalog(tmp_path),
+            expected_diarization_backends=["speaker_diarization/pyannote_model"],
+        )
+        assert result.diarization_backend_counts == {"speaker_diarization/pyannote_model": 1}
+        assert result.diarization_missing == 1
+        report, _ = format_validation_report(result)
+        assert "pyannote_model: 1/2" in report
+
+
 class TestFormatValidationReport:
     """Tests for format_validation_report function."""
 

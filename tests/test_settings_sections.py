@@ -69,3 +69,26 @@ def test_path_resolvers_report_unsupported_sections(tmp_path, monkeypatch, resol
 
     with pytest.raises(ValueError, match=r"Unsupported configuration sections: \[diarization\]"):
         resolver()
+
+
+def _load_example_with(tmp_path, monkeypatch, old: str, new: str):
+    example = Path(__file__).resolve().parents[1] / "besedy.toml.example"
+    text = example.read_text()
+    assert text.count(old) == 1
+    config_path = tmp_path / "besedy.toml"
+    config_path.write_text(text.replace(old, new))
+    monkeypatch.setattr(settings, "resolve_config_path", lambda: config_path)
+    return settings._load_config()
+
+
+def test_pipeline_speakers_is_off_unless_set(tmp_path, monkeypatch):
+    loaded = _load_example_with(tmp_path, monkeypatch, "speakers = false\n", "")
+    assert loaded.pipeline.speakers is False
+
+    loaded = _load_example_with(tmp_path, monkeypatch, "speakers = false", "speakers = true")
+    assert loaded.pipeline.speakers is True
+
+
+def test_pipeline_speakers_must_be_a_boolean(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match="speakers must be true or false"):
+        _load_example_with(tmp_path, monkeypatch, "speakers = false", 'speakers = "false"')
