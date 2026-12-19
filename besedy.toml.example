@@ -187,6 +187,14 @@ precision = 3
 # This user can log in without invitation. Leave empty to disable.
 superadmin_email = ""
 
+[pipeline]
+# Speaker detection (pyannote) and cross-recording speaker matching in
+# `catalog run-pipeline`. Off unless true; `catalog diarize` and
+# `catalog cluster-speakers` still run by hand either way. The web app's
+# Speakers layer reads pyannote's speakers.json, so a host that shows it must
+# set this to true, or new recordings come without speakers.
+speakers = false
+
 [rag]
 # ColBERT retrieval model. Leave empty to use the built-in default
 # (jinaai/jina-colbert-v2). NOTE: that default is CC-BY-NC-4.0 (non-commercial);

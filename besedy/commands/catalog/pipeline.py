@@ -23,6 +23,7 @@ from besedy.commands.catalog.rag_options import RagIndexOptions, add_rag_index_a
 from besedy.commands.catalog.speakers import ClusterSpeakersRequest, handle_cluster_speakers
 from besedy.commands.catalog.stage import StageAudioRequest, handle_stage_audio
 from besedy.commands.catalog.transcribe import TranscribeRequest, handle_transcribe
+from besedy.config.settings import config
 from besedy.core.paths import (
     PYANNOTE_DIARIZATION_MODEL_NAME,
     PYANNOTE_DIARIZATION_WORKFLOW_LABEL,
@@ -49,9 +50,14 @@ _Request = TypeVar("_Request")
 
 
 def resolve_pipeline_workflows() -> tuple[list[WorkflowConfig], list[str]]:
-    """Load configured workflows when the pipeline command is executed."""
+    """Load configured workflows when the pipeline command is executed.
+
+    Diarization runs only when ``[pipeline] speakers`` is on.
+    """
     transcription_workflows = get_transcription_workflows(pipeline_only=True)
-    diarization_workflow_ids = [w.workflow_id for w in get_diarization_workflows()]
+    diarization_workflow_ids = (
+        [w.workflow_id for w in get_diarization_workflows()] if config.pipeline.speakers else []
+    )
     return transcription_workflows, diarization_workflow_ids
 
 
@@ -146,8 +152,8 @@ Automated pipeline that runs all processing steps in sequence:
   3. archive      Compress to Opus/WebM
   4. transcribe   Generate transcripts (configured backends)
   5. rag-colbert-index  Build/update ColBERT sidecar indexes for the active backend scope
-  6. diarize      Identify speakers (configured diarization backends)
-  7. derived      Export subtitles, cluster speakers
+  6. diarize      Identify speakers (only with [pipeline] speakers = true)
+  7. derived      Export subtitles; cluster speakers (only with speakers on)
 Exit status:
   0  every step completed
   2  every step ran, but some rows were skipped (a missing source, an
@@ -314,8 +320,11 @@ def handle_run_pipeline(args: argparse.Namespace) -> int:
     if rag_colbert_index_enabled:
         total_steps += len(rag_workflows)  # selected rag-colbert-index workflow(s)
     total_steps += len(diarize_workflow_ids)  # each diarization workflow
+    cluster_speakers = not skip_derived and bool(diarize_workflow_ids)
     if not skip_derived:
-        total_steps += 2  # export-transcripts, cluster-speakers
+        total_steps += 1  # export-transcripts
+    if cluster_speakers:
+        total_steps += 1  # cluster-speakers
 
     failures: list[tuple[str, str]] = []
     # Steps that ran but skipped rows; they never stop the pipeline.
@@ -527,7 +536,7 @@ def handle_run_pipeline(args: argparse.Namespace) -> int:
                 print(f"\nPipeline stopped: export-transcripts failed with exit code {result}")
                 return 1
 
-        # cluster-speakers
+    if cluster_speakers:
         step_num += 1
         print_step(step_num, total_steps, "cluster-speakers", "Cross-file speaker matching")
 

@@ -10,6 +10,7 @@ import csv
 import re
 from pathlib import Path
 
+from besedy.config.settings import get_config
 from besedy.core.paths import (
     PYANNOTE_DIARIZATION_MODEL_NAME,
     PYANNOTE_DIARIZATION_WORKFLOW_LABEL,
@@ -66,7 +67,13 @@ def expected_asr_backends_from_code() -> list[str]:
 
 
 def expected_diarization_backends_from_code() -> list[str]:
-    """Return diarization workflow/model identifiers derived from code defaults."""
+    """Return the diarization workflow/model identifiers the pipeline produces.
+
+    Empty when ``[pipeline] speakers`` is off: the pipeline then runs no
+    diarization, so none is expected.
+    """
+    if not get_config().pipeline.speakers:
+        return []
     backends = [
         f"{PYANNOTE_DIARIZATION_WORKFLOW_LABEL}/{PYANNOTE_DIARIZATION_MODEL_NAME}",
     ]

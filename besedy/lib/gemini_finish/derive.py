@@ -9,13 +9,14 @@ always be rebuilt from them and checked against what is stored::
     pieces     answers for the pieces of a recording sent in parts, joined
     legacy     a transcript made by earlier tools that cannot be replayed;
                replaces everything before it
-    fill       an answer for a stretch sent again, put into the hole it fills;
-               only in older transcripts: replayed, no longer made
+    fill       an answer for a stretch sent again, put into the hole it fills
+    replace    an answer for a stretch sent again, replacing the transcript's
+               words between two words both share
     review     word replacements applied to the text the review was written
                against, optionally dropping a block the service wrote twice
     cut        regions for the transcript check, from the transcript's own words
 
-Fill steps come before the review; review and cut come last.
+Fill and replace steps come before the review; review and cut come last.
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from besedy.lib.gemini_finish import review as rv
 from besedy.lib.gemini_finish import splice
 from besedy.lib.workflow import gemini_transcript as gt
 
-PRE_REVIEW_STEPS = ("response", "pieces", "legacy", "fill")
+PRE_REVIEW_STEPS = ("response", "pieces", "legacy", "fill", "replace")
 
 
 class DerivationError(ValueError):
@@ -155,6 +156,17 @@ def _derive(
                 drop_lead=int(step.get("drop_lead", 0)),
                 drop_tail=int(step.get("drop_tail", 0)),
                 seam_checked=bool(step.get("seam_checked")),
+            )
+        elif kind == "replace":
+            clip = gt.transcript_from_response(
+                files.load(step["file"], step["sha256"]), sha256=None
+            )
+            current, _ = splice.replace_range(
+                current,
+                clip,
+                float(step["start"]),
+                float(step["from"]),
+                float(step["to"]),
             )
         elif kind == "review":
             seen_review = True

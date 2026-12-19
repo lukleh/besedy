@@ -353,7 +353,8 @@ def validate_catalog(
             for backend in set(transcripts_by_hash[audio_hash].backends):
                 backend_counts[backend] = backend_counts.get(backend, 0) + 1
 
-        if audio_hash in diarization_by_hash:
+        # Diarization coverage is reported only where the pipeline is expected to produce it.
+        if expected_diarization_backends and audio_hash in diarization_by_hash:
             for backend in set(diarization_by_hash[audio_hash].backends):
                 diarization_backend_counts[backend] = diarization_backend_counts.get(backend, 0) + 1
 
@@ -363,7 +364,12 @@ def validate_catalog(
 
     # Missing artifacts
     missing_transcripts = [h for h in catalog_hashes if h not in transcripts_by_hash]
-    missing_diarization = [h for h in catalog_hashes if h not in diarization_by_hash]
+    # Diarization is missing only where the pipeline is expected to produce it.
+    missing_diarization = (
+        [h for h in catalog_hashes if h not in diarization_by_hash]
+        if expected_diarization_backends
+        else []
+    )
 
     missing_original_audio: list[tuple[str, str]] = []
     for entry in catalog_entries:

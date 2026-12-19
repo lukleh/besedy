@@ -265,8 +265,11 @@ Run `just transcribe-oneoff --help` for the standalone one-off transcription scr
 
 `catalog run-pipeline` is the normal operator entry point. It composes the
 lower-level loudness, staging, archive, transcription, diarization, indexing,
-and export handlers. Those individual commands remain available for diagnosis,
-recovery, and targeted reruns without restarting the whole pipeline.
+and export handlers. Diarization and cross-recording speaker matching run only
+with `speakers = true` under `[pipeline]` in `besedy.toml`; a host that shows
+the web app's Speakers layer needs it, or new recordings come without speakers. Those individual
+commands remain available for diagnosis, recovery, and targeted reruns without
+restarting the whole pipeline.
 
 ## Verification & Analysis
 
