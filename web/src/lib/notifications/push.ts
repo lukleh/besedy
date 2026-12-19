@@ -154,8 +154,8 @@ export async function sendEventPushNotifications(
   const payload: NotificationPayload = {
     title: "New Event Published",
     body: `${eventTitle} is now available in ${catalogName}`,
-    icon: "/icon-192.svg",
-    badge: "/badge-72.svg",
+    icon: "/icon-192.png",
+    badge: "/badge-72.png",
     tag: `new-event-${input.catalogId}-${input.eventId}`,
     data: {
       url: `/catalog/${input.catalogId}/event/${input.eventId}`,

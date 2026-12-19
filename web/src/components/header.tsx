@@ -91,7 +91,7 @@ export function Header({ sessionRecovering = false }: HeaderProps = {}) {
               testId="header-back"
             />
           ) : (
-            <Link href="/" className="mr-3 sm:mr-6 flex items-center space-x-2 shrink-0" aria-label="Besedy home">
+            <Link href="/" className="mr-3 sm:mr-6 flex min-h-9 min-w-9 items-center justify-center space-x-2 shrink-0" aria-label="Besedy home">
               <BesedyMark className="h-6 w-auto" aria-hidden="true" />
               <span className="font-bold hidden sm:inline">Besedy</span>
             </Link>
