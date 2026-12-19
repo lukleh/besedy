@@ -399,6 +399,7 @@ def build_chunks_for_transcript(
     )
 
     chunks: list[RagChunk] = []
+    seen_ids: dict[str, int] = {}
     for chunk_ordinal, window in enumerate(windows):
         chunk_id = make_chunk_id(
             workflow_group_id=workflow_group_id,
@@ -407,6 +408,12 @@ def build_chunks_for_transcript(
             start_sec=window.start,
             end_sec=window.end,
         )
+        # Words the engine stamped at one instant can leave several windows with
+        # the same time span; each repeat gets its own stable identifier.
+        repeat = seen_ids.get(chunk_id, 0)
+        seen_ids[chunk_id] = repeat + 1
+        if repeat:
+            chunk_id = hashlib.sha256(f"{chunk_id}|{repeat}".encode()).hexdigest()
         chunks.append(
             RagChunk(
                 chunk_id=chunk_id,
