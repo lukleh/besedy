@@ -190,7 +190,9 @@ superadmin_email = ""
 [pipeline]
 # Speaker detection (pyannote) and cross-recording speaker matching in
 # `catalog run-pipeline`. Off unless true; `catalog diarize` and
-# `catalog cluster-speakers` still run by hand either way.
+# `catalog cluster-speakers` still run by hand either way. The web app's
+# Speakers layer reads pyannote's speakers.json, so a host that shows it must
+# set this to true, or new recordings come without speakers.
 speakers = false
 
 [rag]

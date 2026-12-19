@@ -46,11 +46,26 @@ class TestParseDuration:
         assert parse_duration_to_seconds("01:30:45") == 5445.0  # 1*3600 + 30*60 + 45
         assert parse_duration_to_seconds("10:00:00") == 36000.0
 
-    @pytest.mark.parametrize("value", [
-        "05:30", "00:45", "90:00", "45", "120", "0", "45.5",
-        "00:01:30.5", "", "   ", "invalid", "abc:def", "1:2:3:4",
-        "00:00:00", "00:60:00",
-    ])
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "05:30",
+            "00:45",
+            "90:00",
+            "45",
+            "120",
+            "0",
+            "45.5",
+            "00:01:30.5",
+            "",
+            "   ",
+            "invalid",
+            "abc:def",
+            "1:2:3:4",
+            "00:00:00",
+            "00:60:00",
+        ],
+    )
     def test_rejects_noncurrent_duration(self, value):
         with pytest.raises(ValueError):
             parse_duration_to_seconds(value)
@@ -72,7 +87,9 @@ class TestCatalogEntry:
             duration_str="01:30:00",
             duration_seconds=5400.0,
         )
-        assert entry.audio_hash == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        assert (
+            entry.audio_hash == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
         assert entry.filename == "test.wav"
         assert entry.full_path == "/path/to/test.wav"
         assert entry.duration_str == "01:30:00"
@@ -90,7 +107,9 @@ class TestStagedFile:
             exists=True,
             size_bytes=1024,
         )
-        assert staged.audio_hash == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        assert (
+            staged.audio_hash == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
         assert staged.path == Path("/path/to/staged.wav")
         assert staged.exists is True
         assert staged.size_bytes == 1024
@@ -151,10 +170,16 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,test2.wav,/path
 
         entries = load_catalog_csv(csv_path)
         assert len(entries) == 2
-        assert entries[0].audio_hash == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        assert (
+            entries[0].audio_hash
+            == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
         assert entries[0].filename == "test1.wav"
         assert entries[0].duration_seconds == 5400.0
-        assert entries[1].audio_hash == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        assert (
+            entries[1].audio_hash
+            == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        )
         assert entries[1].duration_seconds == 2730.0
 
     def test_skip_empty_hash(self, tmp_path):
@@ -170,7 +195,10 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,test1.wav,/path
 
         entries = load_catalog_csv(csv_path)
         assert len(entries) == 1
-        assert entries[0].audio_hash == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        assert (
+            entries[0].audio_hash
+            == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
 
     def test_empty_csv(self, tmp_path):
         """Test loading empty CSV (headers only)."""
@@ -225,7 +253,8 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,test1.wav,/path
         csv_path = tmp_path / "catalog.csv"
         csv_path.write_text(
             "Hash,Filename,Full Path,Duration\n"
-            + "a" * 64 + f",test.wav,/source/test.wav,{duration}\n"
+            + "a" * 64
+            + f",test.wav,/source/test.wav,{duration}\n"
         )
         with pytest.raises(ValueError, match="duration must be HH:MM:SS"):
             load_catalog_csv(csv_path)
@@ -237,7 +266,9 @@ class TestCheckStagedFiles:
     def test_existing_files(self, tmp_path):
         """Test checking existing staged files."""
         # Create staged file
-        staged_file = tmp_path / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav"
+        staged_file = (
+            tmp_path / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav"
+        )
         staged_file.write_bytes(b"fake wav content")
 
         entries = [
@@ -253,8 +284,16 @@ class TestCheckStagedFiles:
         staged_files, missing = check_staged_files(entries)
 
         assert "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" in staged_files
-        assert staged_files["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"].exists is True
-        assert staged_files["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"].size_bytes > 0
+        assert (
+            staged_files["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"].exists
+            is True
+        )
+        assert (
+            staged_files[
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ].size_bytes
+            > 0
+        )
         assert len(missing) == 0
 
     def test_missing_files(self, tmp_path):
@@ -305,7 +344,10 @@ class TestFindOrphanedStagedFiles:
         (tmp_path / "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.wav").touch()
         (tmp_path / "orphan789.wav").touch()
 
-        catalog_hashes = {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+        catalog_hashes = {
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        }
 
         orphaned = find_orphaned_staged_files(tmp_path, catalog_hashes)
 
@@ -317,7 +359,10 @@ class TestFindOrphanedStagedFiles:
         (tmp_path / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav").touch()
         (tmp_path / "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.wav").touch()
 
-        catalog_hashes = {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+        catalog_hashes = {
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        }
 
         orphaned = find_orphaned_staged_files(tmp_path, catalog_hashes)
 
@@ -325,13 +370,17 @@ class TestFindOrphanedStagedFiles:
 
     def test_none_directory(self):
         """Test with None directory."""
-        orphaned = find_orphaned_staged_files(None, {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
+        orphaned = find_orphaned_staged_files(
+            None, {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+        )
         assert orphaned == []
 
     def test_nonexistent_directory(self, tmp_path):
         """Test with nonexistent directory."""
         nonexistent = tmp_path / "nonexistent"
-        orphaned = find_orphaned_staged_files(nonexistent, {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
+        orphaned = find_orphaned_staged_files(
+            nonexistent, {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+        )
         assert orphaned == []
 
 
@@ -382,19 +431,35 @@ class TestCollectTranscriptsByHash:
     def test_collect_transcripts(self, tmp_path):
         """Test collecting transcripts by hash."""
         # Create transcript structure
-        transcript_dir = tmp_path / "canary-nemo" / "model1@lang-cs" / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        transcript_dir = (
+            tmp_path
+            / "canary-nemo"
+            / "model1@lang-cs"
+            / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
         transcript_dir.mkdir(parents=True)
         (transcript_dir / "transcript.json").write_text("{}")
 
-        transcript_dir2 = tmp_path / "faster-whisper" / "model2@lang-cs" / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        transcript_dir2 = (
+            tmp_path
+            / "faster-whisper"
+            / "model2@lang-cs"
+            / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
         transcript_dir2.mkdir(parents=True)
         (transcript_dir2 / "transcript.json").write_text("{}")
 
         result = collect_transcripts_by_hash(tmp_path)
 
         assert "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" in result
-        assert len(result["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"].backends) == 2
-        assert len(result["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"].paths) == 2
+        assert (
+            len(result["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"].backends)
+            == 2
+        )
+        assert (
+            len(result["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"].paths)
+            == 2
+        )
 
     def test_empty_directory(self, tmp_path):
         """Test with empty transcripts directory."""
@@ -408,15 +473,26 @@ class TestCollectDiarizationsByHash:
     def test_collect_diarizations(self, tmp_path):
         """Test collecting diarizations by hash."""
         # Create diarization structure
-        diar_dir = tmp_path / "speaker_diarization" / "pyannote_model" / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        diar_dir = (
+            tmp_path
+            / "speaker_diarization"
+            / "pyannote_model"
+            / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
         diar_dir.mkdir(parents=True)
         (diar_dir / "speakers.json").write_text("{}")
 
         result = collect_diarizations_by_hash(tmp_path)
 
         assert "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" in result
-        assert len(result["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"].backends) == 1
-        assert "speaker_diarization/pyannote_model" in result["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"].backends
+        assert (
+            len(result["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"].backends)
+            == 1
+        )
+        assert (
+            "speaker_diarization/pyannote_model"
+            in result["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"].backends
+        )
 
     def test_no_diarization_dir(self, tmp_path):
         """Test when diarization directory doesn't exist."""
@@ -440,7 +516,9 @@ class TestValidateCatalog:
         # Create catalog CSVs
         staging_dir = tmp_path / "staging"
         staging_dir.mkdir()
-        staged_file = staging_dir / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav"
+        staged_file = (
+            staging_dir / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.wav"
+        )
         staged_file.write_bytes(b"fake wav content")
 
         catalog_csv = tmp_path / "catalog.csv"
@@ -474,7 +552,12 @@ class TestValidateCatalog:
 
         # Create transcripts
         transcripts_dir = tmp_path / "transcripts"
-        transcript_path = transcripts_dir / "canary-nemo" / "model@lang-cs" / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        transcript_path = (
+            transcripts_dir
+            / "canary-nemo"
+            / "model@lang-cs"
+            / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        )
         transcript_path.mkdir(parents=True)
         (transcript_path / "transcript.json").write_text("{}")
 
@@ -518,7 +601,58 @@ class TestValidateCatalog:
         assert result.catalog_entries == 1
         assert result.normalized_entries == 0
         assert len(result.missing_normalized_hashes) == 1
-        assert "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" in result.missing_normalized_hashes
+        assert (
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            in result.missing_normalized_hashes
+        )
+
+
+class TestDiarizationCoverage:
+    """Speakers off: older diarization is neither counted nor reported; orphans still are."""
+
+    A = "a" * 64
+    B = "b" * 64
+    GONE = "c" * 64
+
+    def _catalog(self, tmp_path: Path) -> tuple[Path, Path, Path]:
+        rows = [
+            {
+                "Hash": h,
+                "Filename": f"{h}.wav",
+                "Full Path": str(tmp_path / f"{h}.wav"),
+                "Duration": "01:00:00",
+            }
+            for h in (self.A, self.B)
+        ]
+        csvs = []
+        for name in ("catalog.csv", "catalog_normalized.csv"):
+            path = tmp_path / name
+            TestValidateCatalog()._create_catalog_csv(path, rows)
+            csvs.append(path)
+        transcripts = tmp_path / "transcripts"
+        for h in (self.A, self.GONE):  # only one catalog recording has speakers
+            d = transcripts / "speaker_diarization" / "pyannote_model" / h
+            d.mkdir(parents=True)
+            (d / "speakers.json").write_text("{}")
+        return csvs[0], csvs[1], transcripts
+
+    def test_speakers_off_reports_no_partial_coverage(self, tmp_path):
+        result = validate_catalog(*self._catalog(tmp_path))
+        assert result.diarization_backend_counts == {}
+        assert result.diarization_missing == 0
+        assert result.orphaned_diarization == 1
+        report, _ = format_validation_report(result)
+        assert "Diarization backends coverage" not in report
+
+    def test_speakers_on_reports_partial_coverage(self, tmp_path):
+        result = validate_catalog(
+            *self._catalog(tmp_path),
+            expected_diarization_backends=["speaker_diarization/pyannote_model"],
+        )
+        assert result.diarization_backend_counts == {"speaker_diarization/pyannote_model": 1}
+        assert result.diarization_missing == 1
+        report, _ = format_validation_report(result)
+        assert "pyannote_model: 1/2" in report
 
 
 class TestFormatValidationReport:
@@ -698,16 +832,28 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,příliš_žlu�
     def test_multiple_transcripts_same_hash(self, tmp_path):
         """Test handling multiple backends for same audio hash."""
         # Create multiple backend transcripts
-        for backend in ["canary-nemo/model1@lang-cs", "faster-whisper/model2@lang-cs", "whisperx/model3@lang-cs"]:
+        for backend in [
+            "canary-nemo/model1@lang-cs",
+            "faster-whisper/model2@lang-cs",
+            "whisperx/model3@lang-cs",
+        ]:
             parts = backend.split("/")
-            transcript_dir = tmp_path / parts[0] / parts[1] / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            transcript_dir = (
+                tmp_path
+                / parts[0]
+                / parts[1]
+                / "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            )
             transcript_dir.mkdir(parents=True)
             (transcript_dir / "transcript.json").write_text("{}")
 
         result = collect_transcripts_by_hash(tmp_path)
 
         assert "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" in result
-        assert len(result["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"].backends) == 3
+        assert (
+            len(result["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"].backends)
+            == 3
+        )
 
     def test_orphan_detection_ignores_non_wav(self, tmp_path):
         """Test that orphan detection only considers .wav files."""
