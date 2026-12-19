@@ -161,6 +161,22 @@ class RagConfig:
     colbert_model: str = ""
 
 
+@dataclass
+class PipelineConfig:
+    """Optional steps of ``catalog run-pipeline``.
+
+    Attributes:
+        speakers: Run speaker detection (pyannote) and cross-recording speaker
+            matching after transcription. Off unless set to ``true``.
+    """
+
+    speakers: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.speakers, bool):
+            raise ValueError("[pipeline] speakers must be true or false.")
+
+
 def _load_transcription_workflows(
     data: dict[str, Any],
     config_dir: Path = Path(),
@@ -293,6 +309,7 @@ class Config:
         nemo: NeMo-specific settings.
         web: Web application settings.
         rag: RAG model settings (optional).
+        pipeline: Optional run-pipeline steps (optional).
     """
 
     paths: PathsConfig
@@ -302,6 +319,7 @@ class Config:
     nemo: NemoConfig
     web: WebConfig
     rag: RagConfig = field(default_factory=RagConfig)
+    pipeline: PipelineConfig = field(default_factory=PipelineConfig)
 
 
 _CONFIG: Config | None = None
@@ -371,6 +389,7 @@ def _load_config() -> Config:
         nemo=NemoConfig(**data["nemo"]),
         web=WebConfig(**data.get("web", {})),
         rag=RagConfig(**data.get("rag", {})),
+        pipeline=PipelineConfig(**data.get("pipeline", {})),
     )
 
 

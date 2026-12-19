@@ -675,14 +675,16 @@ def _incomplete_report_lines(report: _IncompleteReport) -> list[str]:
     # Transcription backends (format: icon backend: current/expected)
     lines.append("\n📝 Transcription backends coverage:")
     lines.extend(_zero_coverage_lines(report.asr_backends, count))
-    lines.append("\n🗣️  Diarization backends coverage:")
-    lines.extend(_zero_coverage_lines(report.diarization_backends, count))
+    if report.diarization_backends:
+        lines.append("\n🗣️  Diarization backends coverage:")
+        lines.extend(_zero_coverage_lines(report.diarization_backends, count))
 
     # Derived artifacts
     lines.append("\n📄 Transcript exports:")
     lines.extend(_zero_coverage_lines(report.asr_backends, count))
-    lines.append("\n👥 Speaker clusters:")
-    lines.extend(_zero_coverage_lines(report.diarization_backends, count))
+    if report.diarization_backends:
+        lines.append("\n👥 Speaker clusters:")
+        lines.extend(_zero_coverage_lines(report.diarization_backends, count))
 
     lines.append("\nRun the pipeline to generate these files.")
     return lines
@@ -837,6 +839,8 @@ def _check_colbert_hash_coverage(report: CheckReport) -> None:
 
 
 def _check_speaker_clusters(report: CheckReport) -> None:
+    if not config.pipeline.speakers:
+        return
     transcripts_root = report.inputs.transcripts_root
     # Speaker clusters directory is a sibling to transcripts with matching run_id
     transcripts_resolved = (
@@ -863,12 +867,8 @@ def _validate_catalog_chain(report: CheckReport) -> None:
         )
         expected_backends = None
 
-    diarization_backends = expected_diarization_backends_from_code()
-    if not diarization_backends:
-        report.messages.append(
-            "Warning: unable to determine diarization backends from code; skipping diarization backend coverage check."
-        )
-        diarization_backends = None
+    # Empty when [pipeline] speakers is off: no diarization is expected then.
+    diarization_backends = expected_diarization_backends_from_code() or None
 
     report.expected_backends = expected_backends
     report.diarization_backends = diarization_backends
