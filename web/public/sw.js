@@ -41,7 +41,7 @@ const OFFLINE_RESPONSE_HEADER = 'x-besedy-offline';
 const IMMUTABLE_STATIC_PATTERN = /^\/_next\/static\//;
 const APP_ASSET_PATTERNS = [
   /^\/manifest\.webmanifest$/,
-  /^\/(?:icon-[^/]+\.(?:png|svg)|apple-touch-icon\.png|badge-72\.svg|favicon\.ico)$/,
+  /^\/(?:icon(?:-[^/]+)?\.(?:png|svg)|apple-touch-icon\.png|badge-72\.svg|favicon\.ico)$/,
 ];
 
 self.addEventListener('install', () => {
