@@ -201,12 +201,50 @@ class TestReplace:
         clip = clip_of(BEFORE + MISSING + AFTER, 60.0, 100.0)
         with pytest.raises(splice.SpliceError, match="inside the clip"):
             splice.replace_range(THIN, clip, 60.0, 50.0, 141.0)
-        with pytest.raises(splice.SpliceError, match="inside the clip"):
+        with pytest.raises(splice.SpliceError, match="start before it ends"):
             splice.replace_range(THIN, clip, 60.0, 141.0, 81.0)
 
     def test_refuses_a_cut_transcript(self):
         with pytest.raises(splice.SpliceError, match="already cut"):
             splice.replace_range({**THIN, "vad_segments": []}, THIN, 0.0, 1.0, 2.0)
+
+    @staticmethod
+    def _at(*pairs: tuple[str, float]) -> list[dict[str, Any]]:
+        return [{"word": w, "start": t, "end": t + 0.2} for w, t in pairs]
+
+    @staticmethod
+    def _words_of(t: dict[str, Any]) -> list[str]:
+        return [w["word"] for s in t["segments"] for w in s["words"]]
+
+    def test_joins_are_the_matched_clip_words_even_when_they_drift(self):
+        full = transcript(
+            self._at(("x", 5), ("left", 10), ("old", 20), ("right", 30), ("y", 35)), 40
+        )
+        clip = transcript(
+            self._at(("x", 5), ("left", 10.4), ("new", 20), ("right", 29.6), ("y", 35)), 40
+        )
+        replaced, _ = splice.replace_range(full, clip, 0.0, 15.0, 25.0)
+        assert self._words_of(replaced) == ["x", "left", "new", "right", "y"]
+
+    def test_a_word_right_after_the_join_is_kept(self):
+        full = transcript(self._at(("left", 10), ("old", 20), ("right", 30)), 40)
+        clip = transcript(self._at(("left", 10), ("keep", 10.25), ("new", 20), ("right", 30)), 40)
+        replaced, _ = splice.replace_range(full, clip, 0.0, 10.2, 25.0)
+        assert self._words_of(replaced) == ["left", "keep", "new", "right"]
+
+    def test_refuses_a_clip_with_nothing_between_the_joins(self):
+        full = transcript(self._at(("left", 10), ("old", 20), ("right", 30)), 40)
+        clip = transcript(self._at(("left", 10), ("right", 30)), 40)
+        with pytest.raises(splice.SpliceError, match="no words between the joins"):
+            splice.replace_range(full, clip, 0.0, 15.0, 25.0)
+
+    def test_the_joins_are_known_before_the_clip_is_asked_for(self):
+        assert splice.replace_joins(THIN, 81.0, 141.0) == (
+            len(BEFORE) - 1,
+            len(BEFORE) + len(MISSING[::12]),
+        )
+        with pytest.raises(splice.SpliceError, match="before and after"):
+            splice.replace_joins(THIN, 150.0, 199.5)
 
 
 class TestStitch:
@@ -569,8 +607,11 @@ class TestCommand:
             )
             == 1
         )
+        no_join_after = ("--start", "140", "--length", "60", "--from", "150", "--to", "199.5")
+        assert run("replace", AUDIO_HASH, *no_join_after) == 1
         assert sent == []
-        assert "inside the stretch" in capsys.readouterr().err
+        err = capsys.readouterr().err
+        assert "inside the stretch" in err and "before and after the stretch" in err
 
     def test_scan_names_the_tail_flag(self, recording: command.Recording, capsys):
         short = transcript(BEFORE, 200.0)

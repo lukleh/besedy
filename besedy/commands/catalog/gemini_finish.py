@@ -340,8 +340,10 @@ def handle_replace(args: argparse.Namespace) -> int:
     end = min(args.start + args.length, float(full["meta"]["duration"]))
     if not args.start < args.replace_from < args.replace_to < end:
         raise FinishError("--from and --to must lie inside the stretch, --from before --to")
-    if "vad_segments" in full:
-        raise FinishError("the transcript is already cut into regions")
+    try:
+        splice.replace_joins(full, args.replace_from, args.replace_to)
+    except splice.SpliceError as exc:
+        raise FinishError(str(exc)) from exc
     name, digest, answer = request_stretch(rec, args.start, args.length)
     clip = gt.transcript_from_response(answer, sha256=None)
     if args.show_seam:

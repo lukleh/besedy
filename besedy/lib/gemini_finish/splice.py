@@ -241,6 +241,26 @@ class ReplaceReport:
         ]
 
 
+def replace_joins(full: Mapping[str, Any], start: float, end: float) -> tuple[int, int]:
+    """The transcript's words a replacement of ``start``..``end`` joins at: (before, after).
+
+    The last word starting before ``start`` and the first starting at or after
+    ``end``. Known before the stretch is asked for. Raises :class:`SpliceError`.
+    """
+    if "vad_segments" in full:
+        raise SpliceError(
+            "the transcript is already cut into regions; replacements come before the review"
+        )
+    if not start < end:
+        raise SpliceError("the stretch to replace must start before it ends")
+    fw = _words(full)
+    before = [k for k, w in enumerate(fw) if w["start"] < start]
+    after = [k for k, w in enumerate(fw) if w["start"] >= end]
+    if not before or not after:
+        raise SpliceError("the transcript needs a word before and after the stretch to join at")
+    return before[-1], after[0]
+
+
 def replace_range(
     full: Mapping[str, Any],
     clip: Mapping[str, Any],
@@ -252,37 +272,38 @@ def replace_range(
 
     ``offset`` is where the clip starts in the recording; ``start`` and ``end``
     are seconds in the recording and must lie inside the clip. The transcript's
-    last word before ``start`` and first word after ``end`` are the joins: each
-    must stand in the clip as the same word at about the same time, or the clip
-    does not line up and nothing is replaced. Raises :class:`SpliceError`.
+    last word before ``start`` and first word after ``end`` (:func:`replace_joins`)
+    must each stand in the clip as the same word within 0.6 s, the first before
+    the second; the clip's words strictly between those two go in. Raises
+    :class:`SpliceError` when the clip does not line up or brings no words.
     """
-    if "vad_segments" in full:
-        raise SpliceError(
-            "the transcript is already cut into regions; replacements come before the review"
-        )
+    i, j = replace_joins(full, start, end)
     clip_end = offset + float(clip["meta"]["duration"])
     if not offset < start < end < clip_end:
         raise SpliceError("the stretch to replace must lie inside the clip")
     fw = _words(full)
     cw = _words(clip, offset)
-    before = [k for k, w in enumerate(fw) if w["start"] < start]
-    after = [k for k, w in enumerate(fw) if w["start"] >= end]
-    if not before or not after:
-        raise SpliceError("the transcript needs a word before and after the stretch to join at")
-    i, j = before[-1], after[0]
 
-    def same_word(w: Mapping[str, Any]) -> bool:
-        return any(
-            _norm(c["word"]) == _norm(w["word"]) and abs(c["start"] - w["start"]) < 0.6 for c in cw
-        )
-
-    for side, w in (("before", fw[i]), ("after", fw[j])):
-        if not same_word(w):
+    def match(w: Mapping[str, Any], side: str, after: int = -1) -> int:
+        found = [
+            (abs(c["start"] - w["start"]), k)
+            for k, c in enumerate(cw)
+            if k > after
+            and _norm(c["word"]) == _norm(w["word"])
+            and abs(c["start"] - w["start"]) < 0.6
+        ]
+        if not found:
             raise SpliceError(
                 f"the join {side} the stretch („{w['word']}“ at {w['start']:.1f} s) "
                 "is not in the clip at that time; choose other ends"
             )
-    ins = [w for w in cw if fw[i]["start"] + 0.3 < w["start"] < fw[j]["start"] - 0.3]
+        return min(found)[1]
+
+    ci = match(fw[i], "before")
+    cj = match(fw[j], "after", ci)
+    ins = cw[ci + 1 : cj]
+    if not ins:
+        raise SpliceError("the clip has no words between the joins: nothing to put in")
     words = fw[: i + 1] + ins + fw[j:]
     if any(words[k]["start"] > words[k + 1]["start"] + 0.5 for k in range(len(words) - 1)):
         raise SpliceError("words out of order")
