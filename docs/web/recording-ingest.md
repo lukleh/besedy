@@ -429,8 +429,18 @@ failed - click **Sync catalog**), `event_exists` / `event_not_created` (ingest
 succeeded but no event was assigned; see "Event on upload"),
 `metadata_not_saved` (ingest succeeded but the recorder was not saved).
 
-If the jobs API is unreachable or misconfigured at finalize, the row stays
-`UPLOADING` with the file kept and the page shows **Retry submit**. If the
+Finalize checks the assembled file and atomically claims the upload as
+`QUEUED` before contacting the jobs API. Only an unclaimed `UPLOADING` row
+can be aborted. Removal similarly claims `REMOVING` and stores a fresh
+operation UUID before dispatch. The removal worker echoes that UUID in
+completion reports so a late callback cannot complete a different attempt.
+
+If submission is unconfirmed, a queued or removing row has no job ID.
+**Retry submit** reuses the same intake ID for ingest or operation UUID for
+removal, so Prefect returns the existing job if it already accepted it.
+Deploy web, jobs API and host worker together while the ingest pool is idle
+and re-register the removal deployment for its required operation argument.
+If the
 worker cannot deliver its final report (web down during the retry window), it
 stores the structured outcome in a Prefect artifact and fails the run. The next
 admin poll reads the matching flow attempt's result and syncs the catalog.

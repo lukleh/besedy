@@ -618,6 +618,8 @@ model RecordingIntake {
   status                RecordingIntakeStatus @default(UPLOADING)
   /// Prefect flow-run id returned by the jobs API
   jobId                 String?               @unique @map("job_id") @db.Uuid
+  /// Stable idempotency key across retries of a single removal request
+  removalOperationId    String?               @map("removal_operation_id") @db.Uuid
   audioHash             String?               @map("audio_hash") @db.VarChar(64)
   errorCode             String?               @map("error_code")
   errorMessage          String?               @map("error_message")

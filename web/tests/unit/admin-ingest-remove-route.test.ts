@@ -240,7 +240,7 @@ describe('admin ingest removal', () => {
           intakeId: INTAKE_ID,
           audioHash: HASH,
           requestedById: 'admin-1',
-          idempotencyKey: JOB_ID,
+          idempotencyKey: expect.any(String),
         },
         schema: expect.anything(),
       },
@@ -249,7 +249,8 @@ describe('admin ingest removal', () => {
       where: { id: INTAKE_ID, status: 'SUCCEEDED' },
       data: {
         status: 'REMOVING',
-        jobId: REMOVAL_JOB_ID,
+        jobId: null,
+        removalOperationId: expect.any(String),
         audioHash: HASH,
         errorCode: null,
         errorMessage: null,
@@ -307,7 +308,7 @@ describe('admin ingest removal', () => {
         body: expect.objectContaining({
           intakeId: INTAKE_ID,
           audioHash: HASH,
-          idempotencyKey: JOB_ID,
+          idempotencyKey: expect.any(String),
         }),
       }),
     );
@@ -482,7 +483,7 @@ describe('admin ingest removal', () => {
     );
   });
 
-  it('refuses to remove active intakes and leaves state untouched when the jobs API is down', async () => {
+  it('refuses to remove active intakes and preserves removal intent when the jobs API is down', async () => {
     prisma.recordingIntake.findUnique.mockResolvedValue(
       row({ status: 'RUNNING' }),
     );
@@ -504,7 +505,41 @@ describe('admin ingest removal', () => {
       },
     );
     expect(down.status).toBe(502);
-    expect(prisma.recordingIntake.updateMany).not.toHaveBeenCalled();
+    const claim = prisma.recordingIntake.updateMany.mock.calls[0][0].data;
+    expect(claim).toMatchObject({ status: 'REMOVING', jobId: null, removalOperationId: expect.any(String) });
+    expect(prisma.recordingIntake.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      fetchJobsApi.mock.invocationCallOrder[0],
+    );
+    expect(fetchJobsApi.mock.calls[0][1].body.idempotencyKey).toBe(claim.removalOperationId);
+
+    prisma.recordingIntake.findUnique.mockResolvedValue(row(claim));
+    fetchJobsApi.mockResolvedValue({ id: REMOVAL_JOB_ID });
+    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue(row({ ...claim, jobId: REMOVAL_JOB_ID }));
+    const retry = await removeIntake(adminRequest('/api/admin/ingest/' + INTAKE_ID + '/remove'), {
+      params: Promise.resolve({ intakeId: INTAKE_ID }),
+    });
+    expect(retry.status).toBe(200);
+    expect(fetchJobsApi.mock.calls[1][1].body.idempotencyKey).toBe(claim.removalOperationId);
+    expect(prisma.recordingIntake.updateMany).toHaveBeenLastCalledWith({
+      where: { id: INTAKE_ID, status: 'REMOVING', removalOperationId: claim.removalOperationId, jobId: null },
+      data: { jobId: REMOVAL_JOB_ID },
+    });
+  });
+
+  it('applies only the matching completion before the dispatch response arrives', async () => {
+    prisma.recordingIntake.findUnique.mockResolvedValue(
+      row({ status: 'REMOVING', jobId: null, removalOperationId: JOB_ID }),
+    );
+    prisma.recordingIntake.update.mockResolvedValue(row({ status: 'REMOVED' }));
+    const complete = (removalOperationId: string) => completeIngest(
+      workerRequest(INTAKE_ID, { status: 'REMOVED', audioHash: HASH, removalOperationId }),
+      { params: Promise.resolve({ intakeId: INTAKE_ID }) },
+    );
+    await complete(REMOVAL_JOB_ID);
+    expect(removeRecordingWebState).not.toHaveBeenCalled();
+    expect(prisma.recordingIntake.update).not.toHaveBeenCalled();
+    expect((await complete(JOB_ID)).status).toBe(200);
+    expect(removeRecordingWebState).toHaveBeenCalledWith(CATALOG_ID, HASH);
   });
 
   it('completes a removal by deleting web-owned state and re-syncing', async () => {

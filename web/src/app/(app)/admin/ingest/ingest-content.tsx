@@ -262,6 +262,7 @@ export default function IngestContent() {
   });
 
   const removeMutation = useMutation({
+    onSettled: () => queryClient.invalidateQueries({ queryKey: INTAKES_QUERY_KEY }),
     mutationFn: (intakeId: string) =>
       fetchJson(`/api/admin/ingest/${encodeURIComponent(intakeId)}/remove`, {
         method: "POST",
@@ -269,9 +270,8 @@ export default function IngestContent() {
         body: "{}",
         schema: finalizeUploadResponseSchema,
       }),
-    onSuccess: async (result) => {
+    onSuccess: (result) => {
       setRemoveTarget(null);
-      await queryClient.invalidateQueries({ queryKey: INTAKES_QUERY_KEY });
       toast({
         title:
           result.intake.status === "REMOVED"
@@ -743,7 +743,7 @@ export default function IngestContent() {
                               )}
                             </div>
                           )}
-                          {intake.status === "UPLOADING" &&
+                          {(intake.status === "UPLOADING" || (intake.status === "QUEUED" && !intake.jobId)) &&
                             intake.receivedBytes === intake.sizeBytes && (
                               <Button
                                 type="button"
@@ -755,9 +755,20 @@ export default function IngestContent() {
                                 {t("jobs.retrySubmit")}
                               </Button>
                             )}
+                          {intake.status === "REMOVING" && !intake.jobId && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => removeMutation.mutate(intake.id)}
+                              disabled={removeMutation.isPending}
+                            >
+                              {t("jobs.retrySubmit")}
+                            </Button>
+                          )}
                           {!intake.errorCode &&
                             !intake.audioHash &&
-                            !(intake.status === "UPLOADING" && intake.receivedBytes === intake.sizeBytes) && (
+                            !!intake.jobId && (
                               <span className="text-muted-foreground">—</span>
                             )}
                         </div>

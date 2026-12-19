@@ -205,6 +205,7 @@ class IngestRemovalRequest:
             "catalog_id": validate_deployment_catalog_id(catalog_id),
             "intake_id": self.intake_id,
             "audio_hash": self.audio_hash,
+            "removal_operation_id": self.idempotency_key,
             "requested_by_id": self.requested_by_id,
         }
 

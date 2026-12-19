@@ -99,7 +99,7 @@ async function assembleUpload(intake: {
  *
  * Only a definite rejection by the jobs API (4xx) discards the upload. Any
  * other failure (jobs API unreachable, misconfigured, or an unparseable
- * response after the run may already exist) keeps the file and the UPLOADING
+ * response after the run may already exist) keeps the file and the QUEUED
  * row so the submit can be retried, and a worker that did pick up the run can
  * still complete it.
  */
@@ -122,7 +122,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     });
     if (!intake) return notFound('intake');
     await assertArchiveCatalogId(intake.workflowGroupId);
-    if (intake.status !== 'UPLOADING') {
+    const retry = intake.status === 'QUEUED' && !intake.jobId;
+    if (!retry && intake.status !== 'UPLOADING') {
       return conflict('Upload has already been submitted');
     }
     if (intake.receivedBytes !== intake.expectedSizeBytes) {
@@ -132,19 +133,37 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       });
     }
 
-    try {
-      await assembleUpload(intake);
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Upload assembly failed';
-      return badRequest(message);
-    }
+    // Retry an unconfirmed dispatch by the same intake ID. The worker may
+    // already have moved the source, so only assemble before the first claim.
+    if (!retry) {
+      try {
+        await assembleUpload(intake);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : 'Upload assembly failed';
+        return badRequest(message);
+      }
 
-    const onDisk = await fs
-      .stat(resolveIntakeFilePath(intake))
-      .catch(() => null);
-    if (!onDisk || BigInt(onDisk.size) !== intake.expectedSizeBytes) {
-      return badRequest('Uploaded file size does not match the declared size');
+      const onDisk = await fs
+        .stat(resolveIntakeFilePath(intake))
+        .catch(() => null);
+      if (!onDisk || BigInt(onDisk.size) !== intake.expectedSizeBytes) {
+        return badRequest('Uploaded file size does not match the declared size');
+      }
+
+      const claim = await prisma.recordingIntake.updateMany({
+        where: { id: intake.id, status: 'UPLOADING' },
+        data: { status: 'QUEUED' },
+      });
+      if (!claim.count) return conflict('Upload already submitted or aborted');
+    } else {
+      // A retry can overlap the original request. Once two dispatches are
+      // possible, a rejection of either one cannot authorize file deletion.
+      const claim = await prisma.recordingIntake.updateMany({
+        where: { id: intake.id, status: 'QUEUED', jobId: null },
+        data: { errorCode: 'submit_unconfirmed' },
+      });
+      if (!claim.count) return conflict('Submission already resolved');
     }
 
     let jobId: string;
@@ -171,7 +190,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         error instanceof JobsApiError &&
         error.status >= 400 &&
         error.status < 500;
-      if (!rejected) {
+      if (!rejected || retry) {
         return NextResponse.json(
           {
             error:
@@ -183,7 +202,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       }
 
       const failed = await prisma.recordingIntake.update({
-        where: { id: intake.id },
+        where: { id: intake.id, status: 'QUEUED', AND: { jobId: null }, errorCode: null },
         data: {
           status: 'FAILED',
           errorCode: 'submit_failed',
@@ -205,8 +224,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     // Guarded: a fast worker may already have reported completion for this
     // intake; never overwrite a terminal status with QUEUED.
     await prisma.recordingIntake.updateMany({
-      where: { id: intake.id, status: 'UPLOADING' },
-      data: { status: 'QUEUED', jobId },
+      where: { id: intake.id, status: 'QUEUED', jobId: null },
+      data: { jobId, errorCode: null },
     });
     const queued = await prisma.recordingIntake.findUniqueOrThrow({
       where: { id: intake.id },

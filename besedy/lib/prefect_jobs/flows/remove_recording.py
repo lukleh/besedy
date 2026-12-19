@@ -117,6 +117,7 @@ def remove_recording_flow(
     catalog_id: str,
     intake_id: str,
     audio_hash: str,
+    removal_operation_id: str,
     requested_by_id: str | None = None,
 ) -> JsonDict:
     del requested_by_id
@@ -130,10 +131,16 @@ def remove_recording_flow(
             warning = refresh_derived_stores(str(paths.catalog_csv), paths.intake_id)
             remove_intake_dirs(_intake_dirs(paths))
         except Exception as exc:
-            _report_failure_best_effort(paths.intake_id, exc, audio_hash=audio_hash)
+            _report_failure_best_effort(
+                paths.intake_id,
+                exc,
+                audio_hash=audio_hash,
+                removal_operation_id=removal_operation_id,
+            )
             raise
 
     outcome: JsonDict = {
+        "removalOperationId": removal_operation_id,
         "status": IngestCompletionStatus.REMOVED.value,
         "audioHash": audio_hash,
         "errorCode": "derived_refresh_failed" if warning else None,

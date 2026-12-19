@@ -21,6 +21,7 @@ export const dynamic = 'force-dynamic';
 const IntakeParamSchema = z.object({ intakeId: CuidSchema });
 
 const CompletionSchema = z.object({
+  removalOperationId: z.string().uuid().optional(),
   status: z.enum(['SUCCEEDED', 'REJECTED', 'FAILED', 'REMOVED']),
   audioHash: HashSchema.nullable().optional(),
   errorCode: z.string().trim().max(100).nullable().optional(),
@@ -93,6 +94,14 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (!intake) return notFound('intake');
     await assertArchiveCatalogId(intake.workflowGroupId);
 
+    // A delayed callback from the ingest or a previous removal must never
+    // finish the current operation or repeat destructive side effects.
+    if (
+      (intake.removalOperationId ?? null) !== (bodyResult.data.removalOperationId ?? null) ||
+      (status === 'REMOVED' && intake.status !== 'REMOVING' && intake.status !== 'REMOVED')
+    ) {
+      return NextResponse.json({ ok: true, alreadyFinal: true, intake: serializeIntake(intake) });
+    }
     if (TERMINAL_STATUSES.has(intake.status)) {
       // A retried report whose first attempt was applied but whose response
       // was lost still needs the command; the worker runs it once per flow.
@@ -144,7 +153,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       .join('\n')
       .slice(0, 4000);
     const updated = await prisma.recordingIntake.update({
-      where: { id: intake.id },
+      where: { id: intake.id, removalOperationId: intake.removalOperationId, status: intake.status },
       data: {
         status,
         audioHash:

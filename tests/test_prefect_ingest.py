@@ -735,6 +735,7 @@ def test_removal_request_validates_hash_and_builds_parameters() -> None:
         "catalog_id": CATALOG_ID,
         "intake_id": INTAKE_ID,
         "audio_hash": NEW_HASH,
+        "removal_operation_id": INTAKE_ID,
         "requested_by_id": "admin-1",
     }
     with pytest.raises(ValueError, match="audioHash"):
@@ -817,7 +818,10 @@ def test_removing_failed_intake_cannot_delete_successful_retry(monkeypatch, tmp_
     )
     with pytest.raises(remove_module.IngestFlowError, match="does not belong"):
         remove_module.remove_recording_flow(
-            catalog_id=CATALOG_ID, intake_id=INTAKE_ID, audio_hash=NEW_HASH
+            catalog_id=CATALOG_ID,
+            intake_id=INTAKE_ID,
+            removal_operation_id=INTAKE_ID,
+            audio_hash=NEW_HASH,
         )
     assert [(r["status"], r["errorCode"]) for r in reports] == [
         ("FAILED", "removal_owner_mismatch")
@@ -863,7 +867,10 @@ def _run_removal_flow(  # type: ignore[no-untyped-def]
         ),
     )
     result = remove_module.remove_recording_flow(
-        catalog_id=CATALOG_ID, intake_id=INTAKE_ID, audio_hash=NEW_HASH.upper()
+        catalog_id=CATALOG_ID,
+        intake_id=INTAKE_ID,
+        removal_operation_id=INTAKE_ID,
+        audio_hash=NEW_HASH.upper(),
     )
     assert progress == ["catalog remove"]
     return result, cli_calls, reports
@@ -894,6 +901,7 @@ def test_removal_flow_runs_remove_then_pipeline_and_reports_removed(
         ["run_pipeline", "run-pipeline", "--csv", str(paths.catalog_csv), "--no-symlink"],
     ]
     assert result == {
+        "removalOperationId": INTAKE_ID,
         "status": "REMOVED",
         "audioHash": NEW_HASH,
         "errorCode": None,
@@ -973,11 +981,15 @@ def test_removal_flow_reports_failure_when_remove_command_fails(
 
     with pytest.raises(remove_module.IngestFlowError):
         remove_module.remove_recording_flow(
-            catalog_id=CATALOG_ID, intake_id=INTAKE_ID, audio_hash=NEW_HASH
+            catalog_id=CATALOG_ID,
+            intake_id=INTAKE_ID,
+            removal_operation_id=INTAKE_ID,
+            audio_hash=NEW_HASH,
         )
 
     assert reports == [
         {
+            "removalOperationId": INTAKE_ID,
             "status": "FAILED",
             "audioHash": NEW_HASH,
             "errorCode": "catalog_remove_failed",
