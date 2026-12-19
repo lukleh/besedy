@@ -106,6 +106,11 @@ The text is read for clear errors, and the fixes are applied word for word.
   proposes **replacements**: an exact run of words for the same number of
   words, in one segment or in every segment. It lists anything doubtful as
   **unsure**.
+- The one exception to the word count is a **merge**: in a named segment, words
+  the engine split apart become one word ("jsou náležitost" → "sounáležitost").
+  The merged word keeps the first word's start and the last word's end, and its
+  letters, without accents, must match the joined words closely; anything else
+  that changes the count is skipped. A word is never split or added.
 - `review-merge` combines the answers into one review (a draft in the state
   folder). It needs the answer to every brief the text was prepared with:
   - it adds punctuation variants of one-word replacements, and drops the bare
