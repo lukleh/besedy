@@ -11,6 +11,7 @@ import type { DownloadRecord } from "@/lib/offline/downloads-db";
 const HASH = "a".repeat(64);
 const mocks = vi.hoisted(() => ({ locale: "en", records: null as DownloadRecord[] | null }));
 
+vi.mock("@/contexts/session-context", () => ({ useSession: () => ({ session: null }) }));
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
   useLocale: () => mocks.locale,
@@ -81,8 +82,8 @@ describe("DownloadsContent", () => {
   });
 
   it("shows listening progress saved on this device", () => {
-    window.localStorage.setItem(`besedy-playback-${HASH}`, "5400");
-    window.localStorage.setItem(`besedy-playback-completed-${"b".repeat(64)}`, "true");
+    window.localStorage.setItem(`besedy-playback-position:u1:${HASH}`, "5400");
+    window.localStorage.setItem(`besedy-playback-completed:u1:${"b".repeat(64)}`, "true");
     mocks.records = [record, eventRecord("b", { dateYear: 2026, dateMonth: 1, dateDay: 10 })];
     render(<DownloadsContent />);
 

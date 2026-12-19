@@ -31,7 +31,8 @@ vi.mock("@/contexts/session-context", () => ({
   }),
 }));
 
-vi.mock("@/lib/offline/playback-progress-sync", () => ({
+vi.mock("@/lib/offline/playback-progress-sync", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/offline/playback-progress-sync")>(),
   flushPendingPlaybackProgress: mocks.flushPendingPlaybackProgress,
   queuePlaybackProgress: mocks.queuePlaybackProgress,
 }));
@@ -46,8 +47,8 @@ vi.mock("@/lib/offline/downloads-db", () => ({
 
 const HASH = "a".repeat(64);
 const CATALOG_ID = "20260101_120000";
-const STORAGE_KEY = `besedy-playback-${HASH}`;
-const COMPLETION_KEY = `besedy-playback-completed-${HASH}`;
+const STORAGE_KEY = `besedy-playback-position:u1:${HASH}`;
+const COMPLETION_KEY = `besedy-playback-completed:u1:${HASH}`;
 
 function setVisibilityState(state: DocumentVisibilityState) {
   Object.defineProperty(document, "visibilityState", {
@@ -62,7 +63,8 @@ describe("useRecordingPlayback", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-04-01T10:00:00Z"));
     mocks.searchParams = new URLSearchParams();
-    mocks.session.userId = null;
+    mocks.session.userId = "u1";
+    mocks.downloadRecord = null;
     mocks.flushPendingPlaybackProgress.mockResolvedValue({
       attempted: 0,
       synced: 0,
@@ -98,6 +100,27 @@ describe("useRecordingPlayback", () => {
       vi.runOnlyPendingTimers();
     });
     vi.useRealTimers();
+  });
+
+  it("never imports a different listener's position or completion on the same browser", async () => {
+    const first = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    await act(async () => {});
+    act(() => first.result.current.handleAudioEnded(100));
+    first.unmount();
+    expect(localStorage.getItem(COMPLETION_KEY)).toBe("true");
+
+    mocks.session.userId = "u2";
+    localStorage.setItem(`besedy-playback-${HASH}`, "72");
+    localStorage.setItem(`besedy-playback-completed-${HASH}`, "true");
+    vi.mocked(fetch).mockClear();
+    const second = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    await act(async () => {});
+    expect(second.result.current.seekRequest).toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch).mock.calls[0][1]?.method).not.toBe("PUT");
+    act(() => second.result.current.handleSeek(20));
+    expect(localStorage.getItem(`besedy-playback-position:u2:${HASH}`)).toBe("20");
+    expect(localStorage.getItem(COMPLETION_KEY)).toBe("true");
   });
 
   it("preserves an existing saved position when the page hides before playback initializes", () => {
@@ -281,7 +304,6 @@ describe("useRecordingPlayback", () => {
   it("queues progress for the download owner when the server is unreachable", async () => {
     mocks.session.userId = null;
     mocks.downloadRecord = { userId: "owner" };
-    vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
     const { result } = renderHook(() =>
       useRecordingPlayback(CATALOG_ID, HASH)
@@ -309,9 +331,9 @@ describe("useRecordingPlayback", () => {
         completed: false,
       })
     );
-    expect(localStorage.getItem(STORAGE_KEY)).toBe("30");
+    expect(localStorage.getItem(`besedy-playback-position:owner:${HASH}`)).toBe("30");
     // No server write: the position is merged on the next connection instead.
-    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 
   it("imports a browser position when it is further than server progress", async () => {
@@ -495,6 +517,7 @@ describe("useRecordingPlayback", () => {
       result.current.handlePlayingChange(true);
       result.current.setCurrentTime(1);
     });
+    await act(async () => {});
     expect(fetch).toHaveBeenCalledTimes(1);
 
     await act(async () => {
@@ -603,14 +626,14 @@ describe("useRecordingPlayback", () => {
     for (let seconds = 20; seconds <= 70; seconds += 5) playFor(seconds);
     expect(localStorage.getItem(STORAGE_KEY)).toBe("70");
     expect(serverWrites()).toBe(1);
-    playFor(75);
+    await act(async () => { playFor(75); });
     expect(serverWrites()).toBe(2);
 
     setVisibilityState("visible");
     playFor(80);
     playFor(85);
     expect(serverWrites()).toBe(2);
-    playFor(90);
+    await act(async () => { playFor(90); });
     expect(serverWrites()).toBe(3);
   });
 

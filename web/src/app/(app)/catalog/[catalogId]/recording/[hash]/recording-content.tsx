@@ -68,7 +68,14 @@ function useBoundedWait(waiting: boolean, key: string): boolean {
   return waiting && timedOutKey !== key;
 }
 
-export default function RecordingContent({
+export default function RecordingContent(props: RecordingContentProps) {
+  const { session } = useSession();
+  const params = isPromiseParams(props.params) ? use(props.params) : props.params;
+  // A different listener must get fresh refs, media element and restore state.
+  return <RecordingView key={JSON.stringify([session?.user?.id, params.hash])} {...props} params={params} />;
+}
+
+function RecordingView({
   params,
   beforeAudioPlayer,
   afterAudioPlayer,
@@ -96,6 +103,7 @@ export default function RecordingContent({
     handlePlayerSeek,
     handleSeek,
     playerRef,
+    progressOwnerId,
     seekRequest,
     setCurrentTime,
   } = useRecordingPlayback(catalogId, hash);
@@ -247,6 +255,7 @@ export default function RecordingContent({
         onPlayingChange={handlePlayingChange}
         onSeek={handlePlayerSeek}
         playerRef={playerRef}
+        progressOwnerId={progressOwnerId}
         permissions={data ?? {}}
         hideMetadataEdit={hideMetadataEdit}
         recording={recording}

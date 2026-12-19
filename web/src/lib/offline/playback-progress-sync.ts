@@ -1,11 +1,12 @@
 'use client';
 
-import { ApiError, fetchJson, isFinalClientError } from '@/lib/api/fetch-json';
+import { ApiError, fetchJson, isFinalClientError, isNetworkFailure } from '@/lib/api/fetch-json';
 import { buildPlaybackProgressUrl } from '@/lib/api/recording-urls';
 import { createClientLogger } from '@/lib/log/client';
 import {
   deletePendingPlaybackProgress,
   listPendingPlaybackProgress,
+  getPendingPlaybackProgress,
   putPendingPlaybackProgress,
   type PendingPlaybackProgressInput,
 } from '@/lib/offline/downloads-db';
@@ -57,6 +58,66 @@ export function subscribeToPendingPlaybackProgress(
   return () => pendingListeners.delete(listener);
 }
 
+// Serialize foreground writes and retries per listener and recording. Start
+// the first request synchronously so a pagehide keepalive can leave the page.
+interface WriteQueue {
+  last: Promise<void> | null;
+  action: number;
+}
+
+const writes = new Map<string, WriteQueue>();
+
+function serializeWrite(
+  entry: PendingPlaybackProgressInput,
+  kind: 'action' | 'retry',
+  send: (isLatest: () => boolean) => Promise<void>,
+): Promise<void> {
+  const key = JSON.stringify([entry.userId, entry.hash]);
+  const queue = writes.get(key) ?? { last: null, action: 0 };
+  writes.set(key, queue);
+  if (kind === 'action') queue.action++;
+  const action = queue.action;
+  const run = () => send(() => queue.action === action);
+  const current: Promise<void> = (queue.last ? queue.last.then(run, run) : run()).finally(() => {
+    if (queue.last === current) writes.delete(key);
+  });
+  queue.last = current;
+  return current;
+}
+
+function putProgress(entry: PendingPlaybackProgressInput, keepalive: boolean) {
+  return fetchJson(buildPlaybackProgressUrl(entry.catalogId, entry.hash), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'X-Playback-Owner': entry.userId },
+    body: JSON.stringify({
+      positionSec: entry.positionSec,
+      durationSec: entry.durationSec,
+      completed: entry.completed,
+    }),
+    keepalive,
+  });
+}
+
+export function sendPlaybackProgress(
+  entry: PendingPlaybackProgressInput,
+  keepalive: boolean,
+): Promise<void> {
+  return serializeWrite(entry, 'action', async (isLatest) => {
+    // Capture only the revision superseded by this action. A newer offline
+    // change in another tab must survive our acknowledgement.
+    const pending = getPendingPlaybackProgress(entry.userId, entry.catalogId, entry.hash)
+      .catch(() => undefined);
+    try {
+      await putProgress(entry, keepalive);
+    } catch (error) {
+      if (isLatest() && isNetworkFailure(error)) await queuePlaybackProgress(entry);
+      return;
+    }
+    const older = await pending;
+    if (older) await deletePendingPlaybackProgress(older.key, older.revision);
+  });
+}
+
 async function runFlush(userId: string): Promise<PlaybackProgressFlushResult> {
   let pending;
   try {
@@ -76,14 +137,10 @@ async function runFlush(userId: string): Promise<PlaybackProgressFlushResult> {
   await Promise.all(
     pending.map(async (entry) => {
       try {
-        await fetchJson(buildPlaybackProgressUrl(entry.catalogId, entry.hash), {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            positionSec: entry.positionSec,
-            durationSec: entry.durationSec,
-            completed: entry.completed,
-          }),
+        await serializeWrite(entry, 'retry', async () => {
+          // A foreground write may have retired this revision since the list read.
+          const latest = await getPendingPlaybackProgress(userId, entry.catalogId, entry.hash);
+          if (latest?.revision === entry.revision) await putProgress(entry, false);
         });
         const deleted = await deletePendingPlaybackProgress(
           entry.key,

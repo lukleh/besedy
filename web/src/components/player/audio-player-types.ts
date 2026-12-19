@@ -30,6 +30,7 @@ export interface AudioPlayerProps {
    * URL (a local data URL, for example) so download state still resolves.
    */
   recordingHash?: string;
+  progressOwnerId?: string | null;
   catalogId?: string;
   downloadEventId?: number;
   onTimeUpdate?: (time: number) => void;

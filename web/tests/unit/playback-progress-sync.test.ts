@@ -42,6 +42,48 @@ describe('offline playback progress sync', () => {
     vi.unstubAllGlobals();
   });
 
+  it('serializes seeks and drops a late failure after a newer backward seek', async () => {
+    const { db, sync } = await loadModules();
+    let fail!: (error: Error) => void;
+    fetchJson.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }))
+      .mockResolvedValueOnce({});
+    const first = sync.sendPlaybackProgress({ ...INPUT, positionSec: 80 }, false);
+    const second = sync.sendPlaybackProgress({ ...INPUT, positionSec: 20 }, true);
+    expect(fetchJson).toHaveBeenCalledTimes(1);
+    fail(new TypeError('Failed to fetch'));
+    await Promise.all([first, second]);
+    expect(fetchJson).toHaveBeenCalledTimes(2);
+    expect(fetchJson.mock.calls[1][1].keepalive).toBe(true);
+    expect(JSON.parse(fetchJson.mock.calls[1][1].body).positionSec).toBe(20);
+    expect(await db.listPendingPlaybackProgress(INPUT.userId)).toEqual([]);
+  });
+
+  it('retires an earlier queued revision after a newer foreground seek succeeds', async () => {
+    const { db, sync } = await loadModules();
+    fetchJson.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce({});
+    await sync.sendPlaybackProgress({ ...INPUT, positionSec: 80 }, false);
+    expect(await db.listPendingPlaybackProgress(INPUT.userId)).toHaveLength(1);
+    await sync.sendPlaybackProgress({ ...INPUT, positionSec: 20 }, false);
+    await sync.flushPendingPlaybackProgress(INPUT.userId);
+    expect(fetchJson).toHaveBeenCalledTimes(2);
+    expect(await db.listPendingPlaybackProgress(INPUT.userId)).toEqual([]);
+  });
+
+  it('keeps a pending retry behind a foreground seek and skips it once superseded', async () => {
+    const { db, sync } = await loadModules();
+    await sync.queuePlaybackProgress({ ...INPUT, positionSec: 80 });
+    let finish!: () => void;
+    fetchJson.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const current = sync.sendPlaybackProgress({ ...INPUT, positionSec: 20 }, true);
+    const flush = sync.flushPendingPlaybackProgress(INPUT.userId);
+    await db.listPendingPlaybackProgress(INPUT.userId);
+    finish();
+    await Promise.all([current, flush]);
+    expect(fetchJson).toHaveBeenCalledTimes(1);
+    expect(fetchJson.mock.calls[0][1].headers['X-Playback-Owner']).toBe(INPUT.userId);
+    expect(await db.listPendingPlaybackProgress(INPUT.userId)).toEqual([]);
+  });
+
   it('coalesces changes and syncs a backward seek as authoritative', async () => {
     fetchJson.mockResolvedValue({});
     const { db, sync } = await loadModules();

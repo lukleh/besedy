@@ -55,8 +55,13 @@ matches the selected source; the local source URL carries a `local=1` marker
 that the worker and server ignore, so the browser treats the switch to local
 playback as a new media resource rather than resuming a network stream that
 may have died, and the player carries position and play intent across that
-switch. Playback progress made without a reachable server is queued for the
-downloading account and synchronised on reconnect.
+switch. Resume positions and completion flags belong to the signed-in user and
+audio hash. The session-free shell uses the download owner and queues progress
+for that account on reconnect. Unowned browser entries are ignored. The API
+checks the expected listener against the session to prevent an old tab from
+saving under a different account. Within a tab, direct saves and offline
+retries run in order for each listener and recording. A newer seek supersedes
+a failed earlier save, even when the listener moved backward.
 
 Its data and transport behavior are as follows.
 
