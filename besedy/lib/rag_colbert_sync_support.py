@@ -7,7 +7,6 @@ import os
 import shutil
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 
 from besedy.core.symlinks import create_or_update_symlink
@@ -250,13 +249,8 @@ def _build_chunks_for_source(
 
 
 def _replace_explicit_bundle_dir(*, target_dir: Path, staging_dir: Path) -> None:
-    backup_dir = (
-        target_dir.parent
-        / f"{target_dir.name}.backup.{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}"
-    )
+    backup_dir = _make_unique_bundle_dir(parent=target_dir.parent, stem=f"{target_dir.name}.backup")
     if target_dir.exists() or target_dir.is_symlink():
-        if backup_dir.exists() or backup_dir.is_symlink():
-            _remove_existing_path(backup_dir)
         target_dir.rename(backup_dir)
     try:
         staging_dir.rename(target_dir)

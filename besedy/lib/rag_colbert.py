@@ -100,6 +100,7 @@ from besedy.lib.rag_colbert_sync_support import (
     _colbert_scope_lock,
     _copy_bundle_to_staging,
     _cutover_staged_bundle,
+    _replace_explicit_bundle_dir,
     _resolve_sync_bundle_context,
     _rewrite_chunk_manifest_from_store,
     _source_state_requires_rebuild,
@@ -1177,22 +1178,32 @@ def sync_colbert_index(
                 if existing_bundle_dir is not None
                 else {}
             )
-            full_result = build_colbert_index(
-                workflow_group_id=workflow_group_id,
-                backend_key=backend_key,
-                transcripts_root=source_build.transcripts_root,
-                index_dir=index_dir,
-                colbert_model=colbert_model,
-                doc_maxlen=doc_maxlen,
-                index_bsize=index_bsize,
-                overwrite=explicit_index_dir,
-                min_chunk_tokens=min_chunk_tokens,
-                max_chunk_tokens=max_chunk_tokens,
-                overlap_tokens=overlap_tokens,
-                chunk_tokenizer_model=effective_chunk_tokenizer_model,
-                runtime=runtime,
-                progress_callback=progress_callback,
-            )
+            try:
+                full_result = build_colbert_index(
+                    workflow_group_id=workflow_group_id,
+                    backend_key=backend_key,
+                    transcripts_root=source_build.transcripts_root,
+                    index_dir=staging_dir if explicit_index_dir else None,
+                    colbert_model=colbert_model,
+                    doc_maxlen=doc_maxlen,
+                    index_bsize=index_bsize,
+                    overwrite=False,
+                    min_chunk_tokens=min_chunk_tokens,
+                    max_chunk_tokens=max_chunk_tokens,
+                    overlap_tokens=overlap_tokens,
+                    chunk_tokenizer_model=effective_chunk_tokenizer_model,
+                    runtime=runtime,
+                    progress_callback=progress_callback,
+                )
+                if explicit_index_dir:
+                    # Empty builds deliberately omit the worker index.
+                    if full_result.chunk_count:
+                        _validate_bundle_artifacts_for_sync(bundle_dir=staging_dir)
+                    _replace_explicit_bundle_dir(target_dir=exposed_index_dir, staging_dir=staging_dir)
+                    full_result = replace(full_result, index_dir=str(exposed_index_dir))
+            finally:
+                if explicit_index_dir and staging_dir.exists():
+                    _remove_existing_path(staging_dir)
             removed_hashes = 0
             if sync_mode == "bootstrap":
                 added_hashes = len(rebuild_sources)
@@ -1219,6 +1230,13 @@ def sync_colbert_index(
                 phase_timings_seconds=phase_timings_seconds.copy(),
             )
 
+        if explicit_index_dir and existing_bundle_dir is not None:
+            meta_path = resolve_colbert_bundle_artifacts(existing_bundle_dir).index_meta_path
+            if not meta_path.is_file() and any(existing_bundle_dir.iterdir()):
+                raise ValueError(
+                    f"Cannot verify ColBERT scope in nonempty {existing_bundle_dir}. "
+                    "Choose an empty --index-dir or restore its index metadata."
+                )
         if rebuild:
             return _full_rebuild("rebuild", reason="requested by --rebuild")
         if existing_bundle_dir is None:

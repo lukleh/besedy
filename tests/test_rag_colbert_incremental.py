@@ -847,3 +847,40 @@ def test_targeted_sync_refuses_another_explicit_scope(tmp_path, fake_colbert_wor
     assert not fake_colbert_worker
     assert snapshot() == before
     assert sync_colbert_index(**other, rebuild=True).sync_mode == "rebuild"
+
+
+def test_explicit_rebuild_preserves_live_bundle_on_worker_failure(
+    tmp_path, fake_colbert_worker, monkeypatch
+):
+    backend = "faster-whisper/large-v3@silero_vad_v6@lang-cs"
+    root = tmp_path / "transcripts_20260206_120006"
+    bundle = tmp_path / "bundle"
+    _write_transcript(root / backend / ("a" * 64) / "transcript.json",
+                      [{"start": 0.0, "end": 1.0, "text": "source text"}])
+    scope = dict(workflow_group_id="wg", backend_key=backend, transcripts_root=root, index_dir=bundle)
+    sync_colbert_index(**scope)
+    before = {p: p.read_bytes() for p in bundle.rglob("*") if p.is_file()}
+
+    def fail(**kwargs):
+        raise RuntimeError("indexer unavailable")
+
+    monkeypatch.setattr(rag_colbert, "_run_colbert_worker", fail)
+    with pytest.raises(RuntimeError, match="indexer unavailable"):
+        sync_colbert_index(**scope, rebuild=True)
+    assert before == {p: p.read_bytes() for p in bundle.rglob("*") if p.is_file()}
+    assert not list(tmp_path.glob("bundle.staging*"))
+
+
+def test_explicit_sync_never_replaces_unidentified_directory(tmp_path, fake_colbert_worker):
+    backend = "faster-whisper/large-v3@silero_vad_v6@lang-cs"
+    root = tmp_path / "transcripts_20260206_120006"
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "unrelated").write_text("preserve")
+    _write_transcript(root / backend / ("a" * 64) / "transcript.json",
+                      [{"start": 0.0, "end": 1.0, "text": "source text"}])
+    with pytest.raises(ValueError, match="Cannot verify"):
+        sync_colbert_index(workflow_group_id="wg", backend_key=backend,
+                           transcripts_root=root, index_dir=bundle)
+    assert (bundle / "unrelated").read_text() == "preserve"
+    assert not fake_colbert_worker
