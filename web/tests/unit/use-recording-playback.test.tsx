@@ -43,6 +43,7 @@ vi.mock("@/hooks/use-downloads", () => ({
 
 vi.mock("@/lib/offline/downloads-db", () => ({
   getPendingPlaybackProgress: mocks.getPendingPlaybackProgress,
+  makePendingPlaybackProgressKey: (...parts: string[]) => parts.join(":"),
 }));
 
 const HASH = "a".repeat(64);
@@ -116,6 +117,8 @@ describe("useRecordingPlayback", () => {
     const second = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
     await act(async () => {});
     expect(second.result.current.seekRequest).toBeUndefined();
+    expect(localStorage.getItem(`besedy-playback-${HASH}`)).toBeNull();
+    expect(localStorage.getItem(`besedy-playback-completed-${HASH}`)).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(vi.mocked(fetch).mock.calls[0][1]?.method).not.toBe("PUT");
     act(() => second.result.current.handleSeek(20));
@@ -747,6 +750,18 @@ describe("useRecordingPlayback", () => {
     expect(JSON.parse(String(request?.body))).toMatchObject({
       completed: false,
     });
+  });
+
+  it("starts a keepalive when the same position is still saving on pause", async () => {
+    const { result } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    await act(async () => {});
+    vi.mocked(fetch).mockClear().mockImplementationOnce(() => new Promise(() => {}));
+    act(() => {
+      result.current.setCurrentTime(91);
+      result.current.handlePlayingChange(false);
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    expect(vi.mocked(fetch).mock.calls.map(([, options]) => options?.keepalive)).toEqual([false, true]);
   });
 
   it("deduplicates equivalent lifecycle saves", async () => {

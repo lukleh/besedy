@@ -7,16 +7,17 @@ import { useSession } from "@/contexts/session-context";
 import { useDownloadRecord } from "@/hooks/use-downloads";
 import { fetchJson } from "@/lib/api/fetch-json";
 import { buildPlaybackProgressUrl } from "@/lib/api/recording-urls";
-import { getPendingPlaybackProgress } from "@/lib/offline/downloads-db";
 import {
   flushPendingPlaybackProgress,
   queuePlaybackProgress,
-  sendPlaybackProgress as sendOrderedProgress,
+  restorePendingProgress,
+  sendPlaybackProgress as saveProgress,
 } from "@/lib/offline/playback-progress-sync";
 import {
   getSavedPlaybackPosition,
   isPlaybackCompleted,
   markPlaybackCompleted,
+  retireUnownedPlayback,
   savePlaybackPosition,
 } from "@/lib/playback-position";
 import { isAtPlaybackEnd } from "@/lib/playback-progress";
@@ -81,7 +82,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
   const restoreFailedRef = useRef(false);
   const remoteRestoreAppliedRef = useRef(false);
   const playbackSeekedRef = useRef(false);
-  const lastRequestRef = useRef<{ signature: string; sentAt: number } | null>(null);
+  const lastRequestRef = useRef<{ signature: string; sentAt: number; keepalive: boolean } | null>(null);
   // The playback position lives in a clock rather than state, so time updates
   // re-render only what shows the time, not the whole page.
   // The clock reads the player's exact position for what follows single
@@ -130,17 +131,18 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
       const now = Date.now();
       if (
         lastRequestRef.current?.signature === signature &&
+        (!options.keepalive || lastRequestRef.current.keepalive) &&
         now - lastRequestRef.current.sentAt < 2_000
       ) {
         return;
       }
-      lastRequestRef.current = { signature, sentAt: now };
+      lastRequestRef.current = { signature, sentAt: now, keepalive: options.keepalive };
 
       if (!userId) {
         queueOfflineProgress(options);
         return;
       }
-      void sendOrderedProgress({ userId, catalogId, hash, ...body }, options.keepalive)
+      void saveProgress({ userId, catalogId, hash, ...body }, options.keepalive)
         .catch(() => {
           // Browser storage still holds the position when IndexedDB is blocked.
         });
@@ -221,6 +223,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
     // setup -> cleanup -> setup, so the position would never restore in dev.
     // The positionRestoredRef one-shot guard prevents re-entry / loops.
     /* eslint-disable react-hooks/set-state-in-effect -- one-shot position restore; must stay synchronous (see above) */
+    retireUnownedPlayback(hash);
     completedLocallyRef.current = isPlaybackCompleted(progressOwnerId, hash);
     const parsedSeek = seekParam ? Number.parseFloat(seekParam) : Number.NaN;
     if (Number.isFinite(parsedSeek) && parsedSeek >= 0) {
@@ -274,7 +277,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
           buildPlaybackProgressUrl(catalogId, hash),
           { headers: { "X-Playback-Owner": userId }, skipAuthCheck: true }
         ),
-        getPendingPlaybackProgress(userId, catalogId, hash),
+        restorePendingProgress(userId, catalogId, hash),
       ]);
       return { pending, response };
     };

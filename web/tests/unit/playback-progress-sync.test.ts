@@ -42,20 +42,29 @@ describe('offline playback progress sync', () => {
     vi.unstubAllGlobals();
   });
 
-  it('serializes seeks and drops a late failure after a newer backward seek', async () => {
+  it('sends pagehide immediately and drops a late failure after a newer backward seek', async () => {
     const { db, sync } = await loadModules();
     let fail!: (error: Error) => void;
     fetchJson.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }))
       .mockResolvedValueOnce({});
     const first = sync.sendPlaybackProgress({ ...INPUT, positionSec: 80 }, false);
     const second = sync.sendPlaybackProgress({ ...INPUT, positionSec: 20 }, true);
-    expect(fetchJson).toHaveBeenCalledTimes(1);
+    expect(fetchJson).toHaveBeenCalledTimes(2);
+    await second;
     fail(new TypeError('Failed to fetch'));
     await Promise.all([first, second]);
     expect(fetchJson).toHaveBeenCalledTimes(2);
     expect(fetchJson.mock.calls[1][1].keepalive).toBe(true);
     expect(JSON.parse(fetchJson.mock.calls[1][1].body).positionSec).toBe(20);
     expect(await db.listPendingPlaybackProgress(INPUT.userId)).toEqual([]);
+  });
+
+  it('keeps successful online playback saves out of IndexedDB', async () => {
+    const { db, sync } = await loadModules();
+    const read = vi.spyOn(db, 'getPendingPlaybackProgress');
+    await sync.sendPlaybackProgress({ ...INPUT, positionSec: 30 }, false);
+    await sync.sendPlaybackProgress({ ...INPUT, positionSec: 60 }, false);
+    expect(read).not.toHaveBeenCalled();
   });
 
   it('retires an earlier queued revision after a newer foreground seek succeeds', async () => {
@@ -69,7 +78,7 @@ describe('offline playback progress sync', () => {
     expect(await db.listPendingPlaybackProgress(INPUT.userId)).toEqual([]);
   });
 
-  it('keeps a pending retry behind a foreground seek and skips it once superseded', async () => {
+  it('skips pending retries during a foreground seek', async () => {
     const { db, sync } = await loadModules();
     await sync.queuePlaybackProgress({ ...INPUT, positionSec: 80 });
     let finish!: () => void;
@@ -88,7 +97,7 @@ describe('offline playback progress sync', () => {
     expect(await db.listPendingPlaybackProgress(INPUT.userId)).toEqual([]);
   });
 
-  it('does not replace another tab’s new offline seek after a delayed failure', async () => {
+  it('does not replace a new offline seek after a delayed failure', async () => {
     const { db, sync } = await loadModules();
     let fail!: (error: Error) => void;
     fetchJson.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));

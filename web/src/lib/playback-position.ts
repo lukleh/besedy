@@ -81,3 +81,13 @@ export function markPlaybackCompleted(userId: string | null, hash: string) {
     // Ignore localStorage errors (quota exceeded, etc.)
   }
 }
+
+// Unowned progress cannot be attributed to the current listener.
+export function retireUnownedPlayback(hash: string) {
+  try {
+    localStorage.removeItem(`besedy-playback-${hash}`);
+    localStorage.removeItem(`besedy-playback-completed-${hash}`);
+  } catch {
+    // Storage may be disabled.
+  }
+}

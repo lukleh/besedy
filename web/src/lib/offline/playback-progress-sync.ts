@@ -6,6 +6,7 @@ import { createClientLogger } from '@/lib/log/client';
 import {
   deletePendingPlaybackProgress,
   listPendingPlaybackProgress,
+  makePendingPlaybackProgressKey,
   getPendingPlaybackProgress,
   putPendingPlaybackProgress,
   type PendingPlaybackProgressInput,
@@ -44,16 +45,30 @@ function normalizeProgress(input: PendingPlaybackProgressInput): PendingPlayback
   return { ...input, positionSec: finiteNonNegative(input.positionSec), durationSec };
 }
 
-export function queuePlaybackProgress(input: PendingPlaybackProgressInput): Promise<void> {
-  return storeAndNotify(normalizeProgress(input));
+// Only touch IndexedDB on foreground saves if this tab saw pending work
+// during restore, a reconnect, or an earlier failed save.
+const pendingKeys = new Set<string>();
+const sending = new Map<string, PendingPlaybackProgressInput>();
+
+export async function restorePendingProgress(userId: string, catalogId: string, hash: string) {
+  const entry = await getPendingPlaybackProgress(userId, catalogId, hash);
+  if (entry) pendingKeys.add(entry.key);
+  return entry;
 }
 
-async function storeAndNotify(
-  entry: PendingPlaybackProgressInput,
-  supersededRevision?: number | null,
-): Promise<void> {
-  await putPendingPlaybackProgress(entry, supersededRevision);
-  for (const listener of pendingListeners) listener(entry.userId);
+export function queuePlaybackProgress(input: PendingPlaybackProgressInput): Promise<void> {
+  const entry = normalizeProgress(input);
+  const key = makePendingPlaybackProgressKey(entry.userId, entry.catalogId, entry.hash);
+  sending.delete(key);
+  return storeProgress(entry, key, true);
+}
+
+async function storeProgress(
+  entry: PendingPlaybackProgressInput, key: string, notify: boolean, revision?: number | null,
+) {
+  pendingKeys.add(key);
+  await putPendingPlaybackProgress(entry, revision);
+  if (notify) for (const listener of pendingListeners) listener(entry.userId);
 }
 
 export function subscribeToPendingPlaybackProgress(
@@ -61,33 +76,6 @@ export function subscribeToPendingPlaybackProgress(
 ): () => void {
   pendingListeners.add(listener);
   return () => pendingListeners.delete(listener);
-}
-
-// Serialize foreground writes and retries per listener and recording. Start
-// the first request synchronously so a pagehide keepalive can leave the page.
-interface WriteQueue {
-  last: Promise<void> | null;
-  action: number;
-}
-
-const writes = new Map<string, WriteQueue>();
-
-function serializeWrite(
-  entry: PendingPlaybackProgressInput,
-  kind: 'action' | 'retry',
-  send: (isLatest: () => boolean) => Promise<void>,
-): Promise<void> {
-  const key = JSON.stringify([entry.userId, entry.hash]);
-  const queue = writes.get(key) ?? { last: null, action: 0 };
-  writes.set(key, queue);
-  if (kind === 'action') queue.action++;
-  const action = queue.action;
-  const run = () => send(() => queue.action === action);
-  const current: Promise<void> = (queue.last ? queue.last.then(run, run) : run()).finally(() => {
-    if (queue.last === current) writes.delete(key);
-  });
-  queue.last = current;
-  return current;
 }
 
 function putProgress(entry: PendingPlaybackProgressInput, keepalive: boolean) {
@@ -104,33 +92,33 @@ function putProgress(entry: PendingPlaybackProgressInput, keepalive: boolean) {
   });
 }
 
-export function sendPlaybackProgress(
+export async function sendPlaybackProgress(
   input: PendingPlaybackProgressInput,
   keepalive: boolean,
 ): Promise<void> {
   const entry = normalizeProgress(input);
-  return serializeWrite(entry, 'action', async (isLatest) => {
-    // Capture only the revision superseded by this action. A newer offline
-    // change in another tab must survive our acknowledgement.
-    const pending = getPendingPlaybackProgress(entry.userId, entry.catalogId, entry.hash)
-      .catch(() => undefined);
-    try {
-      await putProgress(entry, keepalive);
-    } catch (error) {
-      const supersededRevision = (await pending)?.revision ?? null;
-      if (!isLatest()) return;
-      if (isNetworkFailure(error)) {
-        await storeAndNotify(entry, supersededRevision);
-      } else if (error instanceof ApiError && !isTerminalClientError(error)) {
-        // Replace a stale seek, but wait for the next flush trigger instead
-        // of immediately retrying a rate limit or a changed session.
-        await putPendingPlaybackProgress(entry, supersededRevision);
-      }
-      return;
-    }
+  const key = makePendingPlaybackProgressKey(entry.userId, entry.catalogId, entry.hash);
+  sending.set(key, entry);
+  const pending = pendingKeys.has(key)
+    ? getPendingPlaybackProgress(entry.userId, entry.catalogId, entry.hash).catch(() => undefined)
+    : undefined;
+  try {
+    // Start immediately, including pagehide while a pause save is in flight.
+    await putProgress(entry, keepalive);
     const older = await pending;
-    if (older) await deletePendingPlaybackProgress(older.key, older.revision);
-  });
+    if (older && sending.get(key) === entry && await deletePendingPlaybackProgress(key, older.revision)) {
+      pendingKeys.delete(key);
+    }
+  } catch (error) {
+    const older = await pending;
+    if (sending.get(key) !== entry) return;
+    const offline = isNetworkFailure(error);
+    if (!offline && (!(error instanceof ApiError) || isTerminalClientError(error))) return;
+    // Defer HTTP errors until the next trigger to avoid retrying rate limits.
+    await storeProgress(entry, key, offline, older?.revision ?? null);
+  } finally {
+    if (sending.get(key) === entry) sending.delete(key);
+  }
 }
 
 async function runFlush(userId: string): Promise<PlaybackProgressFlushResult> {
@@ -152,22 +140,15 @@ async function runFlush(userId: string): Promise<PlaybackProgressFlushResult> {
   await Promise.all(
     pending.map(async (entry) => {
       try {
-        await serializeWrite(entry, 'retry', async () => {
-          // A foreground write may have retired this revision since the list read.
-          const latest = await getPendingPlaybackProgress(userId, entry.catalogId, entry.hash);
-          if (!latest) return;
-          if (latest.revision !== entry.revision) {
-            rerunRequested.add(userId);
-            return;
-          }
-          await putProgress(entry, false);
-          if (await deletePendingPlaybackProgress(entry.key, entry.revision)) {
-            result.synced += 1;
-          } else {
-            // Playback changed during the request. Send the newer revision now.
-            rerunRequested.add(userId);
-          }
-        });
+        pendingKeys.add(entry.key);
+        if (sending.has(entry.key)) return;
+        await putProgress(entry, false);
+        if (await deletePendingPlaybackProgress(entry.key, entry.revision)) {
+          pendingKeys.delete(entry.key);
+          result.synced += 1;
+        } else {
+          rerunRequested.add(userId);
+        }
       } catch (error) {
         if (isTerminalClientError(error)) {
           try {
@@ -176,6 +157,7 @@ async function runFlush(userId: string): Promise<PlaybackProgressFlushResult> {
               entry.revision,
             );
             if (deleted) {
+              pendingKeys.delete(entry.key);
               result.discarded += 1;
               logger.info('Discarded rejected playback progress', {
                 catalogId: entry.catalogId,

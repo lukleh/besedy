@@ -57,11 +57,12 @@ playback as a new media resource rather than resuming a network stream that
 may have died, and the player carries position and play intent across that
 switch. Resume positions and completion flags belong to the signed-in user and
 audio hash. The session-free shell uses the download owner and queues progress
-for that account on reconnect. Unowned browser entries are ignored. The API
+for that account on reconnect. Unowned browser entries are discarded when the recording opens. The API
 checks the expected listener against the session to prevent an old tab from
-saving under a different account. Within a tab, direct saves and offline
-retries run in order for each listener and recording. A newer seek supersedes
-a failed earlier save, even when the listener moved backward.
+saving under a different account. Direct saves start immediately, including when
+the page closes. Within a tab, a newer seek supersedes a failed earlier save,
+even when the listener moved backward. Concurrent successful requests still
+follow server arrival order.
 
 Its data and transport behavior are as follows.
 

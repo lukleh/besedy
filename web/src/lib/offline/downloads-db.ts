@@ -355,9 +355,8 @@ export async function putPendingPlaybackProgress(
   const pending: PendingPlaybackProgress = {
     ...input,
     key,
-    // A late acknowledgement can outlive a deletion and requeue in another
-    // tab. Start a fresh counter so it cannot delete the replacement entry.
-    revision: existing ? existing.revision + 1 : Math.floor(Math.random() * 2 ** 52),
+    // A requeue after deletion must not restart at revision 1.
+    revision: existing ? existing.revision + 1 : Date.now(),
     updatedAt: Date.now(),
   };
   await transaction.store.put(pending);
