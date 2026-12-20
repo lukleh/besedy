@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import logging
 import threading
-import wave
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
@@ -41,7 +40,7 @@ from besedy.lib.audio.normalize_stage_helpers import (
     reuse_existing_staged_entry,
     run_stage_conversion,
 )
-from besedy.lib.audio.processing import resolve_audio_executable, validate_staged_wav
+from besedy.lib.audio.processing import resolve_audio_executable
 from besedy.lib.audio.types import (
     CONVERSION_LOG_DIR,
     STAGED_AUDIO_EXTENSION,
@@ -85,7 +84,7 @@ def stage_audio_files(
     ones live correction workspaces depend on (read from the corrections tree
     when ``protected`` is omitted).
     """
-    if protected is None:
+    if protected is None and not reuse_existing:
         protected = load_protected_staged_audio()
     protected = protected or {}
     prepared: list[PreparedEntry] = []
@@ -112,7 +111,7 @@ def stage_audio_files(
 
         # A live correction workspace depends on this exact file (ADR 0012), so
         # even an overwrite reuses it rather than staging it again.
-        protecting = find_protected(staged_path, protected)
+        protecting = None if reuse_existing else find_protected(staged_path, protected)
         keep_for_correction = protecting is not None
         if protecting is not None and (staged_path.exists() or staged_path.is_symlink()):
             logging.warning(
@@ -127,24 +126,9 @@ def stage_audio_files(
                 staged_path,
                 protecting.workspace_id,
             )
-        reuse = (staged_path.exists() or staged_path.is_symlink()) and (
+        if (staged_path.exists() or staged_path.is_symlink()) and (
             reuse_existing or keep_for_correction
-        )
-        if reuse:
-            try:
-                validate_staged_wav(staged_path, duration_seconds, rounded_duration=True)
-            except (OSError, EOFError, ValueError, wave.Error) as exc:
-                reason = f"invalid staged WAV {staged_path}: {exc or type(exc).__name__}"
-                if protecting is not None or not exists:
-                    if protecting is not None:
-                        reason += f"; restore the audio for correction workspace {protecting.workspace_id}"
-                    skipped.append(SkippedEntry(row.audio_hash, source, reason))
-                    if not continue_on_error:
-                        raise RuntimeError(reason) from exc
-                    continue
-                logging.warning("%s; re-staging from source", reason)
-                reuse = False
-        if reuse:
+        ):
             if not exists:
                 logging.warning(
                     "[stage_audio_files] source missing for %s; reusing existing staged file %s",
@@ -170,7 +154,6 @@ def stage_audio_files(
                 size_bytes=existing_size_bytes,
             )
             prepared.append(entry)
-            seen_hashes[hash_component] = source
             continue
 
         if not exists:

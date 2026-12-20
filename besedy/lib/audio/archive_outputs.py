@@ -25,6 +25,6 @@ def aac_copy_present(row: Mapping[str, str]) -> bool:
 
 def archive_outputs_present(row: Mapping[str, str]) -> bool:
     """Only the primary playback file controls ordinary resume."""
-    if (row.get("Format") or "").strip().lower() == "m4a":
+    if row.get("Format") == "m4a":
         return _matches_output(row, "Compressed", mp4=True)
     return _matches_output(row, "Compressed", mp4=False)

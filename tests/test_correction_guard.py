@@ -216,14 +216,8 @@ def test_remove_keeps_protected_staged_audio(tmp_path: Path, staged) -> None:
     assert result.ok
 
 
-@pytest.mark.parametrize("reuse", [False, True])
-@pytest.mark.parametrize("valid", [False, True])
-def test_staging_never_replaces_protected_audio(tmp_path: Path, staged, reuse, valid) -> None:
-    from tests.helpers.audio import create_tone_wav
+def test_overwrite_staging_reuses_protected_audio(tmp_path: Path, staged) -> None:
     staging, protected_file, _ = staged
-    if valid:
-        create_tone_wav(protected_file)
-    original = protected_file.read_bytes()
     corrections = tmp_path / "corrections"
     write_manifest(corrections, "ws-live", protected_file)
     manifest = ManifestWriter(tmp_path / "manifest.csv", include_analysis=False)
@@ -238,18 +232,14 @@ def test_staging_never_replaces_protected_audio(tmp_path: Path, staged, reuse, v
         analysis_ffmpeg="ffmpeg",
         analysis_ffprobe="ffprobe",
         continue_on_error=True,
-        reuse_existing=reuse,
+        reuse_existing=False,
         protected=load_protected_staged_audio(corrections),
     )
     manifest.close()
 
-    assert protected_file.read_bytes() == original
-    if valid:
-        assert [entry.action for entry in prepared] == ["existing"]
-        assert skipped == []
-    else:
-        assert prepared == []
-        assert "ws-live" in skipped[0].reason
+    assert protected_file.read_bytes() == b"RIFFkeep"
+    assert [entry.action for entry in prepared] == ["existing"]
+    assert skipped == []
 
 
 def test_overwrite_staging_warns_when_protected_audio_is_missing(

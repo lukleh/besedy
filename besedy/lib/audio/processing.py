@@ -144,9 +144,7 @@ def validate_audio_duration(actual: float, expected: float) -> None:
         raise ValueError(f"duration mismatch (expected {expected:.2f}s, got {actual:.2f}s)")
 
 
-def validate_staged_wav(
-    path: Path, expected_duration: float, *, rounded_duration: bool = False
-) -> None:
+def validate_staged_wav(path: Path, expected_duration: float) -> None:
     """Reject empty, truncated or incompatible staging/retry candidates."""
     with wave.open(str(path), "rb") as audio:
         validate_mono_wav_16k(path, audio.getframerate(), audio.getnchannels())
@@ -157,8 +155,4 @@ def validate_staged_wav(
         if len(audio.readframes(1)) != 2:
             raise ValueError("staged WAV contains truncated audio")
         duration = frames / audio.getframerate()
-    # A resumed catalog supplies HH:MM:SS, whereas a freshly encoded
-    # candidate can be checked against the precise measured duration.
-    if rounded_duration and round(duration) == expected_duration:
-        return
     validate_audio_duration(duration, expected_duration)

@@ -242,13 +242,13 @@ class TestArchivedManifestWriter:
             path.unlink(missing_ok=True)
 
 
-def test_resume_recognizes_m4a_primary_with_padded_mixed_case_format(tmp_path: Path) -> None:
+def test_resume_recognizes_m4a_primary(tmp_path: Path) -> None:
     primary = tmp_path / "talk.m4a"
     size = primary.write_bytes(b"\x00\x00\x00\x10ftypM4A \x00\x00\x00\x00")
     row = {
         "Compressed Path": str(primary),
         "Compressed Size (bytes)": str(size),
-        "Format": " M4A ",
+        "Format": "m4a",
     }
     assert archive_module.archive_outputs_present(row)
     primary.write_bytes(b"X" * size)
@@ -1120,8 +1120,7 @@ class TestBackfillSafety:
         )
         return path
 
-    @pytest.mark.parametrize("opus_format", ["opus", " Opus "])
-    def test_selects_each_hash_once_and_only_webm_archives(self, tmp_path, opus_format):
+    def test_selects_each_hash_once_and_only_webm_archives(self, tmp_path):
         webm = tmp_path / "a.webm"
         webm.write_bytes(b"x")
         m4a_archive = tmp_path / "b.m4a"
@@ -1132,8 +1131,8 @@ class TestBackfillSafety:
         ]
         manifest_rows = [
             # A resumed --overwrite run can list a hash twice.
-            {"Hash": "a" * 64, "Compressed Path": str(webm), "Format": opus_format, "Bitrate (kbps)": "40"},
-            {"Hash": "a" * 64, "Compressed Path": str(webm), "Format": opus_format, "Bitrate (kbps)": "40"},
+            {"Hash": "a" * 64, "Compressed Path": str(webm), "Format": "opus", "Bitrate (kbps)": "40"},
+            {"Hash": "a" * 64, "Compressed Path": str(webm), "Format": "opus", "Bitrate (kbps)": "40"},
             # Blank Format but an .m4a archive: never replaced by a copy.
             {"Hash": "b" * 64, "Compressed Path": str(m4a_archive), "Format": ""},
         ]

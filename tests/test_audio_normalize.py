@@ -39,7 +39,6 @@ from besedy.lib.audio.types import (
     SkippedEntry,
     format_size,
 )
-from tests.helpers.audio import create_tone_wav
 from tests.helpers.transcript import SAMPLE_AUDIO_HASH
 
 
@@ -516,7 +515,7 @@ class TestStageAudioFilesReuseExisting:
         staging_dir = tmp_path / "staging"
         staging_dir.mkdir()
         staged_path = staging_dir / f"{audio_hash}.wav"
-        create_tone_wav(staged_path, duration_seconds=1.4)
+        staged_path.write_bytes(b"RIFFtest")
 
         manifest_path = tmp_path / "manifest.csv"
         manifest = ManifestWriter(manifest_path, include_analysis=False)
