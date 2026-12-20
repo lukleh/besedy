@@ -362,7 +362,8 @@ curl -fsS http://127.0.0.1:8192/resolve \
 
 Point `COLBERT_PRELOAD_INDEX_DIR` in the rag-services env file at the previous
 known-good bundle (a concrete `index_<timestamp>/colbert_index` path, since the
-`index` symlink follows the newest build) and recreate ColBERT. Put the symlink
+`index` symlink follows the newest build) and recreate ColBERT. Only the bundle
+the current one replaced is kept; each switch removes the older ones. Put the symlink
 path back afterwards. Then rebuild the web container if needed.
 
 ### Index Rebuild Triggers

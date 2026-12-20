@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any
 
 from besedy.core.paths import PROJECT_ROOT, resolve_transcripts_root
-from besedy.core.symlinks import create_or_update_symlink
 from besedy.lib.rag_bundle import (
     colbert_bundle_metadata_error_message,
     resolve_colbert_bundle_artifacts,
@@ -49,6 +48,7 @@ from besedy.lib.rag_colbert_artifacts import (
     _read_chunk_manifest,
     _read_index_meta,
     _remove_existing_path,
+    _switch_default_bundle,
     _write_chunk_manifest,
     _write_index_meta,
     _zero_token_audit,
@@ -1028,7 +1028,7 @@ def build_colbert_index(
     )
 
     if symlink_path is not None:
-        create_or_update_symlink(symlink_path, target_dir, description="ColBERT index")
+        _switch_default_bundle(exposed_index_dir=symlink_path, bundle_dir=target_dir)
         write_colbert_active_pointer(
             workflow_group_id=workflow_group_id,
             backend_key=corpus.backend_key,

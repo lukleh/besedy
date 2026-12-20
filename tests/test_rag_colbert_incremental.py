@@ -491,6 +491,11 @@ def test_sync_colbert_index_updates_symlink_and_active_pointer_for_default_bundl
     )
     first_bundle_dir = Path(first_result.index_dir).resolve()
     fake_colbert_worker.clear()
+    stale_bundle_dir = first_bundle_dir.parent / "index_19990101_000000"
+    stale_bundle_dir.mkdir()
+    # a folder newer than the live bundle may belong to a run still writing it
+    newer_bundle_dir = first_bundle_dir.parent / "index_29990101_000000"
+    newer_bundle_dir.mkdir()
 
     _write_transcript(
         transcript_path,
@@ -505,6 +510,24 @@ def test_sync_colbert_index_updates_symlink_and_active_pointer_for_default_bundl
 
     second_bundle_dir = Path(second_result.index_dir).resolve()
     assert second_bundle_dir != first_bundle_dir
+    assert first_bundle_dir.is_dir()  # the replaced bundle stays for rollback
+    assert not stale_bundle_dir.exists()
+    assert newer_bundle_dir.is_dir()
+
+    fake_colbert_worker.clear()
+    _write_transcript(
+        transcript_path,
+        [{"start": 0.0, "end": 1.0, "text": "treti text"}],
+    )
+    third_result = sync_colbert_index(
+        workflow_group_id="wg-default",
+        backend_key="faster-whisper/large-v3@silero_vad_v6@lang-cs",
+        transcripts_root=transcripts_root,
+        target_audio_hash=audio_hash,
+    )
+    assert Path(third_result.index_dir).resolve() not in {first_bundle_dir, second_bundle_dir}
+    assert not first_bundle_dir.exists()
+    assert second_bundle_dir.is_dir()
 
     pointer_path = default_colbert_active_pointer_path(
         workflow_group_id="wg-default",
@@ -813,3 +836,21 @@ def test_classify_target_hash_outside_scope_removes_its_stale_row() -> None:
         target_audio_hash="a" * 64,
     )
     assert not absent.removed and not absent.added and not absent.updated
+
+
+def test_switching_bundles_keeps_a_link_target_outside_the_bundle_folder(tmp_path: Path) -> None:
+    from besedy.lib.rag_colbert_artifacts import _switch_default_bundle
+
+    root = tmp_path / "bundles"
+    root.mkdir()
+    elsewhere = tmp_path / "hand_built_index"
+    elsewhere.mkdir()
+    link = root / "index"
+    link.symlink_to(elsewhere)
+    new_bundle = root / "index_20260101_000000"
+    new_bundle.mkdir()
+
+    _switch_default_bundle(exposed_index_dir=link, bundle_dir=new_bundle)
+
+    assert link.resolve() == new_bundle.resolve()
+    assert elsewhere.is_dir()

@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from besedy.core.symlinks import validate_symlink_can_be_created
+from besedy.core.symlinks import create_or_update_symlink, validate_symlink_can_be_created
 from besedy.lib.rag_bundle import (
     default_colbert_bundle_root,
     resolve_colbert_bundle_artifacts,
@@ -72,6 +72,28 @@ def _remove_existing_path(path: Path) -> None:
         path.unlink()
         return
     shutil.rmtree(path)
+
+
+def _switch_default_bundle(*, exposed_index_dir: Path, bundle_dir: Path) -> None:
+    """Point the stable index link at ``bundle_dir`` and prune older bundles.
+
+    Each build or sync writes a complete new bundle beside the old ones. The
+    bundle it replaces stays as the rollback copy; every bundle older than that
+    one is removed. Newer folders are left alone, since another run may still
+    be writing one.
+    """
+
+    parent = exposed_index_dir.parent.resolve()
+    previous = exposed_index_dir.resolve() if exposed_index_dir.is_symlink() else None
+    create_or_update_symlink(exposed_index_dir, bundle_dir, description="ColBERT index")
+    if previous is None or previous.parent != parent or not previous.name.startswith("index_"):
+        return
+    keep = {previous.name, bundle_dir.resolve().name}
+    for candidate in parent.glob("index_*"):
+        if candidate.name in keep or candidate.name >= previous.name:
+            continue
+        if candidate.is_dir() and not candidate.is_symlink():
+            shutil.rmtree(candidate)
 
 
 def _make_unique_bundle_dir(*, parent: Path, stem: str) -> Path:
