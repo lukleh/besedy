@@ -10,6 +10,7 @@ import pytest
 
 from besedy.commands.catalog.stage import StageAudioRequest, handle_stage_audio
 from besedy.lib.audio import normalize, normalize_stage_helpers
+from besedy.lib.audio.processing import LOUDNESS_CONTRACT
 from besedy.lib.audio.types import ConversionResult, ManifestWriter, PreparedEntry
 from besedy.lib.correction_guard import ProtectedStagedAudio
 from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED, CsvAudioRow
@@ -22,6 +23,7 @@ MEASUREMENTS = {
     "loudness_range_lu": "0",
     "input_thresh": "-34",
     "target_offset": "0",
+    "loudness_contract": LOUDNESS_CONTRACT,
 }
 
 
@@ -101,6 +103,21 @@ def test_missing_measurement_skips_before_source_preparation(
     assert field in skipped[0].reason
     assert "catalog loudness" in skipped[0].reason
     assert not (tmp_path / f"{HASH}.wav").exists()
+
+
+@pytest.mark.parametrize("contract", [None, "stereo-v0"])
+def test_measurement_from_an_older_contract_skips_before_source_preparation(
+    tmp_path: Path, stage_rows, no_audio_tools, contract: str | None
+) -> None:
+    source = create_tone_wav(tmp_path / "source.wav")
+    row = replace(_row(source), loudness_contract=contract)
+
+    prepared, skipped = stage_rows([row])
+
+    assert prepared == []
+    assert len(skipped) == 1
+    assert "loudness_contract" in skipped[0].reason
+    assert "catalog loudness" in skipped[0].reason
 
 
 @pytest.mark.parametrize("loudness", ["-24", "-inf"])

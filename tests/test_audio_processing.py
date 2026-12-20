@@ -81,11 +81,12 @@ def test_measurement_and_normalization_both_work_on_the_mono_mix():
     chain = normalization_filter(
         LoudnessMeasurement.from_mapping(measurement()), apply_declipping=True
     ).split(",")
-    assert chain[:2] == [ADECLIP_FILTER, MONO_DOWNMIX_FILTER]
+    # Declipping works on the mono mix whose measured peak asked for it.
+    assert chain[:2] == [MONO_DOWNMIX_FILTER, ADECLIP_FILTER]
     assert chain[2].startswith("loudnorm=") and chain[2].endswith(":linear=true")
 
 
-def _normalize(source, values, output, codec):
+def _normalize(source, values, output, codec, declip):
     subprocess.run(
         [
             "ffmpeg",
@@ -97,7 +98,7 @@ def _normalize(source, values, output, codec):
             "-i",
             str(source),
             "-af",
-            normalization_filter(LoudnessMeasurement.from_mapping(values)),
+            normalization_filter(LoudnessMeasurement.from_mapping(values), apply_declipping=declip),
             "-ac",
             "1",
             "-ar",
@@ -111,9 +112,10 @@ def _normalize(source, values, output, codec):
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("declip", [False, True])
 @pytest.mark.parametrize("channels", [1, 2])
 def test_mono_output_reaches_target_whatever_the_source_and_sample_format(
-    tmp_path, require_ffmpeg, channels
+    tmp_path, require_ffmpeg, channels, declip
 ):
     """Stereo used to land 3 dB low as 16-bit and the float mix 3 dB above it."""
     source = create_tone_wav(
@@ -124,8 +126,8 @@ def test_mono_output_reaches_target_whatever_the_source_and_sample_format(
     assert values is not None
     integer = tmp_path / "integer.wav"
     floating = tmp_path / "float.wav"
-    _normalize(source, values, integer, "pcm_s16le")
-    _normalize(source, values, floating, "pcm_f32le")
+    _normalize(source, values, integer, "pcm_s16le", declip)
+    _normalize(source, values, floating, "pcm_f32le", declip)
     validate_staged_wav(integer, 3)
     loudness = []
     for output in (integer, floating):

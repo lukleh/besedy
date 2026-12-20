@@ -19,6 +19,10 @@ ARESAMPLE_FILTER = "aresample=async=1:first_pts=0"
 # format negotiation, FFmpeg mixes 0.5 x (L + R) for integer outputs and
 # 0.707 x (L + R) for float ones, 3 dB apart. Mono input passes unchanged.
 MONO_DOWNMIX_FILTER = "aformat=sample_fmts=dbl:channel_layouts=mono"
+# Marks loudness measurements taken on that mono mix. Rows without it were
+# measured on the stereo source and must be measured again before use.
+LOUDNESS_CONTRACT_COLUMN = "loudness_contract"
+LOUDNESS_CONTRACT = "mono-mix-v1"
 # Speech target/headroom and the allowed linear-normalization range.
 LOUDNESS_TARGET_LUFS = -16
 LOUDNESS_RANGE_LU = 11
@@ -94,6 +98,24 @@ def loudnorm_filter(
     print_json: bool = False,
 ) -> str:
     """Measure or normalize the mono mix; see MONO_DOWNMIX_FILTER."""
+    expression = _loudnorm_expression(
+        measurement,
+        target_lufs=target_lufs,
+        loudness_range_lu=loudness_range_lu,
+        true_peak_dbtp=true_peak_dbtp,
+        print_json=print_json,
+    )
+    return f"{MONO_DOWNMIX_FILTER},{expression}"
+
+
+def _loudnorm_expression(
+    measurement: LoudnessMeasurement | None,
+    *,
+    target_lufs: float = LOUDNESS_TARGET_LUFS,
+    loudness_range_lu: float = LOUDNESS_RANGE_LU,
+    true_peak_dbtp: float = TRUE_PEAK_TARGET_DBTP,
+    print_json: bool = False,
+) -> str:
     expression = f"loudnorm=I={target_lufs}:LRA={loudness_range_lu}:tp={true_peak_dbtp}"
     if measurement:
         expression += (
@@ -103,7 +125,7 @@ def loudnorm_filter(
         )
     if print_json:
         expression += ":print_format=json"
-    return f"{MONO_DOWNMIX_FILTER},{expression}"
+    return expression
 
 
 def normalization_filter(
@@ -112,9 +134,12 @@ def normalization_filter(
     apply_declipping: bool = False,
     async_resample: bool = True,
 ) -> str:
-    components = [ADECLIP_FILTER] if apply_declipping else []
+    # Declip the mono mix, the signal whose measured peak made the decision.
+    components = [MONO_DOWNMIX_FILTER]
+    if apply_declipping:
+        components.append(ADECLIP_FILTER)
     if measurement:
-        components.append(loudnorm_filter(measurement))
+        components.append(_loudnorm_expression(measurement))
     if async_resample:
         components.append(ARESAMPLE_FILTER)
     return ",".join(components)

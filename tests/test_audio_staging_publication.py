@@ -11,6 +11,7 @@ import pytest
 
 from besedy.lib.audio import normalize_stage_helpers as stage_helpers
 from besedy.lib.audio.normalize import stage_audio_files
+from besedy.lib.audio.processing import LOUDNESS_CONTRACT
 from besedy.lib.audio.quality import AUDIO_QUALITY_COLUMNS, analyze_audio_file
 from besedy.lib.audio.types import ManifestWriter
 from besedy.lib.workflow.common import CsvAudioRow
@@ -29,6 +30,7 @@ def _row(source: Path) -> CsvAudioRow:
         loudness_range_lu="5",
         input_thresh="-50",
         target_offset="0",
+        loudness_contract=LOUDNESS_CONTRACT,
     )
 
 
@@ -144,6 +146,7 @@ def test_manifest_records_output_measurements_only_for_fresh_conversion(
         loudness_range_lu=source_metrics.loudness_range_lu,
         input_thresh=source_metrics.input_thresh,
         target_offset=source_metrics.target_offset,
+        loudness_contract=LOUDNESS_CONTRACT,
     )
     staging = tmp_path / "staging"
     staging.mkdir()

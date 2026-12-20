@@ -40,7 +40,11 @@ from besedy.lib.audio.normalize_stage_helpers import (
     reuse_existing_staged_entry,
     run_stage_conversion,
 )
-from besedy.lib.audio.processing import resolve_audio_executable
+from besedy.lib.audio.processing import (
+    LOUDNESS_CONTRACT,
+    LOUDNESS_CONTRACT_COLUMN,
+    resolve_audio_executable,
+)
 from besedy.lib.audio.types import (
     CONVERSION_LOG_DIR,
     STAGED_AUDIO_EXTENSION,
@@ -166,6 +170,8 @@ def stage_audio_files(
             for name in _NORMALIZATION_MEASUREMENTS
             if getattr(row, name) is None or not str(getattr(row, name)).strip()
         ]
+        if row.loudness_contract != LOUDNESS_CONTRACT:
+            missing_measurements.append(f"{LOUDNESS_CONTRACT_COLUMN}={LOUDNESS_CONTRACT}")
         if missing_measurements:
             reason = (
                 f"missing loudness measurements: {', '.join(missing_measurements)}; "

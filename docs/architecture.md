@@ -198,6 +198,12 @@ source and mixing down afterwards left stereo recordings 3-4 dB under target
 and the WebM and M4A copies 3 dB apart. FFmpeg's `loudnorm` keeps a plain gain
 change when the measured peak and loudness range allow it and otherwise falls
 back to dynamic normalization with a true-peak limiter; besedy does not retry.
+Declipping, when the measured peak asks for it, also runs on the mono mix.
+
+The loudness step marks its measurements with `loudness_contract`
+(`LOUDNESS_CONTRACT`). Rows without the current marker, such as ones measured
+on the stereo source, count as unmeasured: `catalog loudness` measures them
+again, staging skips them, and the archive measures the source itself.
 
 New conversions require all five source loudness measurements. Missing values
 skip the row with status 2, including with `--skip-audio-analysis`; refresh them

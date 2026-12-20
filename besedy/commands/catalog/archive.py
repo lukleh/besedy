@@ -67,6 +67,7 @@ from besedy.lib.audio.join import probe_audio_file
 from besedy.lib.audio.probe import measure_audio_duration_seconds
 from besedy.lib.audio.processing import (
     DECLIP_THRESHOLD_DBTP,
+    LOUDNESS_CONTRACT,
     resolve_audio_executable,
     validate_audio_duration,
 )
@@ -402,8 +403,13 @@ def prepare_source(
     # Cap sample rate: don't upsample low-quality sources
     capped_sample_rate = min(input_sample_rate or ARCHIVE_SAMPLE_RATE, ARCHIVE_SAMPLE_RATE)
 
-    # Get loudness data (use pre-computed if available, else analyze)
-    if row.integrated_loudness_lufs and row.true_peak_db and row.loudness_range_lu:
+    # Use the catalog's measurement only if it was taken on the mono mix.
+    if (
+        row.loudness_contract == LOUDNESS_CONTRACT
+        and row.integrated_loudness_lufs
+        and row.true_peak_db
+        and row.loudness_range_lu
+    ):
         # Use pre-computed loudness from catalog (skip first-pass analysis)
         measured = {
             "input_i": row.integrated_loudness_lufs,
@@ -606,7 +612,7 @@ def compress_audio_file(
                             prepared,
                             aac_candidate,
                             vbr_mode=AAC_COPY_VBR_MODE,
-                                    ffmpeg_binary=ffmpeg_binary,
+                            ffmpeg_binary=ffmpeg_binary,
                             use_fdk=use_fdk,
                         )
                         if aac_error:
@@ -1389,7 +1395,7 @@ def handle_archive(
                         output_path,
                         format=request.format,
                         quality=request.quality,
-                                ffmpeg_binary=ffmpeg_binary,
+                        ffmpeg_binary=ffmpeg_binary,
                         ffprobe_binary=ffprobe_binary,
                         use_fdk=use_fdk,
                         force=request.overwrite or force_existing,
