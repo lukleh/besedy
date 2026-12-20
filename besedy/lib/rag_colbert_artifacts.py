@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import re
 import shutil
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -74,26 +76,45 @@ def _remove_existing_path(path: Path) -> None:
     shutil.rmtree(path)
 
 
-def _switch_default_bundle(*, exposed_index_dir: Path, bundle_dir: Path) -> None:
-    """Point the stable index link at ``bundle_dir`` and prune older bundles.
-
-    Each build or sync writes a complete new bundle beside the old ones. The
-    bundle it replaces stays as the rollback copy; every bundle older than that
-    one is removed. Newer folders are left alone, since another run may still
-    be writing one.
-    """
-
+def _switch_default_bundle(*, exposed_index_dir: Path, bundle_dir: Path) -> Path | None:
+    """Switch the link and return the previous local target for post-cutover cleanup."""
     parent = exposed_index_dir.parent.resolve()
     previous = exposed_index_dir.resolve() if exposed_index_dir.is_symlink() else None
     create_or_update_symlink(exposed_index_dir, bundle_dir, description="ColBERT index")
-    if previous is None or previous.parent != parent or not previous.name.startswith("index_"):
+    return previous if previous is not None and previous.parent == parent else None
+
+
+def _bundle_order(name: str) -> tuple[datetime, int] | None:
+    """Recognize only timestamps and collision suffixes emitted by _make_unique_bundle_dir."""
+    match = re.fullmatch(r"index_([0-9]{8}_[0-9]{6})(?:_(0[1-9]|[1-9][0-9]+))?", name)
+    if not match:
+        return None
+    try:
+        timestamp = datetime.strptime(match[1], "%Y%m%d_%H%M%S")
+    except ValueError:
+        return None
+    return timestamp, int(match[2] or 0)
+
+
+def _prune_old_bundles(*, previous: Path | None, bundle_dir: Path) -> None:
+    """Keep the rollback copy and any newer bundles that may still be in progress."""
+    if previous is None or (cutoff := _bundle_order(previous.name)) is None:
         return
-    keep = {previous.name, bundle_dir.resolve().name}
-    for candidate in parent.glob("index_*"):
-        if candidate.name in keep or candidate.name >= previous.name:
+    logger = logging.getLogger(__name__)
+    try:
+        candidates = list(previous.parent.iterdir())
+    except OSError as exc:
+        logger.warning("Cannot list ColBERT bundles in %s: %s", previous.parent, exc)
+        return
+    for candidate in candidates:
+        order = _bundle_order(candidate.name)
+        if order is None or order >= cutoff or candidate.name == bundle_dir.name:
             continue
-        if candidate.is_dir() and not candidate.is_symlink():
-            shutil.rmtree(candidate)
+        try:
+            if not candidate.is_symlink() and candidate.is_dir():
+                shutil.rmtree(candidate)
+        except OSError as exc:
+            logger.warning("Cannot remove old ColBERT bundle %s: %s", candidate, exc)
 
 
 def _make_unique_bundle_dir(*, parent: Path, stem: str) -> Path:

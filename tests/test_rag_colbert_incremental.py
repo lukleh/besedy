@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -462,7 +463,10 @@ def test_sync_colbert_index_passes_runtime_override_to_final_token_audit(
     ]
 
 
+@pytest.mark.parametrize("deny_cleanup", [False, True])
 def test_sync_colbert_index_updates_symlink_and_active_pointer_for_default_bundle(
+    deny_cleanup: bool,
+    caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     fake_colbert_worker,
@@ -493,6 +497,17 @@ def test_sync_colbert_index_updates_symlink_and_active_pointer_for_default_bundl
     fake_colbert_worker.clear()
     stale_bundle_dir = first_bundle_dir.parent / "index_19990101_000000"
     stale_bundle_dir.mkdir()
+    if deny_cleanup:
+        protected = first_bundle_dir.parent / "index_19990101_000000_01"
+        protected.mkdir()
+        original_rmtree = shutil.rmtree
+
+        def guarded_rmtree(path, *args, **kwargs):
+            if path == protected:
+                raise PermissionError("cleanup denied")
+            return original_rmtree(path, *args, **kwargs)
+
+        monkeypatch.setattr(shutil, "rmtree", guarded_rmtree)
     # a folder newer than the live bundle may belong to a run still writing it
     newer_bundle_dir = first_bundle_dir.parent / "index_29990101_000000"
     newer_bundle_dir.mkdir()
@@ -510,6 +525,11 @@ def test_sync_colbert_index_updates_symlink_and_active_pointer_for_default_bundl
 
     second_bundle_dir = Path(second_result.index_dir).resolve()
     assert second_bundle_dir != first_bundle_dir
+    assert second_bundle_dir.is_dir()
+    if deny_cleanup:
+        assert protected.is_dir()
+        assert protected.name in caplog.text
+        assert "cleanup denied" in caplog.text
     assert first_bundle_dir.is_dir()  # the replaced bundle stays for rollback
     assert not stale_bundle_dir.exists()
     assert newer_bundle_dir.is_dir()
@@ -839,18 +859,46 @@ def test_classify_target_hash_outside_scope_removes_its_stale_row() -> None:
 
 
 def test_switching_bundles_keeps_a_link_target_outside_the_bundle_folder(tmp_path: Path) -> None:
-    from besedy.lib.rag_colbert_artifacts import _switch_default_bundle
+    from besedy.lib.rag_colbert_artifacts import _prune_old_bundles, _switch_default_bundle
 
     root = tmp_path / "bundles"
     root.mkdir()
-    elsewhere = tmp_path / "hand_built_index"
+    elsewhere = tmp_path / "index_20250101_000000"
+    sibling = tmp_path / "index_20240101_000000"
+    sibling.mkdir()
     elsewhere.mkdir()
     link = root / "index"
     link.symlink_to(elsewhere)
     new_bundle = root / "index_20260101_000000"
     new_bundle.mkdir()
 
-    _switch_default_bundle(exposed_index_dir=link, bundle_dir=new_bundle)
+    replaced = _switch_default_bundle(exposed_index_dir=link, bundle_dir=new_bundle)
+    _prune_old_bundles(previous=replaced, bundle_dir=new_bundle)
 
     assert link.resolve() == new_bundle.resolve()
     assert elsewhere.is_dir()
+    assert sibling.is_dir()
+
+
+@pytest.mark.parametrize("previous_name", ["index_20260101_000000", "index_manual"])
+def test_switch_preserves_unmanaged_directories(tmp_path: Path, previous_name: str) -> None:
+    from besedy.lib.rag_colbert_artifacts import _prune_old_bundles, _switch_default_bundle
+
+    previous = tmp_path / previous_name
+    previous.mkdir()
+    link = tmp_path / "index"
+    link.symlink_to(previous)
+    new_bundle = tmp_path / "index_20260102_000000"
+    new_bundle.mkdir()
+    backup = tmp_path / "index_2024_manual_backup"
+    backup.mkdir()
+    notes = backup / "notes"
+    notes.write_text("keep", encoding="utf-8")
+    stale = tmp_path / "index_20250101_000000_01"
+    stale.mkdir()
+
+    replaced = _switch_default_bundle(exposed_index_dir=link, bundle_dir=new_bundle)
+    _prune_old_bundles(previous=replaced, bundle_dir=new_bundle)
+
+    assert stale.exists() == (previous_name == "index_manual")
+    assert notes.read_text(encoding="utf-8") == "keep"

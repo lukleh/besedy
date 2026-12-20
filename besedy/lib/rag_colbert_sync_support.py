@@ -308,12 +308,12 @@ def _cutover_staged_bundle(
     colbert_model: str,
     chunk_version: str,
     explicit_index_dir: bool,
-) -> None:
+) -> Path | None:
     if explicit_index_dir:
         _replace_explicit_bundle_dir(target_dir=exposed_index_dir, staging_dir=staging_dir)
-        return
+        return None
 
-    _switch_default_bundle(exposed_index_dir=exposed_index_dir, bundle_dir=staging_dir)
+    previous = _switch_default_bundle(exposed_index_dir=exposed_index_dir, bundle_dir=staging_dir)
     write_colbert_active_pointer(
         workflow_group_id=workflow_group_id,
         backend_key=backend_key,
@@ -321,3 +321,4 @@ def _cutover_staged_bundle(
         chunk_version=chunk_version,
         index_dir=exposed_index_dir,
     )
+    return previous
