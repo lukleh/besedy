@@ -17,7 +17,6 @@ export const ingestResultRecordSchema = z.object({
   intakeId: z.string().min(1),
   attempt: z.number().int().positive(),
   payload: z.object({
-    removalOperationId: z.string().uuid().optional(),
     status: z.enum(['SUCCEEDED', 'REJECTED', 'FAILED', 'REMOVED']),
     audioHash: HashSchema.transform((value) => value.toLowerCase()).nullable(),
     errorCode: z.string().nullable(),

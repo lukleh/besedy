@@ -163,7 +163,7 @@ def test_jobs_facade_scopes_list_read_history_and_cancel_to_bound_parameters(
             {
                 "intakeId": "cmf9abcdefghijklmnopqrstu",
                 "audioHash": "a" * 64,
-                "idempotencyKey": "00000000-0000-4000-8000-000000000001",
+                "idempotencyKey": "x" * 16,
                 "requestedById": "admin",
             },
         ),

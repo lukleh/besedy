@@ -415,7 +415,7 @@ never interpolates input into a shell (argv lists only).
 | `REJECTED` | `duplicate` - same decoded audio already in the catalog; `audioHash` is the existing recording |
 | `FAILED` | see `errorCode` |
 | `CANCELLED` | cancelled in the Prefect UI |
-| `REMOVING` | removal claimed, awaiting dispatch confirmation or completion |
+| `REMOVING` | removal flow running on the host worker |
 | `REMOVED` | recording removed from this catalog and its catalog-owned derived data deleted (row kept for the audit trail) |
 
 A permanent rejection of the first submission sets `submit_failed` and
@@ -436,15 +436,12 @@ succeeded but no event was assigned; see "Event on upload"),
 
 Finalize checks the assembled file and atomically claims the upload as
 `QUEUED` before contacting the jobs API. Only an unclaimed `UPLOADING` row
-can be aborted. Removal similarly claims `REMOVING` and stores a fresh
-operation UUID before dispatch. The removal worker echoes that UUID in
-completion reports so a late callback cannot complete a different attempt.
+can be aborted. When a queued row has no job ID, **Retry submit** uses the
+same intake ID so Prefect returns the existing job if it already accepted it.
+After catalog add, the worker verifies that the accepted upload owns the
+primary row before running the pipeline. A missing or different source
+fails the intake with `catalog_add_failed`.
 
-If submission is unconfirmed, a queued or removing row has no job ID.
-**Retry submit** reuses the same intake ID for ingest or operation UUID for
-removal, so Prefect returns the existing job if it already accepted it.
-Deploy web, jobs API and host worker together while the ingest pool is idle
-and re-register the removal deployment for its required operation argument.
 If the worker cannot deliver its final report (web down during the retry window), it
 stores the structured outcome in a Prefect artifact and fails the run. The next
 admin poll reads the matching flow attempt's result and syncs the catalog.
@@ -476,10 +473,7 @@ primary source under the catalog ingest lock. If another intake owns the
 recording (for example, a successful retry after a failed catalog add), the
 worker reports `removal_owner_mismatch` and leaves both intakes' files and
 shared web data untouched. An absent row allows a partially completed removal
-to resume. A successful replacement can also appear after host removal but
-before the callback reaches the web app. Web cleanup takes the catalog sync
-lock and checks the current projected source against the original intake.
-If a different intake now owns that hash, its web data stays intact.
+to resume.
 
 The two removal paths are
 

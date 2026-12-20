@@ -451,7 +451,6 @@ def _send_report(client: BesedyIngestClient, *, intake_id: str, report: JsonDict
             status=IngestCompletionStatus(str(report["status"])),
             audio_hash=_string_or_none(report.get("audioHash")),
             error_code=_string_or_none(report.get("errorCode")),
-            removal_operation_id=_string_or_none(report.get("removalOperationId")),
             error_message=_string_or_none(report.get("errorMessage")),
         ),
     )
@@ -774,13 +773,9 @@ def _report_failure_best_effort(
     exc: BaseException,
     *,
     audio_hash: str | None = None,
-    removal_operation_id: str | None = None,
 ) -> None:
     try:
-        report = build_failure_report(exc, audio_hash=audio_hash)
-        if removal_operation_id:
-            report["removalOperationId"] = removal_operation_id
-        deliver_completion(intake_id, report)
+        deliver_completion(intake_id, build_failure_report(exc, audio_hash=audio_hash))
     except Exception as report_exc:  # pragma: no cover - defensive runtime guard
         print(f"Failed to report ingest failure for intake {intake_id}: {report_exc}")
 

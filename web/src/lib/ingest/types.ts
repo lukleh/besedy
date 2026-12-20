@@ -81,6 +81,11 @@ export const recordingIntakeSchema = z.object({
 
 export type RecordingIntakeDto = z.infer<typeof recordingIntakeSchema>;
 
+export function canRetrySubmit(intake: RecordingIntakeDto): boolean {
+  return !intake.jobId && intake.receivedBytes === intake.sizeBytes &&
+    (intake.status === "UPLOADING" || intake.status === "QUEUED");
+}
+
 export const recordingIntakeListSchema = z.object({
   intakes: z.array(recordingIntakeSchema),
 });

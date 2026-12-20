@@ -143,16 +143,23 @@ async function abortUpload(intakeId: string): Promise<void> {
 }
 
 export async function finalizeUpload(intakeId: string): Promise<RecordingIntakeDto> {
-  const finalized = await fetchJson(
-    `/api/admin/ingest/uploads/${encodeURIComponent(intakeId)}/finalize`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-      schema: finalizeUploadResponseSchema,
-    }
-  );
-  return finalized.intake;
+  try {
+    const finalized = await fetchJson(
+      `/api/admin/ingest/uploads/${encodeURIComponent(intakeId)}/finalize`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+        schema: finalizeUploadResponseSchema,
+      }
+    );
+    return finalized.intake;
+  } catch (error) {
+    // Assembly and size checks return 400 before dispatch. A lost response
+    // may mean the worker already has the file, so leave it for retry.
+    if (error instanceof ApiError && error.status === 400) await abortUpload(intakeId);
+    throw error;
+  }
 }
 
 /**
@@ -229,6 +236,5 @@ export async function uploadRecording({
     throw error;
   }
 
-  // A failed response may still mean the server accepted the job.
   return finalizeUpload(intakeId);
 }

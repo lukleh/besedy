@@ -1,4 +1,3 @@
-import { randomUUID } from 'crypto';
 import { assertArchiveCatalogId } from '@/lib/archive';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -64,10 +63,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     });
     if (!intake) return notFound('intake');
     await assertArchiveCatalogId(intake.workflowGroupId);
-    const retryKey = intake.status === 'REMOVING' && !intake.jobId
-      ? intake.removalOperationId
-      : null;
-    if (!retryKey && !isRemovableIntakeStatus(intake.status)) {
+    if (!isRemovableIntakeStatus(intake.status)) {
       return conflict('Only finished intakes can be removed');
     }
 
@@ -92,8 +88,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     // cleanup rather than deleting only the source directory it may reference.
     const reachedCatalog =
       removalHash !== null &&
-      (retryKey !== null ||
-        intake.status === 'SUCCEEDED' ||
+      (intake.status === 'SUCCEEDED' ||
         intake.status === 'FAILED' ||
         intake.status === 'CANCELLED');
 
@@ -120,25 +115,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     const audioHash = removalHash;
-    // Persist intent before dispatch. A worker can finish before POST returns,
-    // or the response can disappear entirely. A retry reuses this exact key.
-    const removalOperationId = retryKey ?? randomUUID();
-    if (!retryKey) {
-      const claimed = await prisma.recordingIntake.updateMany({
-        where: { id: intake.id, status: intake.status, removalOperationId: intake.removalOperationId },
-        data: {
-          status: 'REMOVING',
-          jobId: null,
-          removalOperationId,
-          audioHash,
-          errorCode: null,
-          errorMessage: null,
-          finishedAt: null,
-          ...CLEARED_PROGRESS,
-        },
-      });
-      if (!claimed.count) return conflict('Removal state changed, refresh and retry');
-    }
     let jobId: string;
     try {
       const job = await fetchJobsApi(
@@ -149,7 +125,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
             intakeId: intake.id,
             audioHash,
             requestedById: userId,
-            idempotencyKey: removalOperationId,
+            idempotencyKey: intake.jobId ?? intake.id,
           },
           schema: ingestJobSchema,
         },
@@ -159,7 +135,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       console.error('Failed to submit ingest removal job:', error);
       return NextResponse.json(
         {
-          error: 'Removal submission is unconfirmed. Retry to recover the same job.',
+          error: 'Removal job could not be submitted; nothing was changed',
           retryable: true,
         },
         { status: 502 },
@@ -167,8 +143,17 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     await prisma.recordingIntake.updateMany({
-      where: { id: intake.id, status: 'REMOVING', removalOperationId, jobId: null },
-      data: { jobId },
+      where: { id: intake.id, status: intake.status },
+      data: {
+        status: 'REMOVING',
+        jobId,
+        audioHash,
+        errorCode: null,
+        errorMessage: null,
+        finishedAt: null,
+        // The removal is a new run on the same row; drop the ingest's progress.
+        ...CLEARED_PROGRESS,
+      },
     });
     const removing = await prisma.recordingIntake.findUniqueOrThrow({
       where: { id: intake.id },

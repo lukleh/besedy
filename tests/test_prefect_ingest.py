@@ -44,7 +44,6 @@ from besedy.lib.prefect_jobs.models import (  # noqa: E402
 
 CATALOG_ID = "20260201_120000"
 INTAKE_ID = "cmf9abcdefghijklmnopqrstu"
-REMOVAL_ID = "00000000-0000-4000-8000-000000000001"
 KNOWN_HASH = "a" * 64
 NEW_HASH = "b" * 64
 
@@ -760,7 +759,7 @@ def test_removal_request_validates_hash_and_builds_parameters() -> None:
         {
             "intakeId": INTAKE_ID,
             "audioHash": NEW_HASH.upper(),
-            "idempotencyKey": REMOVAL_ID,
+            "idempotencyKey": INTAKE_ID,
             "requestedById": "admin-1",
         }
     )
@@ -768,7 +767,6 @@ def test_removal_request_validates_hash_and_builds_parameters() -> None:
         "catalog_id": CATALOG_ID,
         "intake_id": INTAKE_ID,
         "audio_hash": NEW_HASH,
-        "removal_operation_id": REMOVAL_ID,
         "requested_by_id": "admin-1",
     }
     with pytest.raises(ValueError, match="audioHash"):
@@ -776,7 +774,7 @@ def test_removal_request_validates_hash_and_builds_parameters() -> None:
             {
                 "intakeId": INTAKE_ID,
                 "audioHash": "../x",
-                "idempotencyKey": REMOVAL_ID,
+                "idempotencyKey": INTAKE_ID,
                 "requestedById": "admin-1",
             }
         )
@@ -785,25 +783,9 @@ def test_removal_request_validates_hash_and_builds_parameters() -> None:
             {
                 "intakeId": INTAKE_ID,
                 "audioHash": NEW_HASH,
-                "idempotencyKey": REMOVAL_ID,
+                "idempotencyKey": INTAKE_ID,
             }
         )
-
-
-def test_reject_undeliverable_removal_operation_before_dispatch() -> None:
-    client = FakePrefectClient()
-    service = PrefectJobsApiService(client=client)
-    with pytest.raises(ValueError, match="idempotencyKey"):
-        service.submit_ingest_removal(
-            catalog_id=CATALOG_ID,
-            payload={
-                "intakeId": INTAKE_ID,
-                "audioHash": NEW_HASH,
-                "idempotencyKey": INTAKE_ID,
-                "requestedById": "admin-1",
-            },
-        )
-    assert not client.submit_calls
 
 
 def test_service_submits_removal_on_the_ingest_pool(tmp_path: Path) -> None:
@@ -817,7 +799,7 @@ def test_service_submits_removal_on_the_ingest_pool(tmp_path: Path) -> None:
         payload={
             "intakeId": INTAKE_ID,
             "audioHash": NEW_HASH,
-            "idempotencyKey": REMOVAL_ID,
+            "idempotencyKey": INTAKE_ID,
             "requestedById": "a1",
         },
     )
@@ -825,7 +807,7 @@ def test_service_submits_removal_on_the_ingest_pool(tmp_path: Path) -> None:
     assert submit["deployment_name"] == "remove_recording_flow/ingest-remove-test"
     assert "operation:remove" in submit["tags"]
     assert submit["flow_run_name"].startswith(f"ingest-remove-{CATALOG_ID}")
-    assert submit["idempotency_key"] == f"ingest-remove:{INTAKE_ID}:{NEW_HASH}:{REMOVAL_ID}"
+    assert submit["idempotency_key"] == f"ingest-remove:{INTAKE_ID}:{NEW_HASH}:{INTAKE_ID}"
     assert created["kind"] == "INGEST"
     assert created["payload"] == {
         "intakeId": INTAKE_ID,
@@ -867,10 +849,7 @@ def test_removing_failed_intake_cannot_delete_successful_retry(monkeypatch, tmp_
     )
     with pytest.raises(remove_module.IngestFlowError, match="does not belong"):
         remove_module.remove_recording_flow(
-            catalog_id=CATALOG_ID,
-            intake_id=INTAKE_ID,
-            removal_operation_id=REMOVAL_ID,
-            audio_hash=NEW_HASH,
+            catalog_id=CATALOG_ID, intake_id=INTAKE_ID, audio_hash=NEW_HASH
         )
     assert [(r["status"], r["errorCode"]) for r in reports] == [
         ("FAILED", "removal_owner_mismatch")
@@ -916,10 +895,7 @@ def _run_removal_flow(  # type: ignore[no-untyped-def]
         ),
     )
     result = remove_module.remove_recording_flow(
-        catalog_id=CATALOG_ID,
-        intake_id=INTAKE_ID,
-        removal_operation_id=REMOVAL_ID,
-        audio_hash=NEW_HASH.upper(),
+        catalog_id=CATALOG_ID, intake_id=INTAKE_ID, audio_hash=NEW_HASH.upper()
     )
     assert progress == ["catalog remove"]
     return result, cli_calls, reports
@@ -950,7 +926,6 @@ def test_removal_flow_runs_remove_then_pipeline_and_reports_removed(
         ["run_pipeline", "run-pipeline", "--csv", str(paths.catalog_csv), "--no-symlink"],
     ]
     assert result == {
-        "removalOperationId": REMOVAL_ID,
         "status": "REMOVED",
         "audioHash": NEW_HASH,
         "errorCode": None,
@@ -1030,15 +1005,11 @@ def test_removal_flow_reports_failure_when_remove_command_fails(
 
     with pytest.raises(remove_module.IngestFlowError):
         remove_module.remove_recording_flow(
-            catalog_id=CATALOG_ID,
-            intake_id=INTAKE_ID,
-            removal_operation_id=REMOVAL_ID,
-            audio_hash=NEW_HASH,
+            catalog_id=CATALOG_ID, intake_id=INTAKE_ID, audio_hash=NEW_HASH
         )
 
     assert reports == [
         {
-            "removalOperationId": REMOVAL_ID,
             "status": "FAILED",
             "audioHash": NEW_HASH,
             "errorCode": "catalog_remove_failed",

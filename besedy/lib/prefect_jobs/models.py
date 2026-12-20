@@ -68,6 +68,7 @@ def prefect_state_names_for_job_status(status: JobStatus) -> list[str]:
 _CATALOG_ID_RE = re.compile(r"^\d{8}_\d{6}$")
 _INTAKE_ID_RE = re.compile(r"^[a-z0-9]{16,64}$")
 _AUDIO_HASH_RE = re.compile(r"^[0-9a-f]{64}$")
+_IDEMPOTENCY_KEY_RE = re.compile(r"^[a-zA-Z0-9-]{16,64}$")
 _FILENAME_FORBIDDEN_RE = re.compile(r"[/\\\x00]")
 MAX_ORIGINAL_FILENAME_LENGTH = 255
 
@@ -112,14 +113,8 @@ def validate_audio_hash(value: object) -> str:
 
 def validate_idempotency_key(value: object) -> str:
     rendered = str(value or "").strip()
-    # This key is echoed as removalOperationId in the completion callback.
-    # Reject an undeliverable operation before dispatching destructive work.
-    try:
-        operation = UUID(rendered)
-    except ValueError as exc:
-        raise ValueError("idempotencyKey must be a removal UUID.") from exc
-    if str(operation) != rendered or operation.version != 4:
-        raise ValueError("idempotencyKey must be a canonical version 4 UUID.")
+    if not _IDEMPOTENCY_KEY_RE.fullmatch(rendered):
+        raise ValueError("idempotencyKey must be a stable UUID or intake identifier.")
     return rendered
 
 
@@ -210,7 +205,6 @@ class IngestRemovalRequest:
             "catalog_id": validate_deployment_catalog_id(catalog_id),
             "intake_id": self.intake_id,
             "audio_hash": self.audio_hash,
-            "removal_operation_id": self.idempotency_key,
             "requested_by_id": self.requested_by_id,
         }
 

@@ -42,18 +42,12 @@ class IngestClientError(RuntimeError):
 @dataclass(slots=True, frozen=True)
 class IngestCompletionReport:
     status: IngestCompletionStatus
-    removal_operation_id: str | None = None
     audio_hash: str | None = None
     error_code: str | None = None
     error_message: str | None = None
 
     def to_payload(self) -> JsonDict:
         return {
-            **(
-                {"removalOperationId": self.removal_operation_id}
-                if self.removal_operation_id
-                else {}
-            ),
             "status": self.status.value,
             "audioHash": self.audio_hash,
             "errorCode": self.error_code,

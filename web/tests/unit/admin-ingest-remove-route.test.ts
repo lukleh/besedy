@@ -240,7 +240,7 @@ describe('admin ingest removal', () => {
           intakeId: INTAKE_ID,
           audioHash: HASH,
           requestedById: 'admin-1',
-          idempotencyKey: expect.any(String),
+          idempotencyKey: JOB_ID,
         },
         schema: expect.anything(),
       },
@@ -249,8 +249,7 @@ describe('admin ingest removal', () => {
       where: { id: INTAKE_ID, status: 'SUCCEEDED' },
       data: {
         status: 'REMOVING',
-        jobId: null,
-        removalOperationId: expect.any(String),
+        jobId: REMOVAL_JOB_ID,
         audioHash: HASH,
         errorCode: null,
         errorMessage: null,
@@ -308,7 +307,7 @@ describe('admin ingest removal', () => {
         body: expect.objectContaining({
           intakeId: INTAKE_ID,
           audioHash: HASH,
-          idempotencyKey: expect.any(String),
+          idempotencyKey: JOB_ID,
         }),
       }),
     );
@@ -483,7 +482,7 @@ describe('admin ingest removal', () => {
     );
   });
 
-  it('refuses to remove active intakes and preserves removal intent when the jobs API is down', async () => {
+  it('refuses to remove active intakes and leaves state untouched when the jobs API is down', async () => {
     prisma.recordingIntake.findUnique.mockResolvedValue(
       row({ status: 'RUNNING' }),
     );
@@ -505,69 +504,17 @@ describe('admin ingest removal', () => {
       },
     );
     expect(down.status).toBe(502);
-    const claim = prisma.recordingIntake.updateMany.mock.calls[0][0].data;
-    expect(claim).toMatchObject({ status: 'REMOVING', jobId: null, removalOperationId: expect.any(String) });
-    expect(prisma.recordingIntake.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
-      fetchJobsApi.mock.invocationCallOrder[0],
-    );
-    expect(fetchJobsApi.mock.calls[0][1].body.idempotencyKey).toBe(claim.removalOperationId);
-
-    prisma.recordingIntake.findUnique.mockResolvedValue(row(claim));
-    fetchJobsApi.mockResolvedValue({ id: REMOVAL_JOB_ID });
-    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue(row({ ...claim, jobId: REMOVAL_JOB_ID }));
-    const retry = await removeIntake(adminRequest('/api/admin/ingest/' + INTAKE_ID + '/remove'), {
-      params: Promise.resolve({ intakeId: INTAKE_ID }),
-    });
-    expect(retry.status).toBe(200);
-    expect(fetchJobsApi.mock.calls[1][1].body.idempotencyKey).toBe(claim.removalOperationId);
-    expect(prisma.recordingIntake.updateMany).toHaveBeenLastCalledWith({
-      where: { id: INTAKE_ID, status: 'REMOVING', removalOperationId: claim.removalOperationId, jobId: null },
-      data: { jobId: REMOVAL_JOB_ID },
-    });
-  });
-
-  it('applies only the matching completion before the dispatch response arrives', async () => {
-    prisma.recordingIntake.findUnique.mockResolvedValue(
-      row({ status: 'REMOVING', jobId: null, removalOperationId: JOB_ID }),
-    );
-    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue(row({ status: 'REMOVED', removalOperationId: JOB_ID }));
-    const complete = (removalOperationId: string) => completeIngest(
-      workerRequest(INTAKE_ID, { status: 'REMOVED', audioHash: HASH, removalOperationId }),
-      { params: Promise.resolve({ intakeId: INTAKE_ID }) },
-    );
-    await complete(REMOVAL_JOB_ID);
-    expect(removeRecordingWebState).not.toHaveBeenCalled();
-    expect(prisma.recordingIntake.updateMany).not.toHaveBeenCalled();
-    expect((await complete(JOB_ID)).status).toBe(200);
-    expect(removeRecordingWebState).toHaveBeenCalledWith(CATALOG_ID, HASH, INTAKE_ID);
-  });
-
-  it('ignores a successful poll that outlived the removal attempt', async () => {
-    prisma.recordingIntake.findMany.mockResolvedValue([
-      row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID, removalOperationId: JOB_ID }),
-    ]);
-    prisma.recordingIntake.findUnique.mockResolvedValue(
-      row({ status: 'REMOVING', jobId: null, removalOperationId: REMOVAL_JOB_ID }),
-    );
-    fetchJobsApi.mockResolvedValue({
-      id: REMOVAL_JOB_ID, kind: 'INGEST', status: 'SUCCEEDED',
-      requested_by_id: 'admin-1', catalog_id: CATALOG_ID, payload: {},
-    });
-    const response = await listIntakes(new NextRequest('http://localhost/api/admin/ingest'));
-    expect(response.status).toBe(200);
-    expect(prisma.recordingIntake.findUnique).toHaveBeenCalled();
-    expect(removeRecordingWebState).not.toHaveBeenCalled();
     expect(prisma.recordingIntake.updateMany).not.toHaveBeenCalled();
   });
 
   it('completes a removal by deleting web-owned state and re-syncing', async () => {
     prisma.recordingIntake.findUnique.mockResolvedValue(
-      row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID, removalOperationId: JOB_ID }),
+      row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID }),
     );
-    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue(row({ status: 'REMOVED', removalOperationId: JOB_ID }));
+    prisma.recordingIntake.update.mockResolvedValue(row({ status: 'REMOVED' }));
 
     const response = await completeIngest(
-      workerRequest(INTAKE_ID, { status: 'REMOVED', audioHash: HASH, removalOperationId: JOB_ID }),
+      workerRequest(INTAKE_ID, { status: 'REMOVED', audioHash: HASH }),
       { params: Promise.resolve({ intakeId: INTAKE_ID }) },
     );
 
@@ -578,60 +525,37 @@ describe('admin ingest removal', () => {
       intake: { status: 'REMOVED' },
       removal: { unreleasedEventId: 7 },
     });
-    expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith(
+    expect(prisma.recordingIntake.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: 'REMOVED', audioHash: HASH }),
       }),
     );
-    expect(removeRecordingWebState).toHaveBeenCalledWith(CATALOG_ID, HASH, INTAKE_ID);
+    expect(removeRecordingWebState).toHaveBeenCalledWith(CATALOG_ID, HASH);
     expect(syncCatalogGroup).toHaveBeenCalledWith(CATALOG_ID);
   });
 
   it('keeps a removal active when web-owned cleanup fails so the worker can retry', async () => {
     prisma.recordingIntake.findUnique.mockResolvedValue(
-      row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID, removalOperationId: JOB_ID }),
+      row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID }),
     );
     removeRecordingWebState.mockRejectedValue(
       new Error('database unavailable'),
     );
 
     const response = await completeIngest(
-      workerRequest(INTAKE_ID, { status: 'REMOVED', audioHash: HASH, removalOperationId: JOB_ID }),
+      workerRequest(INTAKE_ID, { status: 'REMOVED', audioHash: HASH }),
       { params: Promise.resolve({ intakeId: INTAKE_ID }) },
     );
 
     expect(response.status).toBe(500);
-    expect(prisma.recordingIntake.updateMany).not.toHaveBeenCalled();
+    expect(prisma.recordingIntake.update).not.toHaveBeenCalled();
     expect(syncCatalogGroup).not.toHaveBeenCalled();
   });
 
-  it.each([JOB_ID, REMOVAL_JOB_ID])('checks operation %s on recovered removal artifacts', async (operation) => {
-    const removing = row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID, removalOperationId: JOB_ID });
-    prisma.recordingIntake.findMany.mockResolvedValue([removing]);
-    prisma.recordingIntake.findUnique.mockResolvedValue(removing);
-    fetchJobsApi.mockResolvedValue({
-      id: REMOVAL_JOB_ID, kind: 'INGEST', status: 'FAILED',
-      requested_by_id: 'admin-1', catalog_id: CATALOG_ID, payload: {},
-      result: {
-        protocol: 'besedy-job', version: 1, kind: 'result', attempt: 1,
-        catalogId: CATALOG_ID, intakeId: INTAKE_ID,
-        payload: {
-          status: 'REMOVED', audioHash: HASH, removalOperationId: operation,
-          errorCode: null, errorMessage: null,
-        },
-      },
-    });
-
-    const response = await listIntakes(new NextRequest('http://localhost/api/admin/ingest'));
-    expect(response.status).toBe(200);
-    expect(removeRecordingWebState).toHaveBeenCalledTimes(operation === JOB_ID ? 1 : 0);
-    expect(syncCatalogGroup).toHaveBeenCalledTimes(operation === JOB_ID ? 1 : 0);
-  });
-
   it('reconciles a REMOVING row whose worker run finished without a callback', async () => {
-    const removing = row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID, removalOperationId: JOB_ID });
+    const removing = row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID });
     prisma.recordingIntake.findMany.mockResolvedValue([removing]);
-    prisma.recordingIntake.findUnique.mockResolvedValueOnce(removing).mockResolvedValue(
+    prisma.recordingIntake.findUnique.mockResolvedValue(
       row({ status: 'REMOVED', errorCode: 'completion_missing' }),
     );
     fetchJobsApi.mockResolvedValue({
@@ -650,19 +574,19 @@ describe('admin ingest removal', () => {
     expect(response.status).toBe(200);
     expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: INTAKE_ID, status: 'REMOVING', jobId: REMOVAL_JOB_ID, removalOperationId: JOB_ID },
+        where: { id: INTAKE_ID, status: 'REMOVING' },
         data: expect.objectContaining({
           status: 'REMOVED',
           errorCode: 'completion_missing',
         }),
       }),
     );
-    expect(removeRecordingWebState).toHaveBeenCalledWith(CATALOG_ID, HASH, INTAKE_ID);
+    expect(removeRecordingWebState).toHaveBeenCalledWith(CATALOG_ID, HASH);
     expect(syncCatalogGroup).toHaveBeenCalledWith(CATALOG_ID);
   });
 
   it('marks a failed removal run as remove_failed and keeps the hash', async () => {
-    const removing = row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID, removalOperationId: JOB_ID });
+    const removing = row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID });
     prisma.recordingIntake.findMany.mockResolvedValue([removing]);
     prisma.recordingIntake.findUnique.mockResolvedValue(
       row({ status: 'FAILED', errorCode: 'remove_failed' }),
@@ -681,7 +605,7 @@ describe('admin ingest removal', () => {
 
     expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: INTAKE_ID, status: 'REMOVING', jobId: REMOVAL_JOB_ID, removalOperationId: JOB_ID },
+        where: { id: INTAKE_ID, status: 'REMOVING' },
         data: expect.objectContaining({
           status: 'FAILED',
           errorCode: 'remove_failed',
@@ -693,12 +617,11 @@ describe('admin ingest removal', () => {
 
   it('preserves the hash when the removal worker reports failure', async () => {
     prisma.recordingIntake.findUnique.mockResolvedValue(
-      row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID, removalOperationId: JOB_ID }),
+      row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID }),
     );
-    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue(
+    prisma.recordingIntake.update.mockResolvedValue(
       row({
         status: 'FAILED',
-        removalOperationId: JOB_ID,
         jobId: REMOVAL_JOB_ID,
         errorCode: 'catalog_remove_failed',
       }),
@@ -706,7 +629,6 @@ describe('admin ingest removal', () => {
 
     const response = await completeIngest(
       workerRequest(INTAKE_ID, {
-        removalOperationId: JOB_ID,
         status: 'FAILED',
         errorCode: 'catalog_remove_failed',
         errorMessage: 'remove failed',
@@ -715,7 +637,7 @@ describe('admin ingest removal', () => {
     );
 
     expect(response.status).toBe(200);
-    expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith(
+    expect(prisma.recordingIntake.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: 'FAILED', audioHash: HASH }),
       }),

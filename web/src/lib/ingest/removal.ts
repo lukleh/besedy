@@ -1,5 +1,3 @@
-import path from 'path';
-import { lockCatalogProjection } from '@/lib/catalog-sync/lock';
 import { replaceLostPrimaryRecording } from '@/lib/catalog-events/primary-succession';
 import prisma from '@/lib/db';
 import { assertArchiveCatalogId } from '@/lib/archive';
@@ -26,24 +24,9 @@ export interface RecordingWebStateRemoval {
 export async function removeRecordingWebState(
   catalogId: string,
   audioHash: string,
-  intakeId: string,
-): Promise<RecordingWebStateRemoval | null> {
+): Promise<RecordingWebStateRemoval> {
   await assertArchiveCatalogId(catalogId);
   return prisma.$transaction(async (tx) => {
-    // A replacement upload may have synced while an earlier removal report
-    // was in transit. Lock against sync until all hash-keyed deletes commit.
-    await lockCatalogProjection(tx, catalogId);
-    const entry = await tx.catalogEntry.findUnique({
-      where: { workflowGroupId_audioHash: { workflowGroupId: catalogId, audioHash } },
-      select: { originalPath: true },
-    });
-    // The host and the web container can have different upload root prefixes.
-    // Once the projection is gone, a retry can still finish the cleanup.
-    if (entry && (!entry.originalPath ||
-      !path.dirname(entry.originalPath).endsWith(`/${catalogId}/accepted/${intakeId}`))) {
-      return null;
-    }
-
     let detachedEventId: number | null = null;
     let promotedAudioHash: string | null = null;
     let unreleasedEventId: number | null = null;

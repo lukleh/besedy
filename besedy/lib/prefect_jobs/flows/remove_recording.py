@@ -15,6 +15,7 @@ from pathlib import Path
 
 from prefect import flow, task
 
+from besedy.lib.catalog.manager import load_csv, resolve_hash_column
 from besedy.lib.catalog.remover import normalize_audio_hash
 from besedy.lib.internal_ingest_client import IngestCompletionStatus, IngestProgressReport
 from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED
@@ -26,7 +27,6 @@ from .ingest_recording import (
     IngestPaths,
     _report_failure_best_effort,
     catalog_ingest_lock,
-    catalog_sources,
     deliver_completion,
     progress_reporter,
     resolve_ingest_paths,
@@ -41,8 +41,13 @@ def _check_removal_owner(paths: IngestPaths, audio_hash: str) -> None:
     upload of those bytes owns its own source and all shared hash artifacts.
     No primary row is valid on a retry after catalog removal already succeeded.
     """
+    columns, rows = load_csv(paths.catalog_csv, encoding="utf-8")
+    hash_column = resolve_hash_column(columns, paths.catalog_csv)
     accepted = paths.accepted_dir.resolve()
-    for source in catalog_sources(paths.catalog_csv, audio_hash):
+    for row in rows:
+        if (row.get(hash_column) or "").strip().lower() != audio_hash:
+            continue
+        source = Path((row.get("Full Path") or "").strip()).expanduser()
         if (
             not source.is_absolute()
             or paths.accepted_dir.is_symlink()
@@ -112,7 +117,6 @@ def remove_recording_flow(
     catalog_id: str,
     intake_id: str,
     audio_hash: str,
-    removal_operation_id: str,
     requested_by_id: str | None = None,
 ) -> JsonDict:
     del requested_by_id
@@ -126,16 +130,10 @@ def remove_recording_flow(
             warning = refresh_derived_stores(str(paths.catalog_csv), paths.intake_id)
             remove_intake_dirs(_intake_dirs(paths))
         except Exception as exc:
-            _report_failure_best_effort(
-                paths.intake_id,
-                exc,
-                audio_hash=audio_hash,
-                removal_operation_id=removal_operation_id,
-            )
+            _report_failure_best_effort(paths.intake_id, exc, audio_hash=audio_hash)
             raise
 
     outcome: JsonDict = {
-        "removalOperationId": removal_operation_id,
         "status": IngestCompletionStatus.REMOVED.value,
         "audioHash": audio_hash,
         "errorCode": "derived_refresh_failed" if warning else None,
