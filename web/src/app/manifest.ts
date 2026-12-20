@@ -1,9 +1,8 @@
 import type { MetadataRoute } from "next";
 import { PWA_LAUNCH_PARAM, PWA_LAUNCH_VALUE } from "@/lib/pwa/last-route";
 
-// Chrome on Android never re-downloads an installed app's icons to look for
-// changes: it updates the home-screen icon only when an icon URL changes.
-// Bump this whenever the icon files change.
+// Chrome 144+ checks for icon updates when an icon's URL or metadata changes.
+// Bump this version whenever the icon files change.
 const ICON_VERSION = "2";
 const iconUrl = (path: string) => `${path}?v=${ICON_VERSION}`;
 
