@@ -34,7 +34,6 @@ from besedy.core.symlinks import (
     validate_symlink_can_be_created,
 )
 from besedy.core.system import detect_logical_cpus
-from besedy.lib.catalog.hash_decoder_check import HashDecoderMismatchError
 from besedy.lib.catalog.manager import check_ffmpeg, check_ffprobe, load_csv
 from besedy.lib.data.atomic_io import atomic_path
 from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED
@@ -394,7 +393,6 @@ def handle_loudness(
                             file_path,
                             request.ffmpeg_binary,
                             request.ffprobe_binary,
-                            row[hash_column].strip(),
                         ): (idx, row, file_path)
                         for idx, row, file_path in work_items
                     }
@@ -403,8 +401,6 @@ def handle_loudness(
                         idx, row, file_path = futures[future]
                         try:
                             metrics, error = future.result()
-                        except HashDecoderMismatchError:
-                            raise
                         except Exception as exc:
                             metrics = None
                             error = str(exc)

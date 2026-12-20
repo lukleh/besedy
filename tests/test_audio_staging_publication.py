@@ -14,7 +14,7 @@ from besedy.lib.audio.normalize import stage_audio_files
 from besedy.lib.audio.quality import AUDIO_QUALITY_COLUMNS, analyze_audio_file
 from besedy.lib.audio.types import ManifestWriter
 from besedy.lib.workflow.common import CsvAudioRow
-from tests.helpers.audio import create_silent_wav, create_tone_wav, fixture_audio_hash
+from tests.helpers.audio import create_silent_wav, create_tone_wav
 
 HASH = "a" * 64
 
@@ -42,7 +42,6 @@ def conversion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         shutil.copyfile(source, output)
         return True, None
 
-    monkeypatch.setattr("besedy.lib.catalog.verified_source.audio_content_sha256sum", lambda *a, **kw: HASH)
     monkeypatch.setattr(stage_helpers, "decode_to_temp_wav", decode)
     monkeypatch.setattr(stage_helpers.shutil, "which", lambda _binary: "/usr/bin/ffprobe")
     monkeypatch.setattr(
@@ -192,7 +191,7 @@ def test_manifest_records_output_measurements_only_for_fresh_conversion(
     source = create_tone_wav(tmp_path / "source.wav", amplitude=0.01)
     source_metrics = analyze_audio_file(source)
     row = CsvAudioRow(
-        fixture_audio_hash(source),
+        HASH,
         str(source),
         duration_seconds=1.0,
         integrated_loudness_lufs=source_metrics.integrated_loudness_lufs,
@@ -287,10 +286,8 @@ def test_reuse_does_not_run_ffmpeg_or_copy_source_measurements(
 @pytest.mark.integration
 @pytest.mark.parametrize("damage", ["empty", "truncated", "dangling"])
 def test_resume_repairs_invalid_staged_wav(tmp_path, require_ffmpeg, damage):
-    from dataclasses import replace
-
     source = create_tone_wav(tmp_path / "source.wav")
-    row = replace(_row(source), audio_hash=fixture_audio_hash(source))
+    row = _row(source)
     staged = tmp_path / f"{row.audio_hash}.wav"
     if damage == "dangling":
         staged.symlink_to(tmp_path / "missing")

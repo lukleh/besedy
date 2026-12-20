@@ -187,18 +187,9 @@ Audio normalization (staging) is a separate step from transcription/diarization.
 
 **Trade-offs:** Requires disk space for staged audio. Extra pipeline step vs. direct processing.
 
-**Temporary storage.** Before measuring loudness, staging, archiving or
-backfilling AAC, each active worker copies its source into a private temporary
-directory and verifies the decoded audio hash against the catalog. This adds
-one decode per conversion. Budget space for one full source copy per worker.
-For staging and archiving, also allow for a 16-bit PCM WAV at the source sample
-rate and channel count (about 691 MB per hour for 48 kHz stereo).
-
-For large batches, point `TMPDIR` at a writable disk-backed directory before
-starting the CLI or ingest worker, especially if `/tmp` uses RAM. Concurrency
-defaults to the available logical CPUs. Use `--parallel` to limit workers on
-`catalog loudness` and `catalog archive`, including `--backfill-aac`.
-Staging uses the available CPU count directly.
+Treat cataloged originals as immutable. If a source might have changed, run
+`just catalog hash --no-sidecar /path/to/recording` and compare the result
+with its catalog `Hash` before processing.
 
 ### 3. EBU R128 Loudness Normalization
 
@@ -277,6 +268,10 @@ Audio archiving uses Opus codec, `voip` application mode. `catalog archive` defa
 **Trade-offs:** Minor artifacts in direct A/B at 32 kbps. VoIP high-pass removes sub-80 Hz content. Music-heavy content benefits from `--quality medium` (48 kbps), which is what `run-pipeline` uses.
 
 **AAC-in-MP4 copy:** each Opus archive also gets `<name>.m4a` next to the `.webm`, AAC in MP4, recorded in the manifest's `Compressed AAC Path`, `Compressed AAC Size (bytes)` and `Compressed AAC Bitrate (kbps)` columns. iOS Safari loads a WebM audio file whole into its GPU process instead of streaming it, which fails for multi-hour recordings; with an MP4 it uses AVFoundation, which streams with range requests (measurements in #291). The copy is encoded from the same decoded source, with the same loudness measurement and declip decision, not transcoded from the Opus file, so there is no second lossy generation and both files share one timeline. It uses one FDK VBR mode for every recording, mode 3 (`AAC_COPY_VBR_MODE`), whatever the Opus bitrate: on 24 kHz mono speech that is about 59 kbps, about 30 kbps on 16 kHz sources (on one excerpt, modes 1 and 2 were no smaller). On 10-minute excerpts of 20 archive recordings, ViSQOL scored mode 3 at 4.69 and mode 4 (about 73 kbps) at 4.71 of about 4.75, and NISQA found no difference, so the larger mode was not worth its 25% more space (#291). `libfdk_aac` is used when ffmpeg has it. If only the copy fails, the Opus archive is kept with a warning. A validated existing AAC copy is retained when available; otherwise its AAC columns stay blank, so a recording is never lost over its copy. `catalog archive --no-aac` skips the copy, and `catalog archive --backfill-aac` adds it to Opus rows of an existing archived manifest that lack one: it encodes each hash once and records every copy in the manifest as it finishes, so an interrupted run keeps every copy it recorded. Ctrl-C stops the copies being encoded as well (ffmpeg gets the same signal); they remove their partial files and a re-run encodes them. Every change to the manifest, whether a row appended by `catalog archive`, a backfill record or a `catalog remove`, takes the manifest's own lock (`.<manifest>.lock` next to it) for just that change, and each backfill record also takes the catalog's ingest lock (`.ingest-<catalog>.lock`, held by admin uploads around `run-pipeline`), so a backfill can run alongside uploads, even from an ingest worker on an older release, without either losing rows. A copy whose row was removed while it encoded is deleted rather than left behind.
+
+**Archive resume.** Normal resume checks the size and container signature of
+the primary playback file. Use `just catalog archive --backfill-aac` to repair
+missing or truncated optional AAC copies without re-encoding the Opus primary.
 
 **Archive publication:** Opus and AAC encoders write same-directory temporary
 candidates. Each must be nonempty, carry the expected codec, and match the decoded

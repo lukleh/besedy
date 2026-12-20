@@ -30,7 +30,6 @@ from besedy.commands.catalog.archive import (
     update_manifest_rows,
 )
 from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED, CsvAudioRow
-from tests.helpers.audio import fixture_audio_hash
 
 
 class TestNearestOpusSampleRate:
@@ -251,9 +250,9 @@ def test_resume_recognizes_m4a_primary_with_padded_mixed_case_format(tmp_path: P
         "Compressed Size (bytes)": str(size),
         "Format": " M4A ",
     }
-    assert archive_module.archive_outputs_present(row, require_aac=True)
+    assert archive_module.archive_outputs_present(row)
     primary.write_bytes(b"X" * size)
-    assert not archive_module.archive_outputs_present(row, require_aac=True)
+    assert not archive_module.archive_outputs_present(row)
 
 
 class TestLoadArchivedHashes:
@@ -514,7 +513,7 @@ class TestAacCopyEncoding:
     """Real ffmpeg: the copy is AAC in MP4 and lines up with the Opus archive."""
 
     def _row(self, source: Path) -> CsvAudioRow:
-        return CsvAudioRow(audio_hash=fixture_audio_hash(source), full_path=str(source), duration_seconds=6.0)
+        return CsvAudioRow(audio_hash="c" * 64, full_path=str(source), duration_seconds=6.0)
 
     def test_writes_opus_and_aac_with_matching_durations(self, tmp_path, require_ffmpeg):
         source = _tone(tmp_path / "talk.mp3")
@@ -564,7 +563,7 @@ class TestAacCopyEncoding:
             check=True,
         )
         catalog_duration = round(float(_probe(source)["duration"]))
-        row = CsvAudioRow(audio_hash=fixture_audio_hash(source), full_path=str(source), duration_seconds=catalog_duration)
+        row = CsvAudioRow(audio_hash="c" * 64, full_path=str(source), duration_seconds=catalog_duration)
         output = tmp_path / "out" / "talk.webm"
         aac = output.with_suffix(".m4a")
 
@@ -687,7 +686,7 @@ class TestAtomicArchivePublication:
     @pytest.fixture
     def archived_pair(self, tmp_path, require_ffmpeg):
         source = _tone(tmp_path / "talk.mp3", seconds=2)
-        row = CsvAudioRow(audio_hash=fixture_audio_hash(source), full_path=str(source), duration_seconds=2.0)
+        row = CsvAudioRow(audio_hash="f" * 64, full_path=str(source), duration_seconds=2.0)
         output = tmp_path / "out" / "talk.webm"
         kwargs = dict(
             format="opus",
@@ -835,7 +834,7 @@ class TestAtomicArchivePublication:
         aac = output.with_suffix(".m4a")
         before = (output.read_bytes(), aac.read_bytes())
         source = _tone(tmp_path / "changed.mp3", seconds=1)
-        row = CsvAudioRow(audio_hash=fixture_audio_hash(source), full_path=str(source), duration_seconds=1.0)
+        row = CsvAudioRow(audio_hash="f" * 64, full_path=str(source), duration_seconds=1.0)
 
         result = archive_module.backfill_aac_copy(
             row,
@@ -856,7 +855,7 @@ class TestAtomicArchivePublication:
         self, tmp_path, require_ffmpeg, monkeypatch, format
     ):
         source = _tone(tmp_path / "talk.mp3", seconds=1)
-        row = CsvAudioRow(audio_hash=fixture_audio_hash(source), full_path=str(source), duration_seconds=1.0)
+        row = CsvAudioRow(audio_hash="f" * 64, full_path=str(source), duration_seconds=1.0)
         output = tmp_path / "out" / ("talk.webm" if format == "opus" else "talk.m4a")
 
         def fail(_cmd, candidate):
@@ -890,7 +889,7 @@ class TestArchiveAndBackfill:
         source = _tone(tmp_path / "media" / "talk.mp3", seconds=3)
         loudness = tmp_path / "audio_catalog_20260101_000000_loudness.csv"
         loudness.write_text(
-            f"Hash,Full Path,Duration\n{fixture_audio_hash(source)},{source},00:00:03\n", encoding="utf-8"
+            f"Hash,Full Path,Duration\n{'d' * 64},{source},00:00:03\n", encoding="utf-8"
         )
         return loudness, loudness.with_name(f"{loudness.stem}_archived.csv")
 
@@ -905,16 +904,15 @@ class TestArchiveAndBackfill:
         assert m4a == webm.with_suffix(".m4a") and m4a.is_file()
         assert rows[0]["Compressed AAC Size (bytes)"] == str(m4a.stat().st_size)
 
-    @pytest.mark.parametrize("column", ["Compressed Path", "Compressed AAC Path"])
     @pytest.mark.parametrize("damage", ["missing", "truncated"])
     def test_resume_repairs_incomplete_archive_once(
-        self, tmp_path, require_ffmpeg, monkeypatch, column, damage
+        self, tmp_path, require_ffmpeg, monkeypatch, damage
     ):
         loudness, archived = self._catalog(tmp_path, monkeypatch)
         request = ArchiveRequest(csv=loudness, no_symlink=True)
         assert handle_archive(request) == 0
         (entry,) = _read_rows(archived)[1]
-        path = Path(entry[column])
+        path = Path(entry["Compressed Path"])
         if damage == "missing":
             path.unlink()
         else:
@@ -922,7 +920,7 @@ class TestArchiveAndBackfill:
         assert handle_archive(request) == 0
         (updated,) = _read_rows(archived)[1]
         assert updated["Hash"] == entry["Hash"]
-        assert _probe(Path(updated[column]))["codec"] == ("aac" if "AAC" in column else "opus")
+        assert _probe(Path(updated["Compressed Path"]))["codec"] == "opus"
         stamp = archived.stat().st_mtime_ns
         assert handle_archive(request) == 0
         assert archived.stat().st_mtime_ns == stamp
@@ -948,8 +946,9 @@ class TestArchiveAndBackfill:
         assert repaired["Compressed Path"] == str(primary)
         assert primary.is_file()
 
-    def test_backfill_repairs_truncated_copy_without_replacing_primary(
-        self, tmp_path, require_ffmpeg, monkeypatch
+    @pytest.mark.parametrize("damage", ["missing", "truncated"])
+    def test_only_backfill_repairs_optional_copy_without_replacing_primary(
+        self, tmp_path, require_ffmpeg, monkeypatch, damage
     ):
         loudness, archived = self._catalog(tmp_path, monkeypatch)
         assert handle_archive(ArchiveRequest(csv=loudness, no_symlink=True)) == 0
@@ -957,7 +956,15 @@ class TestArchiveAndBackfill:
         primary = Path(entry["Compressed Path"])
         stamp = primary.stat().st_mtime_ns
         copy = Path(entry["Compressed AAC Path"])
-        copy.write_bytes(copy.read_bytes()[:32])
+        if damage == "missing":
+            copy.unlink()
+        else:
+            copy.write_bytes(copy.read_bytes()[:32])
+
+        manifest_stamp = archived.stat().st_mtime_ns
+        assert handle_archive(ArchiveRequest(csv=loudness, no_symlink=True)) == 0
+        assert archived.stat().st_mtime_ns == manifest_stamp
+        assert primary.stat().st_mtime_ns == stamp
 
         assert handle_archive(ArchiveRequest(csv=loudness, no_symlink=True, backfill_aac=True)) == 0
 
@@ -972,6 +979,9 @@ class TestArchiveAndBackfill:
         _, rows = _read_rows(archived)
         webm = Path(rows[0]["Compressed Path"])
         assert rows[0]["Compressed AAC Path"] == ""
+        stamp = webm.stat().st_mtime_ns
+        assert handle_archive(ArchiveRequest(csv=loudness, no_symlink=True)) == 0
+        assert webm.stat().st_mtime_ns == stamp
         assert not webm.with_suffix(".m4a").exists()
 
         request = ArchiveRequest(csv=loudness, no_symlink=True, backfill_aac=True)
@@ -1073,7 +1083,7 @@ class TestArchiveAndBackfill:
         broken.write_bytes(b"not audio at all")
         loudness = tmp_path / "audio_catalog_20260101_000000_loudness.csv"
         loudness.write_text(
-            f"Hash,Full Path,Duration\n{fixture_audio_hash(good)},{good},00:00:03\n{'e' * 64},{broken},00:00:03\n",
+            f"Hash,Full Path,Duration\n{'d' * 64},{good},00:00:03\n{'e' * 64},{broken},00:00:03\n",
             encoding="utf-8",
         )
 
@@ -1082,7 +1092,7 @@ class TestArchiveAndBackfill:
         )
         assert handle_archive(request) == EXIT_ROWS_SKIPPED
         _, rows = _read_rows(loudness.with_name(f"{loudness.stem}_archived.csv"))
-        assert [row["Hash"] for row in rows] == [fixture_audio_hash(good)]
+        assert [row["Hash"] for row in rows] == ["d" * 64]
 
 
 class TestBackfillSafety:

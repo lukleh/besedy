@@ -39,7 +39,7 @@ from besedy.lib.audio.types import (
     SkippedEntry,
     format_size,
 )
-from tests.helpers.audio import create_tone_wav, fixture_audio_hash
+from tests.helpers.audio import create_tone_wav
 from tests.helpers.transcript import SAMPLE_AUDIO_HASH
 
 
@@ -569,7 +569,7 @@ class TestStageAudioFilesIntegration:
 
         measurements = analyze_audio_file(wav_with_tone)
         row = CsvAudioRow(
-            audio_hash=fixture_audio_hash(wav_with_tone),
+            audio_hash="a" * 64,
             full_path=str(wav_with_tone),
             duration_seconds=1.0,
             integrated_loudness_lufs=measurements.integrated_loudness_lufs,

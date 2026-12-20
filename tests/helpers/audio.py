@@ -235,12 +235,3 @@ def create_speech_like_wav(
         wav_file.writeframes(b"".join(samples))
 
     return path
-
-
-def fixture_audio_hash(source: Path) -> str:
-    """Derive a real catalog identity for a synthetic recording."""
-    from besedy.lib.catalog.manager import audio_content_sha256sum
-
-    digest = audio_content_sha256sum(source)
-    assert digest is not None
-    return digest

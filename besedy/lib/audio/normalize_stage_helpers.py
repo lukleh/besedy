@@ -42,7 +42,6 @@ from besedy.lib.audio.types import (
     PreparedEntry,
     SkippedEntry,
 )
-from besedy.lib.catalog.verified_source import verified_source
 from besedy.lib.data.atomic_io import atomic_path
 from besedy.lib.subprocess_utils import safe_decode
 from besedy.lib.workflow.common import CsvAudioRow
@@ -159,12 +158,11 @@ def _convert_stage_audio(
     temp_wav = Path(temp_path_str)
     os.close(temp_fd)
 
-    try:
-        with verified_source(source, row.audio_hash, ffmpeg_binary) as snapshot:
-            ok, decode_error = decode_to_temp_wav(snapshot, temp_wav, ffmpeg_binary=ffmpeg_binary)
-    except BaseException:
-        temp_wav.unlink(missing_ok=True)
-        raise
+    ok, decode_error = decode_to_temp_wav(
+        source,
+        temp_wav,
+        ffmpeg_binary=ffmpeg_binary,
+    )
     if not ok:
         messages.append(
             ConversionLogMessage(
