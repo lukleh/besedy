@@ -9,7 +9,10 @@ import pytest
 
 from besedy.commands.catalog.archive_ffmpeg import analyze_loudness as analyze_archive_loudness
 from besedy.lib.audio.processing import (
+    ADECLIP_FILTER,
+    MONO_DOWNMIX_FILTER,
     LoudnessMeasurement,
+    loudnorm_filter,
     normalization_filter,
     parse_loudnorm_output,
     resolve_audio_executable,
@@ -73,14 +76,16 @@ def test_duration_floor_accepts_codec_rounding_for_short_audio():
     validate_audio_duration(102, 100)
 
 
-@pytest.mark.integration
-@pytest.mark.parametrize("linear", [True, False])
-def test_shared_filter_and_measurement_work_with_real_ffmpeg(tmp_path, require_ffmpeg, linear):
-    source = create_tone_wav(tmp_path / "source.wav", duration_seconds=3, amplitude=0.02)
-    values, error = analyze_archive_loudness(source, "ffmpeg")
-    assert error is None
-    assert values is not None
-    output = tmp_path / "normalized.wav"
+def test_measurement_and_normalization_both_work_on_the_mono_mix():
+    assert loudnorm_filter(print_json=True).startswith(f"{MONO_DOWNMIX_FILTER},loudnorm=")
+    chain = normalization_filter(
+        LoudnessMeasurement.from_mapping(measurement()), apply_declipping=True
+    ).split(",")
+    assert chain[:2] == [ADECLIP_FILTER, MONO_DOWNMIX_FILTER]
+    assert chain[2].startswith("loudnorm=") and chain[2].endswith(":linear=true")
+
+
+def _normalize(source, values, output, codec):
     subprocess.run(
         [
             "ffmpeg",
@@ -92,21 +97,43 @@ def test_shared_filter_and_measurement_work_with_real_ffmpeg(tmp_path, require_f
             "-i",
             str(source),
             "-af",
-            normalization_filter(LoudnessMeasurement.from_mapping(values), linear=linear),
+            normalization_filter(LoudnessMeasurement.from_mapping(values)),
             "-ac",
             "1",
             "-ar",
             "16000",
             "-c:a",
-            "pcm_s16le",
+            codec,
             str(output),
         ],
         check=True,
     )
-    validate_staged_wav(output, 3)
-    metrics, error = analyze_loudness(output)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("channels", [1, 2])
+def test_mono_output_reaches_target_whatever_the_source_and_sample_format(
+    tmp_path, require_ffmpeg, channels
+):
+    """Stereo used to land 3 dB low as 16-bit and the float mix 3 dB above it."""
+    source = create_tone_wav(
+        tmp_path / "source.wav", duration_seconds=3, amplitude=0.02, channels=channels
+    )
+    values, error = analyze_archive_loudness(source, "ffmpeg")
     assert error is None
-    assert abs(float(metrics["integrated_loudness_lufs"] or "nan") - -16) < 0.3
+    assert values is not None
+    integer = tmp_path / "integer.wav"
+    floating = tmp_path / "float.wav"
+    _normalize(source, values, integer, "pcm_s16le")
+    _normalize(source, values, floating, "pcm_f32le")
+    validate_staged_wav(integer, 3)
+    loudness = []
+    for output in (integer, floating):
+        metrics, error = analyze_loudness(output)
+        assert error is None
+        loudness.append(float(metrics["integrated_loudness_lufs"] or "nan"))
+    assert abs(loudness[0] - -16) < 0.3
+    assert abs(loudness[1] - loudness[0]) < 0.1
 
 
 @pytest.mark.integration

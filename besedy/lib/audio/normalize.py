@@ -74,7 +74,6 @@ def stage_audio_files(
     analysis_ffprobe: str,
     continue_on_error: bool,
     reuse_existing: bool = False,
-    aggressive_normalization: bool = True,
     verbose: bool = False,
     protected: Mapping[Path, ProtectedStagedAudio] | None = None,
 ) -> tuple[list[PreparedEntry], list[SkippedEntry]]:
@@ -255,7 +254,6 @@ def stage_audio_files(
                         analysis_ffmpeg_bin=analysis_ffmpeg_bin,
                         analysis_ffprobe_bin=analysis_ffprobe_bin,
                         continue_on_error=continue_on_error,
-                        aggressive_normalization=aggressive_normalization,
                         log_notice_state=notice_state,
                     )
                     for item in conversions

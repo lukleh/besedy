@@ -386,7 +386,6 @@ def test_migrated_legacy_manifest_runs_real_aac_backfill(tmp_path: Path, require
         webm,
         format="opus",
         quality="low",
-        stereo=False,
         ffmpeg_binary="ffmpeg",
         ffprobe_binary="ffprobe",
         use_fdk=False,

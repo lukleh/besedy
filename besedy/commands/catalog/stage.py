@@ -33,7 +33,6 @@ class StageAudioRequest:
     output_dir: Path | None = None
     overwrite: bool = False
     skip_audio_analysis: bool = False
-    no_aggressive_normalization: bool = False
     continue_on_error: bool = False
     verbose: bool = False
     limit: int | None = None
@@ -53,7 +52,6 @@ class StageAudioRequest:
             output_dir=getattr(args, "output_dir", None),
             overwrite=bool(getattr(args, "overwrite", False)),
             skip_audio_analysis=bool(getattr(args, "skip_audio_analysis", False)),
-            no_aggressive_normalization=bool(getattr(args, "no_aggressive_normalization", False)),
             continue_on_error=bool(getattr(args, "continue_on_error", False)),
             verbose=bool(getattr(args, "verbose", False)),
             limit=getattr(args, "limit", None),
@@ -104,11 +102,6 @@ Example:
         "--skip-audio-analysis",
         action="store_true",
         help="Skip verification of staged files after conversion. Faster but won't detect conversion errors.",
-    )
-    parser.add_argument(
-        "--no-aggressive-normalization",
-        action="store_true",
-        help="Disable compression fallback. By default, if simple gain adjustment can't reach target loudness, dynamic range compression is applied. This flag forces linear-only normalization.",
     )
     parser.add_argument(
         "--continue-on-error",
@@ -261,7 +254,6 @@ def handle_stage_audio(
                     analysis_ffprobe=str(request.ffprobe_binary),
                     continue_on_error=request.continue_on_error,
                     reuse_existing=reuse_existing,
-                    aggressive_normalization=not request.no_aggressive_normalization,
                     verbose=request.verbose,
                 )
             finally:

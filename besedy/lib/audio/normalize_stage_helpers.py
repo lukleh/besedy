@@ -21,7 +21,6 @@ from besedy.lib.audio.processing import (
     LoudnessMeasurement,
     duration_tolerance_seconds,
     normalization_filter,
-    parse_loudnorm_output,
 )
 from besedy.lib.audio.processing import (
     validate_staged_wav as _validate_staged_wav,
@@ -29,7 +28,6 @@ from besedy.lib.audio.processing import (
 from besedy.lib.audio.quality import (
     AudioQualityMetrics,
     analyze_audio_file,
-    determine_needs_normalization,
     needs_declipping,
 )
 from besedy.lib.audio.types import (
@@ -104,7 +102,6 @@ def run_stage_conversion(
     analysis_ffmpeg_bin: str,
     analysis_ffprobe_bin: str,
     continue_on_error: bool,
-    aggressive_normalization: bool,
     log_notice_state: ConversionLogNoticeState,
 ) -> ConversionResult:
     """Publish a staged WAV only after conversion and validation succeed."""
@@ -118,7 +115,6 @@ def run_stage_conversion(
                 analysis_ffmpeg_bin=analysis_ffmpeg_bin,
                 analysis_ffprobe_bin=analysis_ffprobe_bin,
                 continue_on_error=continue_on_error,
-                aggressive_normalization=aggressive_normalization,
                 log_notice_state=log_notice_state,
             )
             if result.prepared is None:
@@ -145,10 +141,9 @@ def _convert_stage_audio(
     analysis_ffmpeg_bin: str,
     analysis_ffprobe_bin: str,
     continue_on_error: bool,
-    aggressive_normalization: bool,
     log_notice_state: ConversionLogNoticeState,
 ) -> ConversionResult:
-    """Convert into an unpublished candidate, keeping a valid linear fallback."""
+    """Convert into an unpublished candidate."""
 
     _index, row, source, staged_path, duration_seconds = item
     effective_duration = duration_seconds
@@ -533,104 +528,6 @@ def _convert_stage_audio(
             log_lines.append(f"AsyncFilterUsed: {'yes' if uses_async_filter else 'no'}")
             if retry_without_async_triggered and not uses_async_filter:
                 log_lines.append("AsyncFallback: yes")
-
-            needs_compression_retry = False
-            if aggressive_normalization and normalized and has_norm_data:
-                try:
-                    lufs_check_cmd = [
-                        ffmpeg_binary,
-                        "-nostdin",
-                        "-hide_banner",
-                        "-i",
-                        str(staged_path),
-                        "-af",
-                        "loudnorm=print_format=json",
-                        "-f",
-                        "null",
-                        "-",
-                    ]
-                    lufs_result = subprocess.run(
-                        lufs_check_cmd,
-                        capture_output=True,
-                        timeout=None,
-                    )
-                    lufs_stderr = safe_decode(lufs_result.stderr)
-
-                    measured_lufs = parse_loudnorm_output(lufs_stderr).get("input_i")
-                    if measured_lufs and determine_needs_normalization(measured_lufs) == "yes":
-                        needs_compression_retry = True
-                        messages.append(
-                            ConversionLogMessage(
-                                f"[stage_audio_files] linear normalization achieved "
-                                f"{measured_lufs} LUFS (target: -20 to -12), retrying "
-                                f"with compression (linear=false)"
-                            )
-                        )
-                except Exception as check_exc:
-                    messages.append(
-                        ConversionLogMessage(
-                            f"[stage_audio_files] LUFS check failed for {staged_path}: {check_exc}",
-                            is_error=True,
-                        )
-                    )
-
-            if needs_compression_retry:
-                compression_filter = normalization_filter(
-                    measurement, apply_declipping=apply_declipping, linear=False
-                )
-
-                retry_cmd = [
-                    ffmpeg_binary,
-                    "-nostdin",
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-y",
-                    "-i",
-                    str(input_for_normalization),
-                    "-vn",
-                    "-af",
-                    compression_filter,
-                    "-ac",
-                    str(TARGET_CHANNELS),
-                    "-ar",
-                    str(config.audio.sample_rate),
-                    "-c:a",
-                    "pcm_s16le",
-                    "-f",
-                    "wav",
-                    str(staged_path),
-                ]
-
-                try:
-                    with atomic_path(staged_path, follow_symlinks=False) as retry_path:
-                        retry_cmd[-1] = str(retry_path)
-                        messages.append(
-                            ConversionLogMessage(
-                                "[stage_audio_files] compression retry command: "
-                                f"{shlex.join(retry_cmd)}"
-                            )
-                        )
-                        retry_result = subprocess.run(retry_cmd, capture_output=True)
-                        if retry_result.returncode != 0:
-                            raise RuntimeError(safe_decode(retry_result.stderr)[:100])
-                        _validate_staged_wav(retry_path, effective_duration)
-                except (OSError, RuntimeError, ValueError, wave.Error, EOFError) as retry_exc:
-                    messages.append(
-                        ConversionLogMessage(
-                            f"[stage_audio_files] compression retry failed for {source}, "
-                            f"keeping linear-normalized result: {retry_exc}",
-                            is_error=True,
-                        )
-                    )
-                    log_lines.append("CompressionRetry: failed (kept linear result)")
-                else:
-                    messages.append(
-                        ConversionLogMessage(
-                            f"[stage_audio_files] compression retry succeeded for {source}"
-                        )
-                    )
-                    log_lines.append("CompressionRetry: yes")
 
             analysis_metrics: AudioQualityMetrics | None = None
             file_size_bytes = 0

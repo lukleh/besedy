@@ -370,7 +370,6 @@ def handle_run_pipeline(args: argparse.Namespace) -> int:
         csv=loudness_csv,  # Use loudness CSV (has needs_normalization column)
         output_dir=None,  # Use default from audio_artifacts_dir
         skip_audio_analysis=False,  # Include audio analysis by default
-        no_aggressive_normalization=False,
         continue_on_error=True,  # Always continue within stage-audio
         limit=None,
         ffprobe_binary="ffprobe",
@@ -398,7 +397,6 @@ def handle_run_pipeline(args: argparse.Namespace) -> int:
         output_dir=None,  # Use default (audio_archive/)
         format="opus",
         quality="medium",
-        stereo=False,  # mono
         parallel=None,
         overwrite=False,  # Don't overwrite existing
         continue_on_error=True,

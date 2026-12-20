@@ -50,59 +50,6 @@ def conversion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     return source, staged, previous
 
 
-@pytest.mark.parametrize("retry_result", ["failed", "truncated", "empty", "short", "success"])
-def test_compression_retry_preserves_linear_output_until_validated(
-    conversion, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, retry_result: str
-) -> None:
-    source, staged, previous = conversion
-    linear = create_silent_wav(tmp_path / "linear.wav").read_bytes()
-    compressed = create_tone_wav(tmp_path / "compressed.wav", amplitude=0.3).read_bytes()
-    destinations: list[Path] = []
-
-    def run(cmd, **_kwargs):
-        assert staged.read_bytes() == previous
-        if "loudnorm=print_format=json" in cmd:
-            return subprocess.CompletedProcess(cmd, 0, b"", b'{\n"input_i": "-28"\n}')
-        output = Path(cmd[-1])
-        assert output != staged
-        destinations.append(output)
-        if any("linear=false" in arg for arg in cmd):
-            if retry_result == "failed":
-                output.write_bytes(b"partially overwritten retry")
-                return subprocess.CompletedProcess(cmd, 1, b"", b"encoder failed")
-            if retry_result == "truncated":
-                output.write_bytes(compressed[:-2])
-            elif retry_result == "empty":
-                create_silent_wav(output, duration_seconds=0)
-            elif retry_result == "short":
-                create_silent_wav(output, duration_seconds=0.2)
-            else:
-                output.write_bytes(compressed)
-        else:
-            output.write_bytes(linear)
-        return subprocess.CompletedProcess(cmd, 0, b"", b"")
-
-    monkeypatch.setattr(stage_helpers.subprocess, "run", run)
-
-    result = stage_helpers.run_stage_conversion(
-        (1, _row(source), source, staged, 1.0),
-        ffmpeg_binary="ffmpeg",
-        include_audio_analysis=False,
-        analysis_ffmpeg_bin="ffmpeg",
-        analysis_ffprobe_bin="ffprobe",
-        continue_on_error=True,
-        aggressive_normalization=True,
-        log_notice_state=stage_helpers.ConversionLogNoticeState(None),
-    )
-
-    assert result.prepared is not None
-    assert result.prepared.staged == staged
-    assert result.skipped is None
-    assert staged.read_bytes() == (compressed if retry_result == "success" else linear)
-    assert len(set(destinations)) == 2
-    assert list(tmp_path.glob(".besedy-tmp-*")) == []
-
-
 @pytest.mark.parametrize("failure", ["encoding", "invalid_output", "interruption"])
 def test_overwrite_keeps_previous_audio_when_conversion_fails(
     conversion, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
@@ -129,7 +76,6 @@ def test_overwrite_keeps_previous_audio_when_conversion_fails(
             "analysis_ffprobe": "ffprobe",
             "continue_on_error": True,
             "reuse_existing": False,
-            "aggressive_normalization": False,
             "protected": {},
         }
         if failure == "interruption":
@@ -172,7 +118,6 @@ def test_overwrite_replaces_staged_symlink_without_changing_its_target(
         analysis_ffmpeg_bin="ffmpeg",
         analysis_ffprobe_bin="ffprobe",
         continue_on_error=True,
-        aggressive_normalization=False,
         log_notice_state=stage_helpers.ConversionLogNoticeState(None),
     )
 

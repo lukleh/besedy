@@ -130,7 +130,6 @@ def build_opus_command(
     measured: dict[str, str],
     bitrate: int,
     sample_rate: int,
-    stereo: bool,
     ffmpeg_binary: str,
     apply_declipping: bool = False,
 ) -> list[str]:
@@ -150,7 +149,7 @@ def build_opus_command(
         "-ar",
         str(sample_rate),
         "-ac",
-        "2" if stereo else "1",
+        "1",
         "-c:a",
         "libopus",
         "-b:a",
@@ -171,7 +170,6 @@ def build_m4a_command(
     measured: dict[str, str],
     vbr_mode: int,
     sample_rate: int,
-    stereo: bool,
     ffmpeg_binary: str,
     use_fdk: bool,
     apply_declipping: bool = False,
@@ -192,7 +190,7 @@ def build_m4a_command(
         "-ar",
         str(sample_rate),
         "-ac",
-        "2" if stereo else "1",
+        "1",
     ]
 
     if use_fdk:

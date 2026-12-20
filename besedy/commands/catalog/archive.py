@@ -161,7 +161,6 @@ class ArchiveRequest:
     format: str = "opus"
     quality: str = "low"
     bitrate: int | None = None
-    stereo: bool = False
     limit: int | None = None
     continue_on_error: bool = False
     overwrite: bool = False
@@ -187,7 +186,6 @@ class ArchiveRequest:
             format=getattr(args, "format", "opus"),
             quality=getattr(args, "quality", "low"),
             bitrate=getattr(args, "bitrate", None),
-            stereo=bool(getattr(args, "stereo", False)),
             limit=getattr(args, "limit", None),
             continue_on_error=bool(getattr(args, "continue_on_error", False)),
             overwrite=bool(getattr(args, "overwrite", False)),
@@ -485,7 +483,6 @@ def _encode_m4a(
     output_path: Path,
     *,
     vbr_mode: int,
-    stereo: bool,
     ffmpeg_binary: str,
     use_fdk: bool,
 ) -> str | None:
@@ -497,7 +494,6 @@ def _encode_m4a(
         prepared.measured,
         vbr_mode,
         prepared.capped_sample_rate,
-        stereo,
         ffmpeg_binary,
         use_fdk,
         apply_declipping=prepared.apply_declipping,
@@ -531,7 +527,6 @@ def compress_audio_file(
     *,
     format: str,
     quality: str,
-    stereo: bool,
     ffmpeg_binary: str,
     ffprobe_binary: str,
     use_fdk: bool,
@@ -580,7 +575,6 @@ def compress_audio_file(
                     prepared.measured,
                     effective_bitrate,
                     effective_sample_rate,
-                    stereo,
                     ffmpeg_binary,
                     apply_declipping=prepared.apply_declipping,
                 )
@@ -591,7 +585,6 @@ def compress_audio_file(
                     prepared,
                     candidate,
                     vbr_mode=vbr_mode,
-                    stereo=stereo,
                     ffmpeg_binary=ffmpeg_binary,
                     use_fdk=use_fdk,
                 )
@@ -613,8 +606,7 @@ def compress_audio_file(
                             prepared,
                             aac_candidate,
                             vbr_mode=AAC_COPY_VBR_MODE,
-                            stereo=stereo,
-                            ffmpeg_binary=ffmpeg_binary,
+                                    ffmpeg_binary=ffmpeg_binary,
                             use_fdk=use_fdk,
                         )
                         if aac_error:
@@ -679,7 +671,6 @@ def backfill_aac_copy(
     row: CsvAudioRow,
     compressed_path: Path,
     *,
-    stereo: bool,
     ffmpeg_binary: str,
     ffprobe_binary: str,
     use_fdk: bool,
@@ -716,7 +707,6 @@ def backfill_aac_copy(
                 prepared,
                 candidate,
                 vbr_mode=AAC_COPY_VBR_MODE,
-                stereo=stereo,
                 ffmpeg_binary=ffmpeg_binary,
                 use_fdk=use_fdk,
             )
@@ -932,11 +922,6 @@ Example:
         help="Custom bitrate in kbps. Overrides --quality. Common values: 32 (speech), 64 (high-quality speech), 96+ (music).",
     )
     parser.add_argument(
-        "--stereo",
-        action="store_true",
-        help="Preserve stereo channels. By default, converts to mono (halves file size, fine for speech).",
-    )
-    parser.add_argument(
         "--limit",
         type=int,
         default=None,
@@ -1142,7 +1127,6 @@ def _run_backfill_jobs(
                 backfill_aac_copy,
                 row,
                 compressed_path,
-                stereo=request.stereo,
                 ffmpeg_binary=ffmpeg_binary,
                 ffprobe_binary=ffprobe_binary,
                 use_fdk=use_fdk,
@@ -1357,7 +1341,6 @@ def handle_archive(
         print(f"  (Skipping {skipped_count} already archived)")
     print(f"  Format: {request.format} ({extension})")
     print(f"  Quality: {request.quality}")
-    print(f"  Channels: {'stereo' if request.stereo else 'mono'}")
     if request.format == "opus":
         print(f"  AAC copy: {'yes' if write_aac_copy else 'no'}")
     print(f"  Output: {output_dir}")
@@ -1406,8 +1389,7 @@ def handle_archive(
                         output_path,
                         format=request.format,
                         quality=request.quality,
-                        stereo=request.stereo,
-                        ffmpeg_binary=ffmpeg_binary,
+                                ffmpeg_binary=ffmpeg_binary,
                         ffprobe_binary=ffprobe_binary,
                         use_fdk=use_fdk,
                         force=request.overwrite or force_existing,

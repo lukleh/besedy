@@ -14,6 +14,11 @@ from besedy.core.paths import validate_mono_wav_16k
 
 ADECLIP_FILTER = "adeclip=window=55:overlap=75:arorder=8:threshold=10:method=a"
 ARESAMPLE_FILTER = "aresample=async=1:first_pts=0"
+# Every published file is mono, so loudness is measured and normalized on the
+# mono mix. Pinning double samples fixes the mix at 0.707 x (L + R); left to
+# format negotiation, FFmpeg mixes 0.5 x (L + R) for integer outputs and
+# 0.707 x (L + R) for float ones, 3 dB apart. Mono input passes unchanged.
+MONO_DOWNMIX_FILTER = "aformat=sample_fmts=dbl:channel_layouts=mono"
 # Speech target/headroom and the allowed linear-normalization range.
 LOUDNESS_TARGET_LUFS = -16
 LOUDNESS_RANGE_LU = 11
@@ -86,19 +91,19 @@ def loudnorm_filter(
     target_lufs: float = LOUDNESS_TARGET_LUFS,
     loudness_range_lu: float = LOUDNESS_RANGE_LU,
     true_peak_dbtp: float = TRUE_PEAK_TARGET_DBTP,
-    linear: bool = True,
     print_json: bool = False,
 ) -> str:
+    """Measure or normalize the mono mix; see MONO_DOWNMIX_FILTER."""
     expression = f"loudnorm=I={target_lufs}:LRA={loudness_range_lu}:tp={true_peak_dbtp}"
     if measurement:
         expression += (
             f":measured_I={measurement.input_i}:measured_LRA={measurement.input_lra}"
             f":measured_tp={measurement.input_tp}:measured_thresh={measurement.input_thresh}"
-            f":offset={measurement.target_offset}:linear={'true' if linear else 'false'}"
+            f":offset={measurement.target_offset}:linear=true"
         )
     if print_json:
         expression += ":print_format=json"
-    return expression
+    return f"{MONO_DOWNMIX_FILTER},{expression}"
 
 
 def normalization_filter(
@@ -106,11 +111,10 @@ def normalization_filter(
     *,
     apply_declipping: bool = False,
     async_resample: bool = True,
-    linear: bool = True,
 ) -> str:
     components = [ADECLIP_FILTER] if apply_declipping else []
     if measurement:
-        components.append(loudnorm_filter(measurement, linear=linear))
+        components.append(loudnorm_filter(measurement))
     if async_resample:
         components.append(ARESAMPLE_FILTER)
     return ",".join(components)
