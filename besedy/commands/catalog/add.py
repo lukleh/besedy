@@ -157,7 +157,7 @@ def handle_add(args: argparse.Namespace) -> int:
             if full_path and value not in hash_to_original_path:
                 hash_to_original_path[value] = full_path
 
-    # Load existing duplicates CSV to skip already-known duplicates
+    # Duplicate reports always use UTF-8. --encoding applies to the primary CSV.
     existing_duplicate_paths: set[str] = set()
     existing_duplicate_rows: list[dict[str, str]] = []
     duplicates_csv_path = catalog_path.with_name(catalog_path.stem + "_duplicates.csv")
@@ -166,7 +166,7 @@ def handle_add(args: argparse.Namespace) -> int:
         return 1
     if duplicates_csv_path.is_file():
         try:
-            dup_columns, dup_rows = load_csv(duplicates_csv_path, encoding=args.encoding)
+            dup_columns, dup_rows = load_csv(duplicates_csv_path, encoding="utf-8")
             require_csv_columns(dup_columns, DUPLICATES_CSV_COLUMNS, path=duplicates_csv_path)
             existing_duplicate_rows = dup_rows
             for row in dup_rows:
@@ -342,14 +342,16 @@ def handle_add(args: argparse.Namespace) -> int:
                 }
                 if any(r.hash not in hash_to_original_path for r in result.duplicate_records):
                     print(
-                        "Catalog originals changed during scan; retry catalog add.",
+                        "Catalog originals changed during scan. "
+                        f"Primary rows already appended: {len(result.new_records)}. "
+                        "Retry catalog add to refresh duplicates.",
                         file=sys.stderr,
                     )
                     return 1
                 existing_duplicate_rows = []
                 if duplicates_csv_path.is_file():
                     existing_columns, existing_duplicate_rows = load_csv(
-                        duplicates_csv_path, encoding=args.encoding
+                        duplicates_csv_path, encoding="utf-8"
                     )
                     require_csv_columns(
                         existing_columns, DUPLICATES_CSV_COLUMNS, path=duplicates_csv_path
@@ -368,8 +370,8 @@ def handle_add(args: argparse.Namespace) -> int:
                             pending, result.new_records, hash_to_original_path, temp_dup_path
                         )
                         if existing_duplicate_rows:
-                            _, new_rows = load_csv(temp_dup_path, encoding=args.encoding)
-                            with temp_dup_path.open("w", newline="", encoding=args.encoding) as f:
+                            _, new_rows = load_csv(temp_dup_path, encoding="utf-8")
+                            with temp_dup_path.open("w", newline="", encoding="utf-8") as f:
                                 writer = csv.DictWriter(f, fieldnames=DUPLICATES_CSV_COLUMNS)
                                 writer.writeheader()
                                 writer.writerows(existing_duplicate_rows)

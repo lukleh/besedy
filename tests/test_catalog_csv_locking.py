@@ -179,6 +179,17 @@ def test_overlapping_adds_recheck_hashes_and_duplicate_paths(tmp_path, monkeypat
     assert duplicate["Original Path"] == _row(NEW)["Full Path"]
     assert duplicate["Duplicate Path"] == str(source)
 
+    # The catalog is ASCII-compatible, but duplicate reports always use UTF-8.
+    args.encoding = "ascii"
+    for filename in ("příliš.wav", "žluťoučký.wav"):
+        source = tmp_path / filename
+        source.touch()
+        assert add.handle_add(args) == 0
+    with (tmp_path / "catalog_duplicates.csv").open(encoding="utf-8") as handle:
+        assert [Path(row["Duplicate Path"]).name for row in csv.DictReader(handle)] == [
+            "copy.wav", "příliš.wav", "žluťoučký.wav"
+        ]
+
 
 def test_duplicate_only_scan_does_not_restore_removed_hash(tmp_path, monkeypatch):
     from besedy.commands.catalog import add
