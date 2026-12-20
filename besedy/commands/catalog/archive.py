@@ -1076,7 +1076,7 @@ def _select_backfill_jobs(
         # Only Opus archives (.webm) get a copy; never replace an .m4a archive.
         if not audio_hash or not compressed or Path(compressed).suffix != ".webm":
             continue
-        if (manifest_row.get("Format") or "opus") != "opus":
+        if (manifest_row.get("Format") or "opus").strip().lower() != "opus":
             continue
         # A resumed --overwrite run can list a hash twice; encoding it twice
         # at once would have two ffmpeg processes write the same file.

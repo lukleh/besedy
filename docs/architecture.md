@@ -187,6 +187,19 @@ Audio normalization (staging) is a separate step from transcription/diarization.
 
 **Trade-offs:** Requires disk space for staged audio. Extra pipeline step vs. direct processing.
 
+**Temporary storage.** Before measuring loudness, staging, archiving or
+backfilling AAC, each active worker copies its source into a private temporary
+directory and verifies the decoded audio hash against the catalog. This adds
+one decode per conversion. Budget space for one full source copy per worker.
+For staging and archiving, also allow for a 16-bit PCM WAV at the source sample
+rate and channel count (about 691 MB per hour for 48 kHz stereo).
+
+For large batches, point `TMPDIR` at a writable disk-backed directory before
+starting the CLI or ingest worker, especially if `/tmp` uses RAM. Concurrency
+defaults to the available logical CPUs. Use `--parallel` to limit workers on
+`catalog loudness` and `catalog archive`, including `--backfill-aac`.
+Staging uses the available CPU count directly.
+
 ### 3. EBU R128 Loudness Normalization
 
 Staged audio is normalized to -16 LUFS (EBU R128), acceptable range -20 to -12 LUFS.

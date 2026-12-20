@@ -25,7 +25,7 @@ def aac_copy_present(row: Mapping[str, str]) -> bool:
 
 def archive_outputs_present(row: Mapping[str, str], *, require_aac: bool = False) -> bool:
     """An M4A primary already supplies AAC. Opus can have a separate copy."""
-    if row.get("Format") == "m4a":
+    if (row.get("Format") or "").strip().lower() == "m4a":
         return _matches_output(row, "Compressed", mp4=True)
     return _matches_output(row, "Compressed", mp4=False) and (
         not require_aac or aac_copy_present(row)
