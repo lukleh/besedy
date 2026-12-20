@@ -1,6 +1,12 @@
 import type { MetadataRoute } from "next";
 import { PWA_LAUNCH_PARAM, PWA_LAUNCH_VALUE } from "@/lib/pwa/last-route";
 
+// Chrome on Android never re-downloads an installed app's icons to look for
+// changes: it updates the home-screen icon only when an icon URL changes.
+// Bump this whenever the icon files change.
+const ICON_VERSION = "2";
+const iconUrl = (path: string) => `${path}?v=${ICON_VERSION}`;
+
 export default function manifest(): MetadataRoute.Manifest {
   let relatedAppId: string | undefined;
   const baseUrl =
@@ -29,17 +35,17 @@ export default function manifest(): MetadataRoute.Manifest {
     orientation: "portrait-primary",
     icons: [
       {
-        src: "/icon-192.png",
+        src: iconUrl("/icon-192.png"),
         sizes: "192x192",
         type: "image/png",
       },
       {
-        src: "/icon-512.png",
+        src: iconUrl("/icon-512.png"),
         sizes: "512x512",
         type: "image/png",
       },
       {
-        src: "/icon-maskable-512.png",
+        src: iconUrl("/icon-maskable-512.png"),
         sizes: "512x512",
         type: "image/png",
         purpose: "maskable",
@@ -51,7 +57,7 @@ export default function manifest(): MetadataRoute.Manifest {
         url: "/catalog",
         icons: [
           {
-            src: "/icon-96.png",
+            src: iconUrl("/icon-96.png"),
             sizes: "96x96",
             type: "image/png",
           },
