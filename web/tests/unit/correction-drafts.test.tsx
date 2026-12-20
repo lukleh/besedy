@@ -66,3 +66,13 @@ it("does not overwrite unread shared drafts when storage access fails", () => {
   expect(tab.result.current.drafts.two.comment).toBe("in memory");
   expect(openTab().result.current.drafts.one.comment).toBe("existing");
 });
+
+it("keeps an unprototyped draft map before and after edits and reload", () => {
+  const tab = openTab();
+  expect(Object.getPrototypeOf(tab.result.current.drafts)).toBeNull();
+  act(() => tab.result.current.setComment("__proto__", "draft"));
+  expect(Object.getPrototypeOf(tab.result.current.drafts)).toBeNull();
+  const restored = openTab().result.current.drafts;
+  expect(Object.getPrototypeOf(restored)).toBeNull();
+  expect(restored["__proto__"].comment).toBe("draft");
+});
