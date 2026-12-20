@@ -15,6 +15,7 @@ from pathlib import Path
 
 from prefect import flow, task
 
+from besedy.lib.catalog.manager import load_csv, resolve_hash_column
 from besedy.lib.catalog.remover import normalize_audio_hash
 from besedy.lib.internal_ingest_client import IngestCompletionStatus, IngestProgressReport
 from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED
@@ -31,6 +32,32 @@ from .ingest_recording import (
     resolve_ingest_paths,
     run_catalog_cli,
 )
+
+
+def _check_removal_owner(paths: IngestPaths, audio_hash: str) -> None:
+    """Check every matching primary row under the catalog ingest lock.
+
+    A failed intake can have a hash before catalog add. A later successful
+    upload of those bytes owns its own source and all shared hash artifacts.
+    No primary row is valid on a retry after catalog removal already succeeded.
+    """
+    columns, rows = load_csv(paths.catalog_csv, encoding="utf-8")
+    hash_column = resolve_hash_column(columns, paths.catalog_csv)
+    accepted = paths.accepted_dir.resolve()
+    for row in rows:
+        if (row.get(hash_column) or "").strip().lower() != audio_hash:
+            continue
+        source = Path((row.get("Full Path") or "").strip()).expanduser()
+        if (
+            not source.is_absolute()
+            or paths.accepted_dir.is_symlink()
+            or source.is_symlink()
+            or source.parent.resolve() != accepted
+        ):
+            raise IngestFlowError(
+                "The catalog source does not belong to this intake. Nothing was removed.",
+                error_code="removal_owner_mismatch",
+            )
 
 
 @task
@@ -98,6 +125,7 @@ def remove_recording_flow(
 
     with catalog_ingest_lock(paths.lock_path):
         try:
+            _check_removal_owner(paths, audio_hash)
             remove_recording_artifacts(str(paths.catalog_csv), audio_hash, paths.intake_id)
             warning = refresh_derived_stores(str(paths.catalog_csv), paths.intake_id)
             remove_intake_dirs(_intake_dirs(paths))

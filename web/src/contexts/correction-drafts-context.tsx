@@ -26,29 +26,14 @@ interface CorrectionDraftsContextValue {
 
 const CorrectionDraftsContext = createContext<CorrectionDraftsContextValue | undefined>(undefined);
 
-function readDrafts(key: string): Drafts {
+function readDrafts(key: string): Drafts | undefined {
   try {
     const parsed = draftsSchema.safeParse(JSON.parse(localStorage.getItem(key) ?? "{}"));
     return parsed.success ? parsed.data : {};
-  } catch {
-    return {};
+  } catch (error) {
+    // Don't overwrite another tab's drafts when storage is inaccessible.
+    return error instanceof SyntaxError ? {} : undefined;
   }
-}
-
-function DraftPersistence({ storageKey, drafts }: { storageKey: string; drafts: Drafts }) {
-  const hasDrafts = Object.keys(drafts).length > 0;
-
-  useEffect(() => {
-    try {
-      if (hasDrafts) localStorage.setItem(storageKey, JSON.stringify(drafts));
-      else localStorage.removeItem(storageKey);
-    } catch {
-      // The app provider retains drafts across navigation even when browser
-      // storage is blocked or full; only a reload loses them then.
-    }
-  }, [drafts, hasDrafts, storageKey]);
-
-  return null;
 }
 
 /** Own drafts above route and responsive layout changes, including the storage fallback. */
@@ -60,23 +45,36 @@ export function CorrectionDraftsProvider({ children }: { children: ReactNode }) 
   }, []);
 
   const update = useCallback((key: string, spanId: string, change: (current: SpanDraft) => SpanDraft) => {
-    setScopes((scopes) => {
-      const current = scopes[key] ?? readDrafts(key);
+    function edit(current: Drafts) {
       const next = { ...current };
       const draft = change(current[spanId] ?? {});
       if (draft.text || draft.comment) next[spanId] = draft;
       else delete next[spanId];
-      return { ...scopes, [key]: next };
-    });
+      return next;
+    }
+
+    setScopes((current) => ({ ...current, [key]: edit(current[key] ?? readDrafts(key) ?? {}) }));
+
+    // Apply just this edit to the latest shared copy, including conditional clears.
+    function persist() {
+      const stored = readDrafts(key);
+      if (!stored) return;
+      const next = edit(stored);
+      if (Object.keys(next).length) localStorage.setItem(key, JSON.stringify(next));
+      else localStorage.removeItem(key);
+    }
+    try {
+      if (navigator.locks) void navigator.locks.request(key, persist).catch(() => {});
+      else persist();
+    } catch {
+      // The provider keeps edits in memory when storage is unavailable.
+    }
   }, []);
 
   const value = useMemo(() => ({ scopes, restore, update }), [scopes, restore, update]);
 
   return (
     <CorrectionDraftsContext.Provider value={value}>
-      {Object.entries(scopes).map(([key, drafts]) => (
-        <DraftPersistence key={key} storageKey={key} drafts={drafts} />
-      ))}
       {children}
     </CorrectionDraftsContext.Provider>
   );
@@ -92,7 +90,7 @@ export function useCorrectionDrafts(userId: string, workspaceId: string) {
   if (!context) throw new Error("useCorrectionDrafts must be used within a CorrectionDraftsProvider");
   const { scopes, restore, update } = context;
   const key = `besedy-correction-drafts:v1:${userId}:${workspaceId}`;
-  const storedDrafts = useMemo(() => readDrafts(key), [key]);
+  const storedDrafts = useMemo(() => readDrafts(key) ?? {}, [key]);
   const drafts = scopes[key] ?? storedDrafts;
 
   useEffect(() => {

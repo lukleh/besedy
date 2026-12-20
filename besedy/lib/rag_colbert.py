@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any
 
 from besedy.core.paths import PROJECT_ROOT, resolve_transcripts_root
-from besedy.core.symlinks import create_or_update_symlink
 from besedy.lib.rag_bundle import (
     colbert_bundle_metadata_error_message,
     resolve_colbert_bundle_artifacts,
@@ -46,9 +45,11 @@ from besedy.lib.rag_colbert_artifacts import (
     _coerce_rag_chunk,
     _coerce_token_audit,
     _index_target_paths,
+    _prune_old_bundles,
     _read_chunk_manifest,
     _read_index_meta,
     _remove_existing_path,
+    _switch_default_bundle,
     _write_chunk_manifest,
     _write_index_meta,
     _zero_token_audit,
@@ -101,6 +102,7 @@ from besedy.lib.rag_colbert_sync_support import (
     _colbert_scope_lock,
     _copy_bundle_to_staging,
     _cutover_staged_bundle,
+    _replace_explicit_bundle_dir,
     _resolve_sync_bundle_context,
     _rewrite_chunk_manifest_from_store,
     _source_state_requires_rebuild,
@@ -1028,7 +1030,7 @@ def build_colbert_index(
     )
 
     if symlink_path is not None:
-        create_or_update_symlink(symlink_path, target_dir, description="ColBERT index")
+        previous = _switch_default_bundle(exposed_index_dir=symlink_path, bundle_dir=target_dir)
         write_colbert_active_pointer(
             workflow_group_id=workflow_group_id,
             backend_key=corpus.backend_key,
@@ -1036,6 +1038,7 @@ def build_colbert_index(
             chunk_version=corpus.chunk_version,
             index_dir=exposed_index_dir,
         )
+        _prune_old_bundles(previous=previous, bundle_dir=target_dir)
     _emit_phase_complete(
         progress_callback=progress_callback,
         phase_index=6,
@@ -1177,22 +1180,32 @@ def sync_colbert_index(
                 if existing_bundle_dir is not None
                 else {}
             )
-            full_result = build_colbert_index(
-                workflow_group_id=workflow_group_id,
-                backend_key=backend_key,
-                transcripts_root=source_build.transcripts_root,
-                index_dir=index_dir,
-                colbert_model=colbert_model,
-                doc_maxlen=doc_maxlen,
-                index_bsize=index_bsize,
-                overwrite=explicit_index_dir,
-                min_chunk_tokens=min_chunk_tokens,
-                max_chunk_tokens=max_chunk_tokens,
-                overlap_tokens=overlap_tokens,
-                chunk_tokenizer_model=effective_chunk_tokenizer_model,
-                runtime=runtime,
-                progress_callback=progress_callback,
-            )
+            try:
+                full_result = build_colbert_index(
+                    workflow_group_id=workflow_group_id,
+                    backend_key=backend_key,
+                    transcripts_root=source_build.transcripts_root,
+                    index_dir=staging_dir if explicit_index_dir else None,
+                    colbert_model=colbert_model,
+                    doc_maxlen=doc_maxlen,
+                    index_bsize=index_bsize,
+                    overwrite=False,
+                    min_chunk_tokens=min_chunk_tokens,
+                    max_chunk_tokens=max_chunk_tokens,
+                    overlap_tokens=overlap_tokens,
+                    chunk_tokenizer_model=effective_chunk_tokenizer_model,
+                    runtime=runtime,
+                    progress_callback=progress_callback,
+                )
+                if explicit_index_dir:
+                    # Empty builds deliberately omit the worker index.
+                    if full_result.chunk_count:
+                        _validate_bundle_artifacts_for_sync(bundle_dir=staging_dir)
+                    _replace_explicit_bundle_dir(target_dir=exposed_index_dir, staging_dir=staging_dir)
+                    full_result = replace(full_result, index_dir=str(exposed_index_dir))
+            finally:
+                if explicit_index_dir and staging_dir.exists():
+                    _remove_existing_path(staging_dir)
             removed_hashes = 0
             if sync_mode == "bootstrap":
                 added_hashes = len(rebuild_sources)
@@ -1465,7 +1478,7 @@ def sync_colbert_index(
                 bundle_fingerprint=bundle_fingerprint,
             )
             _validate_bundle_artifacts_for_sync(bundle_dir=staging_dir)
-            _cutover_staged_bundle(
+            previous = _cutover_staged_bundle(
                 exposed_index_dir=exposed_index_dir,
                 staging_dir=staging_dir,
                 workflow_group_id=workflow_group_id,
@@ -1475,6 +1488,7 @@ def sync_colbert_index(
                 explicit_index_dir=explicit_index_dir,
             )
             cutover_complete = True
+            _prune_old_bundles(previous=previous, bundle_dir=staging_dir)
             result_meta = _read_index_meta(exposed_index_dir)
             phase_timings_seconds["activation"] = time.perf_counter() - phase_started_at
             result = _coerce_index_result_from_meta(
