@@ -559,7 +559,21 @@ def test_flow_accepts_new_recording_and_runs_cli(monkeypatch, tmp_path: Path) ->
 
 def _write_archived(paths: ingest_module.IngestPaths, hashes: list[str]) -> None:
     archived = paths.catalog_csv.with_name(f"{paths.catalog_csv.stem}_loudness_archived.csv")
-    _write_catalog(archived, hashes)
+    with archived.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["Hash", "Format", "Compressed Path", "Compressed Size (bytes)"])
+        for digest in hashes:
+            path = archived.with_name(f"{digest}.webm")
+            size = path.write_bytes(b"\x1aE\xdf\xa3fixture")
+            writer.writerow([digest, "opus", str(path), size])
+
+
+def test_upload_requires_playback_file_even_with_archive_row(monkeypatch, tmp_path):
+    paths = _layout(tmp_path, hashes=[KNOWN_HASH])
+    _write_archived(paths, [NEW_HASH])
+    paths.catalog_csv.with_name(f"{NEW_HASH}.webm").unlink()
+    monkeypatch.setattr(ingest_module, "missing_pipeline_transcripts", lambda *_a: [])
+    assert ingest_module.upload_missing_outputs(paths.catalog_csv, NEW_HASH)
 
 
 def test_flow_succeeds_when_only_other_rows_were_skipped(monkeypatch, tmp_path: Path) -> None:

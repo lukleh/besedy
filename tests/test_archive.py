@@ -242,6 +242,19 @@ class TestArchivedManifestWriter:
             path.unlink(missing_ok=True)
 
 
+def test_resume_recognizes_m4a_primary(tmp_path: Path) -> None:
+    primary = tmp_path / "talk.m4a"
+    size = primary.write_bytes(b"\x00\x00\x00\x10ftypM4A \x00\x00\x00\x00")
+    row = {
+        "Compressed Path": str(primary),
+        "Compressed Size (bytes)": str(size),
+        "Format": "m4a",
+    }
+    assert archive_module.archive_outputs_present(row)
+    primary.write_bytes(b"X" * size)
+    assert not archive_module.archive_outputs_present(row)
+
+
 class TestLoadArchivedHashes:
     """Tests for reading the existing archived manifest."""
 
@@ -891,12 +904,84 @@ class TestArchiveAndBackfill:
         assert m4a == webm.with_suffix(".m4a") and m4a.is_file()
         assert rows[0]["Compressed AAC Size (bytes)"] == str(m4a.stat().st_size)
 
+    @pytest.mark.parametrize("damage", ["missing", "truncated"])
+    def test_resume_repairs_incomplete_archive_once(
+        self, tmp_path, require_ffmpeg, monkeypatch, damage
+    ):
+        loudness, archived = self._catalog(tmp_path, monkeypatch)
+        request = ArchiveRequest(csv=loudness, no_symlink=True)
+        assert handle_archive(request) == 0
+        (entry,) = _read_rows(archived)[1]
+        path = Path(entry["Compressed Path"])
+        if damage == "missing":
+            path.unlink()
+        else:
+            path.write_bytes(path.read_bytes()[:32])
+        assert handle_archive(request) == 0
+        (updated,) = _read_rows(archived)[1]
+        assert updated["Hash"] == entry["Hash"]
+        assert _probe(Path(updated["Compressed Path"]))["codec"] == "opus"
+        stamp = archived.stat().st_mtime_ns
+        assert handle_archive(request) == 0
+        assert archived.stat().st_mtime_ns == stamp
+
+    def test_resume_recreates_missing_archive_root_without_repeating_subdirectory(
+        self, tmp_path, require_ffmpeg, monkeypatch
+    ):
+        loudness, archived = self._catalog(tmp_path, monkeypatch)
+        columns, rows = _read_rows(loudness)
+        rows[0]["Scan Root"] = str(tmp_path)
+        _write_rows(loudness, [*columns, "Scan Root"], rows)
+        request = ArchiveRequest(csv=loudness, no_symlink=True)
+        assert handle_archive(request) == 0
+        (entry,) = _read_rows(archived)[1]
+        primary = Path(entry["Compressed Path"])
+        assert primary.parent.name == "media"
+        root = tmp_path / "artifacts" / "audio_archived_20260101_000000"
+        shutil.rmtree(root)
+
+        assert handle_archive(request) == 0
+
+        (repaired,) = _read_rows(archived)[1]
+        assert repaired["Compressed Path"] == str(primary)
+        assert primary.is_file()
+
+    @pytest.mark.parametrize("damage", ["missing", "truncated"])
+    def test_only_backfill_repairs_optional_copy_without_replacing_primary(
+        self, tmp_path, require_ffmpeg, monkeypatch, damage
+    ):
+        loudness, archived = self._catalog(tmp_path, monkeypatch)
+        assert handle_archive(ArchiveRequest(csv=loudness, no_symlink=True)) == 0
+        (entry,) = _read_rows(archived)[1]
+        primary = Path(entry["Compressed Path"])
+        stamp = primary.stat().st_mtime_ns
+        copy = Path(entry["Compressed AAC Path"])
+        if damage == "missing":
+            copy.unlink()
+        else:
+            copy.write_bytes(copy.read_bytes()[:32])
+
+        manifest_stamp = archived.stat().st_mtime_ns
+        assert handle_archive(ArchiveRequest(csv=loudness, no_symlink=True)) == 0
+        assert archived.stat().st_mtime_ns == manifest_stamp
+        assert primary.stat().st_mtime_ns == stamp
+
+        assert handle_archive(ArchiveRequest(csv=loudness, no_symlink=True, backfill_aac=True)) == 0
+
+        (updated,) = _read_rows(archived)[1]
+        assert copy.stat().st_size == int(updated["Compressed AAC Size (bytes)"]) > 32
+        assert _probe(copy)["codec"] == "aac"
+        assert primary.stat().st_mtime_ns == stamp
+
     def test_no_aac_then_backfill(self, tmp_path, require_ffmpeg, monkeypatch):
         loudness, archived = self._catalog(tmp_path, monkeypatch)
         assert handle_archive(ArchiveRequest(csv=loudness, no_symlink=True, aac_copy=False)) == 0
         _, rows = _read_rows(archived)
         webm = Path(rows[0]["Compressed Path"])
         assert rows[0]["Compressed AAC Path"] == ""
+        stamp = webm.stat().st_mtime_ns
+        assert handle_archive(ArchiveRequest(csv=loudness, no_symlink=True)) == 0
+        assert webm.stat().st_mtime_ns == stamp
         assert not webm.with_suffix(".m4a").exists()
 
         request = ArchiveRequest(csv=loudness, no_symlink=True, backfill_aac=True)
@@ -1096,8 +1181,11 @@ class TestBackfillSafety:
     ):
         manifest, rows = self._jobs(tmp_path, ["a" * 64])
         copy = tmp_path / "a.m4a"
-        copy.write_bytes(b"existing AAC")
-        update_manifest_rows(manifest, {"a" * 64: {"Compressed AAC Path": str(copy)}})
+        contents = b"0000ftypexisting AAC"
+        copy.write_bytes(contents)
+        update_manifest_rows(
+            manifest, {"a" * 64: archive_module.aac_manifest_values(copy, len(contents), 40)}
+        )
         catalog = self._source_catalog(manifest, rows)
         original_manifest = manifest.read_bytes()
         monkeypatch.setattr(
@@ -1106,7 +1194,7 @@ class TestBackfillSafety:
 
         assert handle_archive(ArchiveRequest(csv=catalog, backfill_aac=True, no_symlink=True)) == 0
         assert manifest.read_bytes() == original_manifest
-        assert copy.read_bytes() == b"existing AAC"
+        assert copy.read_bytes() == contents
 
     @pytest.mark.parametrize("limit", [0, 1])
     def test_backfill_limit_excludes_known_rows_without_reporting_missing_work(

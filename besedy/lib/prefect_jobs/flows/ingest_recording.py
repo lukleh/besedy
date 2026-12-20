@@ -38,6 +38,7 @@ from besedy.core.paths import (
     resolve_uploads_root,
     sanitize_component,
 )
+from besedy.lib.audio.archive_outputs import archive_outputs_present
 from besedy.lib.catalog.manager import (
     audio_content_sha256sum,
     collect_hashes,
@@ -428,13 +429,16 @@ def run_pipeline(catalog_csv: str, intake_id: str, audio_hash: str) -> None:
 def upload_missing_outputs(catalog_csv: Path, audio_hash: str) -> list[str]:
     """Describe what run-pipeline did not produce for the upload; empty if nothing.
 
-    The archived manifest (``<catalog>_loudness_archived.csv``) lists only the
-    rows archive actually encoded, so a row there is the upload's playback copy.
+    A stale manifest row can outlive a missing playback file after a failed repair.
     """
     missing = [str(path) for path in missing_pipeline_transcripts(catalog_csv, audio_hash)]
     archived_csv = catalog_csv.with_name(f"{catalog_csv.stem}_loudness_archived.csv")
-    if not archived_csv.is_file() or audio_hash.lower() not in catalog_hashes(archived_csv):
-        missing.append(f"the archived copy (no row in {archived_csv.name})")
+    rows = load_csv(archived_csv, encoding="utf-8")[1] if archived_csv.is_file() else []
+    if not any(
+        row.get("Hash", "").lower() == audio_hash.lower() and archive_outputs_present(row)
+        for row in rows
+    ):
+        missing.append(f"the archived copy (missing or invalid in {archived_csv.name})")
     return missing
 
 
