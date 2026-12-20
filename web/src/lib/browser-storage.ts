@@ -14,7 +14,7 @@ export function removeStoredValue(key: string, storage: BrowserStorage = 'localS
 }
 
 /** One-time reset of browser state that predates the current storage contracts. */
-const CURRENT_BROWSER_STORAGE = "besedy-browser-storage-v1";
+const CURRENT_BROWSER_STORAGE = "besedy-browser-storage-v2";
 
 export function migrateBrowserStorage(): void {
   if (typeof window === "undefined") return;
@@ -24,6 +24,14 @@ export function migrateBrowserStorage(): void {
       "besedy-timestamps", "besedy-speaker-labels",
       "besedy-sw-update-dismissed", "besedy-sw-update-dismissed-deadline",
     ]) localStorage.removeItem(key);
+    // Older playback entries have no listener, so they cannot be imported.
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key && /^besedy-playback-(completed-)?[0-9a-f]{64}$/.test(key)) {
+        localStorage.removeItem(key);
+      }
+    }
+    localStorage.removeItem("besedy-browser-storage-v1");
     localStorage.setItem(CURRENT_BROWSER_STORAGE, "1");
   } catch {
     // Storage restrictions must not prevent opening the current application.

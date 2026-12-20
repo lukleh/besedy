@@ -1,4 +1,5 @@
 import { StrictMode } from "react";
+import * as api from "@/lib/api/fetch-json";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRecordingPlayback } from "@/app/(app)/catalog/[catalogId]/recording/[hash]/use-recording-playback";
@@ -46,8 +47,8 @@ vi.mock("@/lib/offline/downloads-db", () => ({
 
 const HASH = "a".repeat(64);
 const CATALOG_ID = "20260101_120000";
-const STORAGE_KEY = `besedy-playback-${HASH}`;
-const COMPLETION_KEY = `besedy-playback-completed-${HASH}`;
+const STORAGE_KEY = `besedy-playback-position:u1:${HASH}`;
+const COMPLETION_KEY = `besedy-playback-completed:u1:${HASH}`;
 
 function setVisibilityState(state: DocumentVisibilityState) {
   Object.defineProperty(document, "visibilityState", {
@@ -62,7 +63,8 @@ describe("useRecordingPlayback", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-04-01T10:00:00Z"));
     mocks.searchParams = new URLSearchParams();
-    mocks.session.userId = null;
+    mocks.session.userId = "u1";
+    mocks.downloadRecord = null;
     mocks.flushPendingPlaybackProgress.mockResolvedValue({
       attempted: 0,
       synced: 0,
@@ -98,6 +100,27 @@ describe("useRecordingPlayback", () => {
       vi.runOnlyPendingTimers();
     });
     vi.useRealTimers();
+  });
+
+  it("never imports a different listener's position or completion on the same browser", async () => {
+    const first = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    await act(async () => {});
+    act(() => first.result.current.handleAudioEnded(100));
+    first.unmount();
+    expect(localStorage.getItem(COMPLETION_KEY)).toBe("true");
+
+    mocks.session.userId = "u2";
+    localStorage.setItem(`besedy-playback-${HASH}`, "72");
+    localStorage.setItem(`besedy-playback-completed-${HASH}`, "true");
+    vi.mocked(fetch).mockClear();
+    const second = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    await act(async () => {});
+    expect(second.result.current.seekRequest).toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch).mock.calls[0][1]?.method).not.toBe("PUT");
+    act(() => second.result.current.handleSeek(20));
+    expect(localStorage.getItem(`besedy-playback-position:u2:${HASH}`)).toBe("20");
+    expect(localStorage.getItem(COMPLETION_KEY)).toBe("true");
   });
 
   it("preserves an existing saved position when the page hides before playback initializes", () => {
@@ -278,10 +301,47 @@ describe("useRecordingPlayback", () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBe("20");
   });
 
+  it("queues a seek to zero made before a failed remote restore", async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError("offline"));
+    const { result } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    act(() => result.current.handlePlayerSeek(0));
+    await act(async () => {});
+    expect(mocks.queuePlaybackProgress).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "u1", positionSec: 0, completed: false })
+    );
+  });
+
+  it("keeps a manual seek made before the offline download owner loads", () => {
+    mocks.session.userId = null;
+    localStorage.setItem(STORAGE_KEY, "75");
+    const { result, rerender } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    act(() => result.current.handleSeek(0));
+    mocks.downloadRecord = { userId: "u1" };
+    rerender();
+    expect(result.current.seekRequest?.time).toBe(0);
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(mocks.queuePlaybackProgress).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "u1", positionSec: 0 })
+    );
+  });
+
+  it("keeps an offline listener's progress separate when a different session connects", async () => {
+    mocks.session.userId = null;
+    mocks.downloadRecord = { userId: "owner" };
+    const { result, rerender } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    act(() => result.current.handleSeek(30));
+    mocks.session.userId = "other";
+    rerender();
+    await act(async () => {});
+    act(() => result.current.handleSeek(45));
+    expect(localStorage.getItem(`besedy-playback-position:owner:${HASH}`)).toBe("45");
+    expect(localStorage.getItem(`besedy-playback-position:other:${HASH}`)).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("queues progress for the download owner when the server is unreachable", async () => {
     mocks.session.userId = null;
     mocks.downloadRecord = { userId: "owner" };
-    vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
     const { result } = renderHook(() =>
       useRecordingPlayback(CATALOG_ID, HASH)
@@ -309,9 +369,8 @@ describe("useRecordingPlayback", () => {
         completed: false,
       })
     );
-    expect(localStorage.getItem(STORAGE_KEY)).toBe("30");
     // No server write: the position is merged on the next connection instead.
-    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
 
   it("imports a browser position when it is further than server progress", async () => {
@@ -495,6 +554,7 @@ describe("useRecordingPlayback", () => {
       result.current.handlePlayingChange(true);
       result.current.setCurrentTime(1);
     });
+    await act(async () => {});
     expect(fetch).toHaveBeenCalledTimes(1);
 
     await act(async () => {
@@ -603,14 +663,14 @@ describe("useRecordingPlayback", () => {
     for (let seconds = 20; seconds <= 70; seconds += 5) playFor(seconds);
     expect(localStorage.getItem(STORAGE_KEY)).toBe("70");
     expect(serverWrites()).toBe(1);
-    playFor(75);
+    await act(async () => { playFor(75); });
     expect(serverWrites()).toBe(2);
 
     setVisibilityState("visible");
     playFor(80);
     playFor(85);
     expect(serverWrites()).toBe(2);
-    playFor(90);
+    await act(async () => { playFor(90); });
     expect(serverWrites()).toBe(3);
   });
 
@@ -700,6 +760,47 @@ describe("useRecordingPlayback", () => {
     expect(JSON.parse(String(request?.body))).toMatchObject({
       completed: false,
     });
+  });
+
+  it("uses the normal expired-session handling on restore and save", async () => {
+    const requests = vi.spyOn(api, "fetchJson");
+    try {
+      const { result } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+      await act(async () => {});
+      act(() => result.current.handleSeek(20));
+      expect(requests.mock.calls.map(([, options]) => options?.method ?? "GET")).toEqual(["GET", "PUT"]);
+      for (const [, options] of requests.mock.calls) {
+        expect(options?.skipAuthCheck).not.toBe(true);
+      }
+    } finally {
+      requests.mockRestore();
+    }
+  });
+
+  it("ignores an earlier failed save after a newer backward seek", async () => {
+    const { result } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    await act(async () => {});
+    let fail!: (error: Error) => void;
+    vi.mocked(fetch).mockClear().mockImplementationOnce(() => new Promise((_, reject) => {
+      fail = reject;
+    }));
+    act(() => result.current.handleSeek(80));
+    act(() => result.current.handleSeek(20));
+    await act(async () => fail(new TypeError("offline")));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(mocks.queuePlaybackProgress).not.toHaveBeenCalled();
+  });
+
+  it("starts a keepalive when the same position is still saving on pause", async () => {
+    const { result } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    await act(async () => {});
+    vi.mocked(fetch).mockClear().mockImplementationOnce(() => new Promise(() => {}));
+    act(() => {
+      result.current.setCurrentTime(91);
+      result.current.handlePlayingChange(false);
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    expect(vi.mocked(fetch).mock.calls.map(([, options]) => options?.keepalive)).toEqual([false, true]);
   });
 
   it("deduplicates equivalent lifecycle saves", async () => {

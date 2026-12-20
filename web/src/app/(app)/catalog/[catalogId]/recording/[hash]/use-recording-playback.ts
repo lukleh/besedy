@@ -5,10 +5,9 @@ import { useSearchParams } from "next/navigation";
 import { useAudioPlayback } from "@/contexts/audio-playback-context";
 import { useSession } from "@/contexts/session-context";
 import { useDownloadRecord } from "@/hooks/use-downloads";
-import { fetchJson } from "@/lib/api/fetch-json";
-import { buildPlaybackProgressUrl } from "@/lib/api/recording-urls";
+import { fetchJson, isNetworkFailure } from "@/lib/api/fetch-json";
 import { getPendingPlaybackProgress } from "@/lib/offline/downloads-db";
-import { isNetworkFailure } from "@/lib/offline/local-source";
+import { buildPlaybackProgressUrl } from "@/lib/api/recording-urls";
 import {
   flushPendingPlaybackProgress,
   queuePlaybackProgress,
@@ -62,11 +61,13 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
   const searchParams = useSearchParams();
   const { setRecordingPlaying } = useAudioPlayback();
   const { session } = useSession();
-  const userId = session?.user?.id ?? null;
-  // The session-free offline shell has no signed-in user; progress made there
-  // is queued for the account that downloaded the recording.
   const downloadRecord = useDownloadRecord(catalogId, hash);
-  const progressOwnerId = userId ?? downloadRecord?.userId ?? null;
+  // Keep the first known listener for this view. Reconnecting with another
+  // account must not import a download owner's progress or restart the player.
+  const owner = session?.user?.id ?? downloadRecord?.userId ?? null;
+  const [progressOwnerId, setProgressOwnerId] = useState(owner);
+  if (!progressOwnerId && owner) setProgressOwnerId(owner);
+  const userId = session?.user?.id === progressOwnerId ? progressOwnerId : null;
   const seekParam = searchParams.get("seek");
   const endParam = searchParams.get("end");
   const positionRestoredRef = useRef(false);
@@ -75,13 +76,13 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
   const durationRef = useRef(0);
   const lastLocalSaveRef = useRef(0);
   const lastServerSyncRef = useRef(0);
-  const localPositionAtMountRef = useRef(getSavedPlaybackPosition(hash));
-  const completedLocallyRef = useRef(isPlaybackCompleted(hash));
+  const localPositionAtMountRef = useRef<number | null>(null);
+  const completedLocallyRef = useRef(false);
   const restorePendingRef = useRef(!seekParam);
   const restoreFailedRef = useRef(false);
   const remoteRestoreAppliedRef = useRef(false);
   const playbackSeekedRef = useRef(false);
-  const lastRequestRef = useRef<{ signature: string; sentAt: number } | null>(null);
+  const lastRequestRef = useRef<{ signature: string; sentAt: number; keepalive: boolean } | null>(null);
   // The playback position lives in a clock rather than state, so time updates
   // re-render only what shows the time, not the whole page.
   // The clock reads the player's exact position for what follows single
@@ -130,34 +131,32 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
       const now = Date.now();
       if (
         lastRequestRef.current?.signature === signature &&
+        (!options.keepalive || lastRequestRef.current.keepalive) &&
         now - lastRequestRef.current.sentAt < 2_000
       ) {
         return;
       }
-      lastRequestRef.current = { signature, sentAt: now };
+      const request = { signature, sentAt: now, keepalive: options.keepalive };
+      lastRequestRef.current = request;
 
-      void fetchJson(
-        buildPlaybackProgressUrl(catalogId, hash),
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-          keepalive: options.keepalive,
-        }
-      ).catch((error: unknown) => {
-        // A request that never reached the server is kept for the next
-        // connection; a server verdict is left to a later visit.
-        if (isNetworkFailure(error)) {
-          queueOfflineProgress({
-            completed: options.completed,
-            positionSec: options.positionSec,
-            durationSec: options.durationSec,
-          });
+      if (!userId) {
+        queueOfflineProgress(options);
+        return;
+      }
+      void fetchJson(buildPlaybackProgressUrl(catalogId, hash), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: signature,
+        keepalive: options.keepalive,
+      }).catch((error: unknown) => {
+        // A failed earlier save must not undo a later seek.
+        if (lastRequestRef.current === request && isNetworkFailure(error)) {
+          queueOfflineProgress(options);
         }
       });
       lastServerSyncRef.current = now;
     },
-    [catalogId, hash, queueOfflineProgress]
+    [catalogId, hash, queueOfflineProgress, userId]
   );
 
   const persistCurrentPlaybackPosition = useCallback(
@@ -181,7 +180,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
         (!completedLocallyRef.current && isAtPlaybackEnd(positionSec, durationSec))
       ) {
         completedLocallyRef.current = true;
-        markPlaybackCompleted(hash);
+        markPlaybackCompleted(progressOwnerId, hash);
         sendPlaybackProgress({
           completed: true,
           keepalive: options.keepalive ?? false,
@@ -193,7 +192,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
 
       if (completedLocallyRef.current) return;
 
-      savePlaybackPosition(hash, positionSec, { clearWhenZero: true });
+      savePlaybackPosition(progressOwnerId, hash, positionSec, { clearWhenZero: true });
       lastLocalSaveRef.current = Date.now();
       if (restorePendingRef.current || options.localOnly) return;
       if (restoreFailedRef.current) {
@@ -211,7 +210,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
         durationSec,
       });
     },
-    [hash, queueOfflineProgress, sendPlaybackProgress]
+    [hash, progressOwnerId, queueOfflineProgress, sendPlaybackProgress]
   );
 
   useEffect(() => {
@@ -232,6 +231,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
     // setup -> cleanup -> setup, so the position would never restore in dev.
     // The positionRestoredRef one-shot guard prevents re-entry / loops.
     /* eslint-disable react-hooks/set-state-in-effect -- one-shot position restore; must stay synchronous (see above) */
+    completedLocallyRef.current = isPlaybackCompleted(progressOwnerId, hash);
     const parsedSeek = seekParam ? Number.parseFloat(seekParam) : Number.NaN;
     if (Number.isFinite(parsedSeek) && parsedSeek >= 0) {
       const parsedEnd = endParam ? Number.parseFloat(endParam) : Number.NaN;
@@ -246,14 +246,22 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
       return;
     }
 
+    if (!progressOwnerId) return;
     positionRestoredRef.current = true;
 
+    // The offline download owner may load after a manual seek. Save the
+    // listener's choice now that we know who owns it, including a seek to zero.
+    if (playbackSeekedRef.current) {
+      persistCurrentPlaybackPosition({ positionSec: currentTimeRef.current });
+      return;
+    }
+    localPositionAtMountRef.current = getSavedPlaybackPosition(progressOwnerId, hash);
     const savedPosition = localPositionAtMountRef.current;
     if (savedPosition && savedPosition > 0) {
       setSeekRequest({ time: savedPosition, key: Date.now() });
     }
     /* eslint-enable react-hooks/set-state-in-effect */
-  }, [hash, endParam, seekParam]);
+  }, [hash, progressOwnerId, endParam, seekParam, persistCurrentPlaybackPosition]);
 
   useEffect(() => {
     if (remoteRestoreAppliedRef.current || seekParam) {
@@ -261,18 +269,21 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
       return;
     }
 
+    if (!userId) {
+      restorePendingRef.current = false;
+      restoreFailedRef.current = true;
+      return;
+    }
     let cancelled = false;
     const loadProgress = async () => {
-      if (userId && navigator.onLine) {
+      if (navigator.onLine) {
         await flushPendingPlaybackProgress(userId);
       }
       const [response, pending] = await Promise.all([
         fetchJson<RemotePlaybackProgressResponse>(
           buildPlaybackProgressUrl(catalogId, hash)
         ),
-        userId
-          ? getPendingPlaybackProgress(userId, catalogId, hash)
-          : Promise.resolve(undefined),
+        getPendingPlaybackProgress(userId, catalogId, hash),
       ]);
       return { pending, response };
     };
@@ -296,7 +307,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
         const remoteProgress = response.progress;
 
         if (completedLocallyRef.current) {
-          markPlaybackCompleted(hash);
+          markPlaybackCompleted(progressOwnerId, hash);
           if (!remoteProgress?.completed) {
             sendPlaybackProgress({
               completed: true,
@@ -315,7 +326,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
         // is authoritative. A stale browser position must not reopen it midway.
         if (remoteProgress?.completed) {
           completedLocallyRef.current = true;
-          markPlaybackCompleted(hash);
+          markPlaybackCompleted(progressOwnerId, hash);
           if (localPosition > 0 || currentTimeRef.current > 0) {
             setSeekRequest({ time: 0, key: Date.now() });
           }
@@ -362,7 +373,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
         }
 
         if (pending) {
-          savePlaybackPosition(hash, mergedPosition, { clearWhenZero: true });
+          savePlaybackPosition(progressOwnerId, hash, mergedPosition, { clearWhenZero: true });
         } else if (mergedPosition > remotePosition) {
           // This is either the one-time migration from browser-only storage or
           // an offline session that advanced further. Import it immediately so
@@ -372,7 +383,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
             durationSec: remoteDuration,
           });
         } else {
-          savePlaybackPosition(hash, mergedPosition);
+          savePlaybackPosition(progressOwnerId, hash, mergedPosition);
         }
 
         setSeekRequest({
@@ -384,9 +395,15 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
         if (cancelled) return;
         restorePendingRef.current = false;
         restoreFailedRef.current = true;
-        // Offline playback continues locally. Suppress server writes for this
-        // view because writing without a successful restore could overwrite a
-        // further position saved by another device.
+        // Explicit seeks made while waiting for the restore were saved
+        // locally only. Preserve even a seek to zero for the next sync.
+        if (playbackSeekedRef.current && !completedLocallyRef.current) {
+          queueOfflineProgress({
+            completed: false,
+            positionSec: currentTimeRef.current,
+            durationSec: durationRef.current,
+          });
+        }
       });
 
     return () => {
@@ -396,8 +413,10 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
     catalogId,
     hash,
     persistCurrentPlaybackPosition,
+    queueOfflineProgress,
     sendPlaybackProgress,
     seekParam,
+    progressOwnerId,
     userId,
   ]);
 
@@ -519,6 +538,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
     handlePlayingChange,
     handleSeek,
     playerRef,
+    progressOwnerId,
     seekRequest,
     setCurrentTime,
   };

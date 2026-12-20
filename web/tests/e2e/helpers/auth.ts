@@ -100,7 +100,7 @@ async function issueSessionForEmail(page: Page, email: string): Promise<void> {
   ]);
 }
 
-async function getUserIdByEmail(email: string): Promise<string> {
+export async function getUserIdByEmail(email: string): Promise<string> {
   const userResult = await pool.query<{ id: string }>(
     "SELECT id FROM users WHERE email = $1 LIMIT 1",
     [email]

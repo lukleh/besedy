@@ -96,6 +96,7 @@ export default function RecordingContent({
     handlePlayerSeek,
     handleSeek,
     playerRef,
+    progressOwnerId,
     seekRequest,
     setCurrentTime,
   } = useRecordingPlayback(catalogId, hash);
@@ -247,6 +248,7 @@ export default function RecordingContent({
         onPlayingChange={handlePlayingChange}
         onSeek={handlePlayerSeek}
         playerRef={playerRef}
+        progressOwnerId={progressOwnerId}
         permissions={data ?? {}}
         hideMetadataEdit={hideMetadataEdit}
         recording={recording}

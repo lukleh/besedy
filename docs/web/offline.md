@@ -55,8 +55,11 @@ matches the selected source; the local source URL carries a `local=1` marker
 that the worker and server ignore, so the browser treats the switch to local
 playback as a new media resource rather than resuming a network stream that
 may have died, and the player carries position and play intent across that
-switch. Playback progress made without a reachable server is queued for the
-downloading account and synchronised on reconnect.
+switch. Resume positions and completion flags belong to the signed-in user and
+audio hash. The session-free shell uses the download owner and queues progress
+for that account on reconnect. A one-time storage cleanup removes
+older playback entries that have no listener. A late network failure cannot
+queue an earlier position after a newer seek in the same view.
 
 Its data and transport behavior are as follows.
 

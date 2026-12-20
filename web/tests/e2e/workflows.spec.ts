@@ -9,12 +9,11 @@
  */
 
 import { test, expect } from "./helpers/base-test";
-import { loginAs } from "./helpers/auth";
+import { getUserIdByEmail, loginAs, ROLE_EMAILS } from "./helpers/auth";
 import {
   URLS,
   FIRST_RECORDING,
   TEST_AUDIO_FILES,
-  TEST_CATALOG_ID,
 } from "./helpers/fixtures";
 import {
   openFirstPlayableCatalogItem,
@@ -131,12 +130,13 @@ test.describe("User Workflows", () => {
     const recording = TEST_AUDIO_FILES[1]; // 60s, stable across runs
     await loginAs(page, "reader");
 
+    const positionKey = `besedy-playback-position:${await getUserIdByEmail(ROLE_EMAILS.reader)}:${recording.hash}`;
     // Scrub any stored position for this hash so the first visit starts at 0.
     await page.goto(URLS.recording(recording.hash));
     await waitForPageReady(page);
     await page.evaluate(
-      (hash) => window.localStorage.removeItem(`besedy-playback-${hash}`),
-      recording.hash
+      (key) => window.localStorage.removeItem(key),
+      positionKey
     );
 
     const playButton = page.getByTestId("audio-play-button").first();
@@ -165,8 +165,8 @@ test.describe("User Workflows", () => {
 
     // Verify the position landed in storage before returning.
     const storedRaw = await page.evaluate(
-      (hash) => window.localStorage.getItem(`besedy-playback-${hash}`),
-      recording.hash
+      (key) => window.localStorage.getItem(key),
+      positionKey
     );
     expect(
       storedRaw,
