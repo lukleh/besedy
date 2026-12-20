@@ -646,12 +646,7 @@ prod-apply:
     echo "Running migrations..."
     just prod-migrate
     echo "Starting the migrated web service..."
-    {{ prod_compose }} up -d --no-deps --no-build --remove-orphans --wait web
-    served_commit="$({{ prod_compose }} exec -T web wget -qO- http://127.0.0.1:3000/api/version | jq -er '.commit')"
-    if [ "$served_commit" != "$git_commit" ]; then
-        echo "Expected web revision $git_commit but received $served_commit. Deployment failed." >&2
-        exit 1
-    fi
+    just _prod-start-verified "$git_commit"
     # Authoritative deploy record: what actually went live, and when -- as
     # opposed to a commit's timestamp, which only says when the code changed.
     # Best-effort and non-fatal: the deploy above already succeeded, so a
@@ -688,6 +683,23 @@ prod-apply:
     fi
     echo "Deployment complete. Commit: ${git_commit:0:7}"
     echo "Verify: curl -s http://localhost:3000/api/version | jq"
+
+# Compose can leave a failed or mismatched release running after startup.
+# Stop it before another writer starts or the deployment is recorded.
+_prod-start-verified commit:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd web
+    expected="$1"
+    served=""
+    if {{ prod_compose }} up -d --no-deps --no-build --remove-orphans --wait web &&
+       served="$({{ prod_compose }} exec -T web wget -qO- http://127.0.0.1:3000/api/version | jq -er '.commit')" &&
+       [ "$served" = "$expected" ]; then
+        exit 0
+    fi
+    echo "Web failed health or revision verification (expected $expected, received ${served:-unknown}). Stopping web." >&2
+    {{ prod_compose }} stop web
+    exit 1
 
 # Full production web deployment.
 prod-deploy:
@@ -822,9 +834,7 @@ _prod-rollback commit backup:
     echo "Preserving the current failed state before restoring..."
     just prod-backup
     CONFIRM_PROD_RESTORE="$backup" just prod-restore "$backup"
-    cd web
-    BESEDY_WEB_IMAGE="besedy-web:$commit" {{ prod_compose }} up -d --no-deps --no-build web
-    cd ..
+    BESEDY_WEB_IMAGE="besedy-web:$commit" just _prod-start-verified "$commit"
     BESEDY_JOBS_IMAGE="besedy-jobs:$commit" just jobs-prod-start
     BESEDY_JOBS_IMAGE="besedy-jobs:$commit" just jobs-prod-deploy
     echo "Rollback complete. Verify web, jobs, and permissions before reopening maintenance."

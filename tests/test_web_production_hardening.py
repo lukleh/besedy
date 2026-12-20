@@ -442,8 +442,8 @@ def _maintenance_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     for command, body in {
         "just": f"""
             case "$1" in
-                _prod-quiesce) exec {just} "$@" ;;
-                jobs-prod-check-idle) [ "$(grep -c jobs-prod-check-idle "$CALLS")" = 1 ] ;;
+                _prod-quiesce|_prod-start-verified) exec {just} "$@" ;;
+                jobs-prod-check-idle) [ "$ALWAYS_IDLE" = 1 ] || [ "$(grep -c jobs-prod-check-idle "$CALLS")" = 1 ] ;;
             esac
         """,
         "git": 'printf "%040d\\n" 1',
@@ -492,3 +492,21 @@ def test_prod_apply_logs_only_healthy_expected_revision(tmp_path, monkeypatch, h
     assert ("/api/version" in calls) == (health == 0)
     assert (result.returncode == 0) == success
     assert ("psql" in calls) == success
+    assert calls.count("stop web") == (1 if success else 2)
+
+
+@pytest.mark.parametrize("revision", [1, 2])
+def test_rollback_verifies_web_before_restarting_jobs(tmp_path, monkeypatch, revision):
+    just = _maintenance_stack(tmp_path, monkeypatch)
+    commit = f"{1:040d}"
+    backup = "deploy/besedy_deploy_test.sql.gz"
+    monkeypatch.setenv("CONFIRM_PROD_ROLLBACK", f"{commit}:{backup}")
+    monkeypatch.setenv("ALWAYS_IDLE", "1")
+    monkeypatch.setenv("HEALTH", "0")
+    monkeypatch.setenv("REVISION", str(revision))
+    result = subprocess.run([just, "_prod-rollback", commit, backup], cwd=tmp_path)
+    calls = (tmp_path / "calls").read_text()
+    assert calls.index("prod-restore") < calls.index("/api/version")
+    assert (result.returncode == 0) == (revision == 1)
+    assert ("jobs-prod-start" in calls) == (revision == 1)
+    assert calls.count("stop web") == (1 if revision == 1 else 2)
