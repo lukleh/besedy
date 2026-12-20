@@ -41,7 +41,7 @@ const OFFLINE_RESPONSE_HEADER = 'x-besedy-offline';
 const IMMUTABLE_STATIC_PATTERN = /^\/_next\/static\//;
 const APP_ASSET_PATTERNS = [
   /^\/manifest\.webmanifest$/,
-  /^\/(?:icon-[^/]+\.(?:png|svg)|apple-touch-icon\.png|badge-72\.svg|favicon\.ico)$/,
+  /^\/(?:icon(?:-[^/]+)?\.(?:png|svg)|apple-touch-icon\.png|badge-72\.png|favicon\.ico)$/,
 ];
 
 self.addEventListener('install', () => {
@@ -668,6 +668,7 @@ self.__BESEDY_SW_INTERNALS = {
   getMetaKey,
   getAudioCacheLockName,
   isAudioCacheEntryFor,
+  isAppAssetPath,
   isDownloadsPath,
   parseRangeHeader,
 };
@@ -680,8 +681,8 @@ self.addEventListener('push', (event) => {
   let data = {
     title: 'Besedy',
     body: 'New content available',
-    icon: '/icon-192.svg',
-    badge: '/badge-72.svg',
+    icon: '/icon-192.png',
+    badge: '/badge-72.png',
     tag: 'besedy-update',
     data: { url: '/catalog' },
   };
@@ -697,8 +698,8 @@ self.addEventListener('push', (event) => {
 
   const options = {
     body: data.body,
-    icon: data.icon || '/icon-192.svg',
-    badge: data.badge || '/badge-72.svg',
+    icon: data.icon || '/icon-192.png',
+    badge: data.badge || '/badge-72.png',
     tag: data.tag || 'besedy-update',
     data: data.data || { url: '/catalog' },
     vibrate: [100, 50, 100],
