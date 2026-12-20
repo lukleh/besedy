@@ -503,6 +503,31 @@ atomic. A failed removal run shows `remove_failed` and keeps the hash so it can
 be retried; `derived_refresh_failed` means the recording is gone but the
 `run-pipeline` refresh failed - run it manually.
 
+### Cleaning up a failed intake after an ownership mismatch
+
+If **Remove** reports `removal_owner_mismatch`, keep the failed intake row
+as the audit record. Retrying removal by hash could affect a replacement
+recording if its catalog entry later changes. To reclaim private upload space
+on the host, follow these steps.
+
+1. Record the failed intake ID, catalog ID and hash. Pause submissions and
+   manual catalog edits, drain the ingest pool and confirm it is idle.
+2. Check the current primary CSV's **Full Path** and **Scan Root** for that
+   hash. Confirm the owning source is outside the failed intake. Check other
+   catalogs, duplicate reports and correction workspaces for references to
+   the failed intake's paths. Stop if anything still uses them or if ownership
+   is uncertain.
+3. Under the host's configured `uploads_dir/<catalog_id>/`, inspect only
+   `incoming/<failed_id>/`, `accepted/<failed_id>/` and `rejected/<failed_id>/`.
+   Stop on symlinks or unexpected paths. Move unreferenced directories to a
+   private quarantine outside the scan roots, preserving the intake ID.
+4. Verify the replacement still plays and its original file and sidecar are
+   intact before resuming submissions. Retain the quarantine until the next
+   verified backup, then discard only those quarantined files.
+
+Leave shared artifacts and database rows in place. Do not run
+`catalog remove --hash` to clean up the failed attempt.
+
 ## Follow-ups (phase 2)
 
 - Collect title/recorder on upload, and offer an existing event for the same
