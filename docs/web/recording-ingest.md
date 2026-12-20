@@ -409,13 +409,13 @@ never interpolates input into a shell (argv lists only).
 | Status | Meaning |
 | --- | --- |
 | `UPLOADING` | chunks still arriving; `DELETE /api/admin/ingest/uploads/:id` aborts |
-| `QUEUED` | job created in Prefect, worker has not started |
+| `QUEUED` | submission claimed, waiting for confirmation or worker start |
 | `RUNNING` | flow running (`prefectStateName` shows the Prefect state) |
 | `SUCCEEDED` | catalog updated and projection re-synced; `audioHash` links to the recording |
 | `REJECTED` | `duplicate` - same decoded audio already in the catalog; `audioHash` is the existing recording |
 | `FAILED` | see `errorCode` |
 | `CANCELLED` | cancelled in the Prefect UI |
-| `REMOVING` | removal flow running on the host worker |
+| `REMOVING` | removal claimed, awaiting dispatch confirmation or completion |
 | `REMOVED` | recording removed from this catalog and its catalog-owned derived data deleted (row kept for the audit trail) |
 
 Error codes: `submit_failed` (the jobs API rejected the submit with a 4xx;
@@ -440,8 +440,7 @@ If submission is unconfirmed, a queued or removing row has no job ID.
 removal, so Prefect returns the existing job if it already accepted it.
 Deploy web, jobs API and host worker together while the ingest pool is idle
 and re-register the removal deployment for its required operation argument.
-If the
-worker cannot deliver its final report (web down during the retry window), it
+If the worker cannot deliver its final report (web down during the retry window), it
 stores the structured outcome in a Prefect artifact and fails the run. The next
 admin poll reads the matching flow attempt's result and syncs the catalog.
 

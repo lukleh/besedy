@@ -282,6 +282,18 @@ interface TerminalUpdate {
   finishedAt?: string | null;
 }
 
+/** Callbacks and recovered artifacts must describe the same operation. */
+export function matchesIntakeOperation(
+  row: IntakeRow,
+  report: { status: string; removalOperationId?: string; audioHash?: string | null },
+): boolean {
+  if ((row.removalOperationId ?? null) !== (report.removalOperationId ?? null)) return false;
+  if (row.status !== 'REMOVING') return report.status !== 'REMOVED' || row.status === 'REMOVED';
+  return !!row.removalOperationId &&
+    (report.status === 'FAILED' || report.status === 'REMOVED') &&
+    (!report.audioHash || report.audioHash.toLowerCase() === row.audioHash);
+}
+
 /**
  * Apply an update only if the row is still in the status this poll observed,
  * so a completion callback that landed in between is never overwritten.
@@ -293,7 +305,7 @@ async function transitionIntake(
 ): Promise<IntakeRow> {
   await assertArchiveCatalogId(row.workflowGroupId);
   await prisma.recordingIntake.updateMany({
-    where: { id: row.id, status: row.status },
+    where: { id: row.id, status: row.status, jobId: row.jobId, removalOperationId: row.removalOperationId },
     data,
   });
   const fresh = await prisma.recordingIntake.findUnique({
@@ -327,7 +339,17 @@ async function applyOutcome(
 ): Promise<IntakeRow> {
   let resolvedOutcome = outcome;
   if (outcome.status === 'REMOVED') {
-    const audioHash = row.audioHash ?? outcome.audioHash;
+    // The jobs request may have outlived this attempt. Verify ownership
+    // again before destructive cleanup, not only at the terminal update.
+    const current = await prisma.recordingIntake.findUnique({
+      where: { id: row.id },
+      include: INTAKE_INCLUDE,
+    });
+    if (!current || current.status !== 'REMOVING' || !current.removalOperationId ||
+        current.removalOperationId !== row.removalOperationId || current.jobId !== row.jobId) {
+      return current ?? row;
+    }
+    const audioHash = current.audioHash;
     if (audioHash) {
       await removeRecordingWebState(row.workflowGroupId, audioHash);
     }
@@ -403,7 +425,8 @@ async function applyJobState(
     if (
       undelivered.success &&
       undelivered.data.catalogId === row.workflowGroupId &&
-      undelivered.data.intakeId === row.id
+      undelivered.data.intakeId === row.id &&
+      matchesIntakeOperation(row, undelivered.data.payload)
     ) {
       return applyOutcome(row, { ...undelivered.data.payload, finishedAt });
     }

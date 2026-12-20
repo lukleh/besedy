@@ -13,7 +13,7 @@ import { authorizeJobServiceRequest } from '@/lib/security/job-service-auth';
 import { CuidSchema, HashSchema } from '@/lib/validation/schemas';
 import { removeRecordingWebState } from '@/lib/ingest/removal';
 import { assignIntakeEvent, type IntakeEventOutcome } from '@/lib/ingest/event';
-import { INTAKE_INCLUDE, serializeIntake } from '@/lib/ingest/server';
+import { INTAKE_INCLUDE, matchesIntakeOperation, serializeIntake } from '@/lib/ingest/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -96,10 +96,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     // A delayed callback from the ingest or a previous removal must never
     // finish the current operation or repeat destructive side effects.
-    if (
-      (intake.removalOperationId ?? null) !== (bodyResult.data.removalOperationId ?? null) ||
-      (status === 'REMOVED' && intake.status !== 'REMOVING' && intake.status !== 'REMOVED')
-    ) {
+    if (!matchesIntakeOperation(intake, bodyResult.data)) {
       return NextResponse.json({ ok: true, alreadyFinal: true, intake: serializeIntake(intake) });
     }
     if (TERMINAL_STATUSES.has(intake.status)) {

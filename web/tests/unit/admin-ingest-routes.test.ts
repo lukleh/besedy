@@ -770,7 +770,7 @@ describe('admin ingest routes', () => {
     );
     expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: INTAKE_ID, status: 'RUNNING' },
+        where: { id: INTAKE_ID, status: 'RUNNING', jobId: JOB_ID },
         data: expect.objectContaining({
           status: 'FAILED',
           errorCode: 'worker_failed',
@@ -852,7 +852,7 @@ describe('admin ingest routes', () => {
     expect(response.status).toBe(200);
     expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: INTAKE_ID, status: 'RUNNING' },
+        where: { id: INTAKE_ID, status: 'RUNNING', jobId: JOB_ID },
         data: expect.objectContaining({
           status: 'SUCCEEDED',
           audioHash: 'b'.repeat(64),
@@ -943,7 +943,7 @@ describe('admin ingest routes', () => {
     expect(response.status).toBe(200);
     expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: INTAKE_ID, status: 'QUEUED' },
+        where: { id: INTAKE_ID, status: 'QUEUED', jobId: JOB_ID },
         data: expect.objectContaining({
           status: 'SUCCEEDED',
           errorCode: 'completion_missing',
