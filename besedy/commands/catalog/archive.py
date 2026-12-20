@@ -62,6 +62,7 @@ from besedy.core.symlinks import (
     validate_symlink_can_be_created,
 )
 from besedy.core.system import detect_logical_cpus
+from besedy.lib.audio.archive_outputs import aac_copy_present, archive_outputs_present
 from besedy.lib.audio.decode import decode_to_temp_wav
 from besedy.lib.audio.join import probe_audio_file
 from besedy.lib.audio.probe import measure_audio_duration_seconds
@@ -798,11 +799,9 @@ def infer_output_dir_from_archived_csv(csv_path: Path) -> tuple[Path | None, str
     # Try to extract timestamp from CSV name and construct path
     # CSV name pattern: audio_catalog_YYYYMMDD_HHMMSS_loudness_archived.csv
     timestamp = extract_timestamp_from_archived_catalog(csv_path)
-    if timestamp:
-        artifacts_root = resolve_audio_artifacts_root()
-        output_dir = artifacts_root / f"audio_archived_{timestamp}"
-        if output_dir.exists():
-            return output_dir, None
+    default_root = resolve_audio_artifacts_root() / f"audio_archived_{timestamp}" if timestamp else None
+    if default_root is not None and default_root.exists():
+        return default_root, None
 
     # Fallback: find common root from compressed paths (handles edge cases)
     try:
@@ -821,6 +820,10 @@ def infer_output_dir_from_archived_csv(csv_path: Path) -> tuple[Path | None, str
         parent_dirs = [p.parent for p in compressed_paths]
         common = Path(os.path.commonpath([str(p) for p in parent_dirs]))
 
+        # A lost archive can have all its entries under one Scan Root
+        # subdirectory. compute_output_path will add that subdirectory again.
+        if default_root is not None and common.is_relative_to(default_root):
+            return default_root, None
         return common, None
 
     except Exception as exc:
@@ -985,7 +988,7 @@ Example:
         action="store_true",
         help=(
             "Add the AAC-in-MP4 copy to Opus rows already in the archived manifest "
-            "that lack one, encoding from the same source, then update the manifest. "
+            "that lack a valid copy, encoding from the same source, then update the manifest. "
             "With --overwrite, re-encode existing copies too."
         ),
     )
@@ -1067,8 +1070,7 @@ def _select_backfill_jobs(
         # at once would have two ffmpeg processes write the same file.
         if audio_hash in queued:
             continue
-        existing_copy = (manifest_row.get(AAC_COPY_PATH_COLUMN) or "").strip()
-        if existing_copy and Path(existing_copy).is_file() and not request.overwrite:
+        if not request.overwrite and aac_copy_present(manifest_row):
             continue
         row = rows_by_hash.get(audio_hash)
         # Membership uses the full catalog, so --limit excludes known rows
@@ -1315,11 +1317,17 @@ def handle_archive(
         select_aac_encoder(ffmpeg_binary) if (request.format == "m4a" or write_aac_copy) else False
     )
 
-    # 7. Filter rows to process (skip already archived unless overwrite)
-    if request.overwrite:
-        rows_to_process = rows
-    else:
-        rows_to_process = [r for r in rows if r.audio_hash not in already_archived]
+    # A row alone cannot establish that the previously published files survived.
+    reusable: set[str] = set()
+    if is_resume and not request.overwrite:
+        _, previous = _read_manifest(archived_csv_path)
+        requested = {row.audio_hash for row in rows}
+        reusable = {
+            entry["Hash"] for entry in previous
+            if entry["Hash"] in requested
+            and archive_outputs_present(entry)
+        }
+    rows_to_process = [r for r in rows if r.audio_hash not in reusable]
 
     if not rows_to_process:
         print("\nAll files already archived. Nothing to do.")
@@ -1434,7 +1442,13 @@ def handle_archive(
                     if result.compressed:
                         entry = result.compressed
                         compressed.append(entry)
-                        manifest_writer.write_entry(entry)
+                        if entry.audio_hash in already_archived:
+                            if not update_manifest_rows(
+                                archived_csv_path, {entry.audio_hash: manifest_row(entry)}
+                            ):
+                                raise RuntimeError(f"Archive row disappeared: {entry.audio_hash}")
+                        else:
+                            manifest_writer.write_entry(entry)
                         if result.warning:
                             aac_warnings.append(entry.audio_hash)
                             retry = (
