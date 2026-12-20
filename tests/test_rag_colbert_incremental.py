@@ -742,83 +742,6 @@ def test_targeted_sync_reads_only_its_transcript(
     assert after[hashes[-1]] == before[hashes[-1]]
 
 
-@pytest.mark.parametrize("mode", ["bootstrap", "requested-rebuild", "incompatible"])
-def test_targeted_full_rebuild_keeps_full_scope_counts(
-    tmp_path: Path, fake_colbert_worker, mode: str
-) -> None:
-    transcripts_root = tmp_path / "transcripts_20260206_120007"
-    backend = "faster-whisper/large-v3@silero_vad_v6@lang-cs"
-    hashes = ["a" * 64, "b" * 64]
-    for audio_hash in hashes:
-        _write_transcript(
-            transcripts_root / backend / audio_hash / "transcript.json",
-            [{"start": 0.0, "end": 1.0, "text": "full scope text"}],
-        )
-    kwargs = {
-        "workflow_group_id": "wg-targeted-rebuild",
-        "backend_key": backend,
-        "transcripts_root": transcripts_root,
-        "index_dir": tmp_path / "bundle",
-    }
-    if mode != "bootstrap":
-        sync_colbert_index(**kwargs)
-        (transcripts_root / backend / hashes[1] / "transcript.json").unlink()
-        hashes[1] = "c" * 64
-        _write_transcript(
-            transcripts_root / backend / hashes[1] / "transcript.json",
-            [{"start": 0.0, "end": 1.0, "text": "new recording"}],
-        )
-
-    result = sync_colbert_index(
-        **kwargs,
-        target_audio_hash=hashes[0],
-        rebuild=mode == "requested-rebuild",
-        index_bsize=123 if mode == "incompatible" else rag_colbert.DEFAULT_INDEX_BSIZE,
-    )
-
-    assert result.sync_mode == ("bootstrap" if mode == "bootstrap" else "rebuild")
-    assert result.hashes_discovered == 2
-    assert result.hashes_added == (2 if mode == "bootstrap" else 1)
-    assert result.hashes_updated == (0 if mode == "bootstrap" else 1)
-    assert result.hashes_removed == (0 if mode == "bootstrap" else 1)
-    assert set(read_source_state(tmp_path / "bundle" / "source_state.sqlite")) == set(hashes)
-
-
-def test_classify_target_hash_outside_scope_removes_its_stale_row() -> None:
-    """A withdrawn or removed recording is deleted from the bundle, not refused.
-
-    After a withdrawal the recording's correction pointer is gone, and when it
-    was frozen from a backend outside the search scope it has no machine
-    transcript there either. The single-hash sync the withdrawal waits on
-    then has to remove what the bundle still holds for it.
-    """
-    from types import SimpleNamespace
-
-    from besedy.lib.rag_colbert_sync_support import _classify_sources
-
-    stale = SimpleNamespace(
-        audio_hash="a" * 64,
-        transcript_path="/corrections/corrections_x/ws/publications/p/transcript.json",
-        transcript_fingerprint="f" * 64,
-    )
-    classification = _classify_sources(
-        current_sources={},
-        previous_rows={"a" * 64: stale},  # type: ignore[dict-item]
-        force=False,
-        target_audio_hash="a" * 64,
-    )
-    assert classification.removed == [stale]
-    assert not classification.added and not classification.updated
-
-    absent = _classify_sources(
-        current_sources={},
-        previous_rows={},
-        force=False,
-        target_audio_hash="a" * 64,
-    )
-    assert not absent.removed and not absent.added and not absent.updated
-
-
 @pytest.mark.parametrize("field", ["workflow_group_id", "backend_key", "transcripts_root"])
 def test_targeted_sync_refuses_another_explicit_scope(tmp_path, fake_colbert_worker, field):
     scope = {
@@ -897,3 +820,80 @@ def test_explicit_sync_never_replaces_unidentified_directory(tmp_path, fake_colb
                            transcripts_root=root, index_dir=bundle)
     assert (bundle / "unrelated").read_text() == "preserve"
     assert not fake_colbert_worker
+
+
+@pytest.mark.parametrize("mode", ["bootstrap", "requested-rebuild", "incompatible"])
+def test_targeted_full_rebuild_keeps_full_scope_counts(
+    tmp_path: Path, fake_colbert_worker, mode: str
+) -> None:
+    transcripts_root = tmp_path / "transcripts_20260206_120007"
+    backend = "faster-whisper/large-v3@silero_vad_v6@lang-cs"
+    hashes = ["a" * 64, "b" * 64]
+    for audio_hash in hashes:
+        _write_transcript(
+            transcripts_root / backend / audio_hash / "transcript.json",
+            [{"start": 0.0, "end": 1.0, "text": "full scope text"}],
+        )
+    kwargs = {
+        "workflow_group_id": "wg-targeted-rebuild",
+        "backend_key": backend,
+        "transcripts_root": transcripts_root,
+        "index_dir": tmp_path / "bundle",
+    }
+    if mode != "bootstrap":
+        sync_colbert_index(**kwargs)
+        (transcripts_root / backend / hashes[1] / "transcript.json").unlink()
+        hashes[1] = "c" * 64
+        _write_transcript(
+            transcripts_root / backend / hashes[1] / "transcript.json",
+            [{"start": 0.0, "end": 1.0, "text": "new recording"}],
+        )
+
+    result = sync_colbert_index(
+        **kwargs,
+        target_audio_hash=hashes[0],
+        rebuild=mode == "requested-rebuild",
+        index_bsize=123 if mode == "incompatible" else rag_colbert.DEFAULT_INDEX_BSIZE,
+    )
+
+    assert result.sync_mode == ("bootstrap" if mode == "bootstrap" else "rebuild")
+    assert result.hashes_discovered == 2
+    assert result.hashes_added == (2 if mode == "bootstrap" else 1)
+    assert result.hashes_updated == (0 if mode == "bootstrap" else 1)
+    assert result.hashes_removed == (0 if mode == "bootstrap" else 1)
+    assert set(read_source_state(tmp_path / "bundle" / "source_state.sqlite")) == set(hashes)
+
+
+def test_classify_target_hash_outside_scope_removes_its_stale_row() -> None:
+    """A withdrawn or removed recording is deleted from the bundle, not refused.
+
+    After a withdrawal the recording's correction pointer is gone, and when it
+    was frozen from a backend outside the search scope it has no machine
+    transcript there either. The single-hash sync the withdrawal waits on
+    then has to remove what the bundle still holds for it.
+    """
+    from types import SimpleNamespace
+
+    from besedy.lib.rag_colbert_sync_support import _classify_sources
+
+    stale = SimpleNamespace(
+        audio_hash="a" * 64,
+        transcript_path="/corrections/corrections_x/ws/publications/p/transcript.json",
+        transcript_fingerprint="f" * 64,
+    )
+    classification = _classify_sources(
+        current_sources={},
+        previous_rows={"a" * 64: stale},  # type: ignore[dict-item]
+        force=False,
+        target_audio_hash="a" * 64,
+    )
+    assert classification.removed == [stale]
+    assert not classification.added and not classification.updated
+
+    absent = _classify_sources(
+        current_sources={},
+        previous_rows={},
+        force=False,
+        target_audio_hash="a" * 64,
+    )
+    assert not absent.removed and not absent.added and not absent.updated
