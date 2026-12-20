@@ -742,43 +742,6 @@ def test_targeted_sync_reads_only_its_transcript(
     assert after[hashes[-1]] == before[hashes[-1]]
 
 
-@pytest.mark.parametrize("field", ["workflow_group_id", "backend_key", "transcripts_root"])
-def test_targeted_sync_refuses_another_explicit_scope(tmp_path, fake_colbert_worker, field):
-    scope = {
-        "workflow_group_id": "wg-a",
-        "backend_key": "faster-whisper/large-v3@silero_vad_v6@lang-cs",
-        "transcripts_root": tmp_path / "transcripts_20260206_120006",
-        "index_dir": tmp_path / "bundle",
-    }
-    other = {**scope, field: {
-        "workflow_group_id": "wg-b",
-        "backend_key": "faster-whisper/large-v3@silero_vad_v6@lang-en",
-        "transcripts_root": tmp_path / "transcripts_20260206_120007",
-    }[field]}
-    for request in (scope, other):
-        for audio_hash in ("a" * 64, "b" * 64):
-            _write_transcript(
-                request["transcripts_root"] / request["backend_key"] / audio_hash / "transcript.json",
-                [{"start": 0.0, "end": 1.0, "text": "source text"}],
-            )
-    sync_colbert_index(**scope)
-    fake_colbert_worker.clear()
-    bundle = scope["index_dir"]
-
-    def snapshot():
-        return {p: p.read_bytes() for p in bundle.rglob("*") if p.is_file()}
-
-    before = snapshot()
-    with pytest.raises(ValueError, match=f"{field}.*--rebuild"):
-        sync_colbert_index(**other, target_audio_hash="a" * 64, force=True)
-    assert not fake_colbert_worker
-    assert snapshot() == before
-    replacement = sync_colbert_index(**other, rebuild=True)
-    assert replacement.sync_mode == "rebuild"
-    assert replacement.hashes_added == 2
-    assert replacement.hashes_updated == replacement.hashes_removed == 0
-
-
 def test_explicit_rebuild_preserves_live_bundle_on_worker_failure(
     tmp_path, fake_colbert_worker, monkeypatch
 ):

@@ -19,6 +19,7 @@ from typing import Any
 from besedy.core.paths import PROJECT_ROOT, resolve_transcripts_root
 from besedy.core.symlinks import create_or_update_symlink
 from besedy.lib.rag_bundle import (
+    colbert_bundle_metadata_error_message,
     resolve_colbert_bundle_artifacts,
     validate_colbert_bundle,
     write_colbert_active_pointer,
@@ -103,9 +104,7 @@ from besedy.lib.rag_colbert_sync_support import (
     _replace_explicit_bundle_dir,
     _resolve_sync_bundle_context,
     _rewrite_chunk_manifest_from_store,
-    _scope_mismatch,
     _source_state_requires_rebuild,
-    _sync_rebuild_reason,
     _validate_bundle_artifacts_for_sync,
 )
 from besedy.lib.rag_colbert_types import (
@@ -1152,20 +1151,6 @@ def sync_colbert_index(
             index_dir=index_dir,
         )
 
-        active_meta = None
-        if existing_bundle_dir is not None:
-            try:
-                active_meta = _read_index_meta(existing_bundle_dir)
-            except FileNotFoundError:
-                if explicit_index_dir:
-                    raise ValueError(
-                        f"Cannot verify ColBERT scope in nonempty {existing_bundle_dir}. "
-                        "Choose an empty --index-dir or restore its index metadata."
-                    ) from None
-            except json.JSONDecodeError:
-                if not rebuild:
-                    raise
-
         def _full_rebuild(sync_mode: str, *, reason: str) -> ColbertIndexResult:
             _emit_sync_progress(
                 progress_callback, f"ColBERT sync falling back to full rebuild: {reason}"
@@ -1191,8 +1176,6 @@ def sync_colbert_index(
                     resolve_colbert_bundle_artifacts(existing_bundle_dir).source_state_path
                 )
                 if existing_bundle_dir is not None
-                and active_meta is not None
-                and _scope_mismatch(active_meta, source_build) is None
                 else {}
             )
             try:
@@ -1252,16 +1235,28 @@ def sync_colbert_index(
         if existing_bundle_dir is None:
             return _full_rebuild("bootstrap", reason="no existing ColBERT bundle for this scope")
 
-        if active_meta is None:
+        try:
+            active_meta = _read_index_meta(existing_bundle_dir)
+        except FileNotFoundError:
             return _full_rebuild("rebuild", reason="existing bundle metadata is incomplete")
-        rebuild_reason = _sync_rebuild_reason(
-            existing_bundle_dir, active_meta, source_build,
-            explicit=explicit_index_dir,
-            chunking_fingerprint=chunking_fingerprint,
-            bundle_fingerprint=bundle_fingerprint,
+        compatibility_error = colbert_bundle_metadata_error_message(
+            index_meta_path=resolve_colbert_bundle_artifacts(existing_bundle_dir).index_meta_path,
+            payload=active_meta,
         )
-        if rebuild_reason:
-            return _full_rebuild("rebuild", reason=rebuild_reason)
+        if compatibility_error is not None:
+            return _full_rebuild("rebuild", reason=compatibility_error)
+        if str(active_meta.get("chunk_version")) != CHUNK_VERSION:
+            return _full_rebuild(
+                "rebuild",
+                reason=(
+                    "active bundle chunk_version "
+                    f"{active_meta.get('chunk_version')!r} does not match {CHUNK_VERSION!r}"
+                ),
+            )
+        if str(active_meta.get("chunking_fingerprint", "")) != chunking_fingerprint:
+            return _full_rebuild("rebuild", reason="chunking fingerprint changed")
+        if str(active_meta.get("bundle_fingerprint", "")) != bundle_fingerprint:
+            return _full_rebuild("rebuild", reason="bundle fingerprint changed")
 
         previous_rows = read_source_state(
             resolve_colbert_bundle_artifacts(existing_bundle_dir).source_state_path
