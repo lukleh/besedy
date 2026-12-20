@@ -113,7 +113,7 @@ def handle_add(args: argparse.Namespace) -> int:
     """Append new file entries to an existing catalog CSV."""
     # Resolve catalog path
     if args.csv:
-        catalog_path = args.csv.expanduser()
+        catalog_path = args.csv.expanduser().resolve()
     else:
         symlink_path = resolve_catalogs_root() / "audio_catalog.csv"
         if symlink_path.exists() or symlink_path.is_symlink():
@@ -161,6 +161,9 @@ def handle_add(args: argparse.Namespace) -> int:
     existing_duplicate_paths: set[str] = set()
     existing_duplicate_rows: list[dict[str, str]] = []
     duplicates_csv_path = catalog_path.with_name(catalog_path.stem + "_duplicates.csv")
+    if duplicates_csv_path.resolve() == catalog_path:
+        print("Error: duplicates report resolves to the primary catalog", file=sys.stderr)
+        return 1
     if duplicates_csv_path.is_file():
         try:
             dup_columns, dup_rows = load_csv(duplicates_csv_path, encoding=args.encoding)
@@ -329,7 +332,20 @@ def handle_add(args: argparse.Namespace) -> int:
             # duplicates CSV that lost the existing rows. Hold its rewrite
             # lock and read the existing rows again: `catalog remove` and
             # `clean` may have rewritten the file since this run started.
-            with rewrite_lock(duplicates_csv_path):
+            # A duplicate-only scan never called append_csv, and a remove
+            # or merge may also have happened since the primary append.
+            with rewrite_lock(catalog_path), rewrite_lock(duplicates_csv_path):
+                latest_columns, latest_rows = load_csv(catalog_path, encoding=args.encoding)
+                require_catalog_schema(latest_columns, latest_rows, path=catalog_path)
+                hash_to_original_path = {
+                    row["Hash"].strip(): row["Full Path"].strip() for row in latest_rows
+                }
+                if any(r.hash not in hash_to_original_path for r in result.duplicate_records):
+                    print(
+                        "Catalog originals changed during scan; retry catalog add.",
+                        file=sys.stderr,
+                    )
+                    return 1
                 existing_duplicate_rows = []
                 if duplicates_csv_path.is_file():
                     existing_columns, existing_duplicate_rows = load_csv(

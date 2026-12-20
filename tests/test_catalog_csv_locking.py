@@ -136,10 +136,12 @@ def test_overlapping_adds_recheck_hashes_and_duplicate_paths(tmp_path, monkeypat
 
     catalog = tmp_path / "catalog.csv"
     _write_csv(catalog, [KEEP])
+    alias = tmp_path / "current.csv"
+    alias.symlink_to(catalog)
     source = tmp_path / "copy.wav"
     source.touch()
     args = argparse.Namespace(
-        csv=catalog,
+        csv=alias,
         paths=[source],
         encoding="utf-8",
         no_audio_filter=True,
@@ -176,3 +178,47 @@ def test_overlapping_adds_recheck_hashes_and_duplicate_paths(tmp_path, monkeypat
         (duplicate,) = csv.DictReader(handle)
     assert duplicate["Original Path"] == _row(NEW)["Full Path"]
     assert duplicate["Duplicate Path"] == str(source)
+
+
+def test_duplicate_only_scan_does_not_restore_removed_hash(tmp_path, monkeypatch):
+    from besedy.commands.catalog import add
+    from besedy.commands.catalog.file_processing import AddFilesResult
+    from besedy.lib.catalog.manager import FileRecord
+
+    catalog = tmp_path / "catalog.csv"
+    _write_csv(catalog, [KEEP, GONE])
+    source = tmp_path / "other.wav"
+    source.touch()
+
+    def scan(**kwargs):
+        assert GONE in kwargs["existing_hashes"]
+        remover.remove_hash_from_csv(catalog, GONE)
+        record = FileRecord(
+            hash=GONE,
+            filename=source.name,
+            full_path=source,
+            hash_file=source,
+            exists=True,
+            size_bytes=1,
+            size_human="1 B",
+            status="EXISTS",
+            extension="wav",
+        )
+        return AddFilesResult([], [record], [], [])
+
+    monkeypatch.setattr(add, "add_files_to_catalog", scan)
+    args = argparse.Namespace(
+        csv=catalog,
+        paths=[source],
+        encoding="utf-8",
+        no_audio_filter=True,
+        skip_enrich=True,
+        ffprobe_binary="ffprobe",
+        ffprobe_timeout=10,
+        dry_run=False,
+        no_symlink=True,
+        verbose=False,
+    )
+    assert add.handle_add(args) == 1
+    assert _read_hashes(catalog) == [KEEP]
+    assert not (tmp_path / "catalog_duplicates.csv").exists()
