@@ -646,7 +646,7 @@ prod-apply:
     echo "Running migrations..."
     just prod-migrate
     echo "Starting the migrated web service..."
-    {{ prod_compose }} up -d --no-deps --no-build --remove-orphans web
+    {{ prod_compose }} up -d --no-deps --no-build --remove-orphans --wait web
     # Authoritative deploy record: what actually went live, and when -- as
     # opposed to a commit's timestamp, which only says when the code changed.
     # Best-effort and non-fatal: the deploy above already succeeded, so a
@@ -689,24 +689,26 @@ prod-deploy:
     just prod-build
     just prod-apply
 
-# Quiesce web and the jobs API, verify that no run raced the initial idle check,
-# then apply the migration. If that second check finds work,
-# restart the unchanged containers and leave the database untouched.
-_prod-apply-with-jobs:
+# Both migrations and restores must exclude submissions racing the first check.
+_prod-quiesce:
     #!/usr/bin/env bash
     set -euo pipefail
     just jobs-prod-check-idle
-    cd web
-    {{ prod_compose }} stop web
-    cd ..
+    web_running="$(cd web && {{ prod_compose }} ps --services --status running web)"
+    jobs_running="$({{ jobs_prod_compose }} ps --services --status running jobs-api)"
+    (cd web && {{ prod_compose }} stop web)
     {{ jobs_prod_compose }} stop jobs-api
     if ! just jobs-prod-check-idle; then
-        echo "A Prefect run started while services were being quiesced; restoring service without migrating." >&2
-        {{ jobs_prod_compose }} start jobs-api
-        cd web
-        {{ prod_compose }} start web
+        echo "Cannot confirm an idle pool after stopping submissions. Aborting maintenance." >&2
+        if [ -n "$jobs_running" ]; then {{ jobs_prod_compose }} start jobs-api; fi
+        if [ -n "$web_running" ]; then (cd web && {{ prod_compose }} start web); fi
         exit 1
     fi
+
+_prod-apply-with-jobs:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just _prod-quiesce
     just prod-apply
     just jobs-prod-start
     just jobs-prod-deploy
@@ -811,16 +813,12 @@ _prod-rollback commit backup:
     fi
     docker image inspect "besedy-web:$commit" >/dev/null
     docker image inspect "besedy-jobs:$commit" >/dev/null
-    just jobs-prod-check-idle
-    cd web
-    {{ prod_compose }} stop web
-    cd ..
-    {{ jobs_prod_compose }} stop jobs-api
+    just _prod-quiesce
     echo "Preserving the current failed state before restoring..."
     just prod-backup
     CONFIRM_PROD_RESTORE="$backup" just prod-restore "$backup"
     cd web
-    BESEDY_WEB_IMAGE="besedy-web:$commit" {{ prod_compose }} up -d --no-deps --no-build web
+    BESEDY_WEB_IMAGE="besedy-web:$commit" {{ prod_compose }} up -d --no-deps --no-build --wait web
     cd ..
     BESEDY_JOBS_IMAGE="besedy-jobs:$commit" just jobs-prod-start
     BESEDY_JOBS_IMAGE="besedy-jobs:$commit" just jobs-prod-deploy
