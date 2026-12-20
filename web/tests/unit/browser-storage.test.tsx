@@ -7,6 +7,8 @@ const stored = new Map<string, string>();
 beforeEach(() => {
   stored.clear();
   Object.defineProperty(window, "localStorage", { configurable: true, value: {
+    get length() { return stored.size; },
+    key: (i: number) => Array.from(stored.keys())[i] ?? null,
     getItem: (key: string) => stored.get(key) ?? null,
     setItem: (key: string, value: string) => stored.set(key, value),
     removeItem: (key: string) => stored.delete(key),
@@ -28,6 +30,23 @@ describe("browser storage cutover", () => {
     expect(stored.has("besedy-sw-update-dismissed-deadline")).toBe(false);
     expect(stored.get("besedy-playback-hash")).toBe("12");
     expect(stored.has(TRANSCRIPT_LAYERS_PREF_KEY)).toBe(true);
+  });
+
+  it("discards unowned playback once across all recordings and keeps listener keys", () => {
+    const position = `besedy-playback-${"a".repeat(64)}`;
+    const completed = `besedy-playback-completed-${"b".repeat(64)}`;
+    const owned = `besedy-playback-position:u1:${"a".repeat(64)}`;
+    stored.set("besedy-browser-storage-v1", "1");
+    stored.set(position, "7");
+    stored.set(completed, "true");
+    stored.set(owned, "15");
+    migrateBrowserStorage();
+    expect(stored.has(position)).toBe(false);
+    expect(stored.has(completed)).toBe(false);
+    expect(stored.get(owned)).toBe("15");
+    stored.set(position, "9");
+    migrateBrowserStorage();
+    expect(stored.get(position)).toBe("9");
   });
 
   it("reads and writes only the consolidated transcript preference", async () => {

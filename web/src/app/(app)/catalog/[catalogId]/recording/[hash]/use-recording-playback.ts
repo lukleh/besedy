@@ -5,19 +5,17 @@ import { useSearchParams } from "next/navigation";
 import { useAudioPlayback } from "@/contexts/audio-playback-context";
 import { useSession } from "@/contexts/session-context";
 import { useDownloadRecord } from "@/hooks/use-downloads";
-import { fetchJson } from "@/lib/api/fetch-json";
+import { fetchJson, isNetworkFailure } from "@/lib/api/fetch-json";
+import { getPendingPlaybackProgress } from "@/lib/offline/downloads-db";
 import { buildPlaybackProgressUrl } from "@/lib/api/recording-urls";
 import {
   flushPendingPlaybackProgress,
   queuePlaybackProgress,
-  restorePendingProgress,
-  sendPlaybackProgress as saveProgress,
 } from "@/lib/offline/playback-progress-sync";
 import {
   getSavedPlaybackPosition,
   isPlaybackCompleted,
   markPlaybackCompleted,
-  retireUnownedPlayback,
   savePlaybackPosition,
 } from "@/lib/playback-position";
 import { isAtPlaybackEnd } from "@/lib/playback-progress";
@@ -63,11 +61,13 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
   const searchParams = useSearchParams();
   const { setRecordingPlaying } = useAudioPlayback();
   const { session } = useSession();
-  const userId = session?.user?.id ?? null;
-  // The session-free offline shell has no signed-in user; progress made there
-  // is queued for the account that downloaded the recording.
   const downloadRecord = useDownloadRecord(catalogId, hash);
-  const progressOwnerId = userId ?? downloadRecord?.userId ?? null;
+  // Keep the first known listener for this view. Reconnecting with another
+  // account must not import a download owner's progress or restart the player.
+  const owner = session?.user?.id ?? downloadRecord?.userId ?? null;
+  const [progressOwnerId, setProgressOwnerId] = useState(owner);
+  if (!progressOwnerId && owner) setProgressOwnerId(owner);
+  const userId = session?.user?.id === progressOwnerId ? progressOwnerId : null;
   const seekParam = searchParams.get("seek");
   const endParam = searchParams.get("end");
   const positionRestoredRef = useRef(false);
@@ -136,16 +136,24 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
       ) {
         return;
       }
-      lastRequestRef.current = { signature, sentAt: now, keepalive: options.keepalive };
+      const request = { signature, sentAt: now, keepalive: options.keepalive };
+      lastRequestRef.current = request;
 
       if (!userId) {
         queueOfflineProgress(options);
         return;
       }
-      void saveProgress({ userId, catalogId, hash, ...body }, options.keepalive)
-        .catch(() => {
-          // Browser storage still holds the position when IndexedDB is blocked.
-        });
+      void fetchJson(buildPlaybackProgressUrl(catalogId, hash), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: signature,
+        keepalive: options.keepalive,
+      }).catch((error: unknown) => {
+        // A failed earlier save must not undo a later seek.
+        if (lastRequestRef.current === request && isNetworkFailure(error)) {
+          queueOfflineProgress(options);
+        }
+      });
       lastServerSyncRef.current = now;
     },
     [catalogId, hash, queueOfflineProgress, userId]
@@ -223,7 +231,6 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
     // setup -> cleanup -> setup, so the position would never restore in dev.
     // The positionRestoredRef one-shot guard prevents re-entry / loops.
     /* eslint-disable react-hooks/set-state-in-effect -- one-shot position restore; must stay synchronous (see above) */
-    retireUnownedPlayback(hash);
     completedLocallyRef.current = isPlaybackCompleted(progressOwnerId, hash);
     const parsedSeek = seekParam ? Number.parseFloat(seekParam) : Number.NaN;
     if (Number.isFinite(parsedSeek) && parsedSeek >= 0) {
@@ -274,10 +281,9 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
       }
       const [response, pending] = await Promise.all([
         fetchJson<RemotePlaybackProgressResponse>(
-          buildPlaybackProgressUrl(catalogId, hash),
-          { headers: { "X-Playback-Owner": userId }, skipAuthCheck: true }
+          buildPlaybackProgressUrl(catalogId, hash)
         ),
-        restorePendingProgress(userId, catalogId, hash),
+        getPendingPlaybackProgress(userId, catalogId, hash),
       ]);
       return { pending, response };
     };

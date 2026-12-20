@@ -121,7 +121,7 @@ export interface PendingPlaybackProgress {
   positionSec: number;
   durationSec: number | null;
   completed: boolean;
-  /** Compare-and-delete token, incremented while a recording remains queued. */
+  /** Monotonic per-recording revision used for compare-and-delete after sync. */
   revision: number;
   updatedAt: number;
 }
@@ -336,7 +336,6 @@ export async function deleteDownloadBundle(key: string): Promise<void> {
 /** Coalesce playback changes into the latest durable state for a recording. */
 export async function putPendingPlaybackProgress(
   input: PendingPlaybackProgressInput,
-  supersededRevision?: number | null,
 ): Promise<PendingPlaybackProgress> {
   const db = await getDownloadsDB();
   const key = makePendingPlaybackProgressKey(
@@ -346,17 +345,10 @@ export async function putPendingPlaybackProgress(
   );
   const transaction = db.transaction(PLAYBACK_PROGRESS_STORE, 'readwrite');
   const existing = await transaction.store.get(key);
-  // A failed request may supersede only the entry it observed on start.
-  // null means no entry was observed, undefined is an unconditional edit.
-  if (existing && supersededRevision !== undefined && existing.revision !== supersededRevision) {
-    await transaction.done;
-    return existing;
-  }
   const pending: PendingPlaybackProgress = {
     ...input,
     key,
-    // A requeue after deletion must not restart at revision 1.
-    revision: existing ? existing.revision + 1 : Date.now(),
+    revision: (existing?.revision ?? 0) + 1,
     updatedAt: Date.now(),
   };
   await transaction.store.put(pending);

@@ -31,8 +31,7 @@ vi.mock("@/contexts/session-context", () => ({
   }),
 }));
 
-vi.mock("@/lib/offline/playback-progress-sync", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/offline/playback-progress-sync")>(),
+vi.mock("@/lib/offline/playback-progress-sync", () => ({
   flushPendingPlaybackProgress: mocks.flushPendingPlaybackProgress,
   queuePlaybackProgress: mocks.queuePlaybackProgress,
 }));
@@ -43,7 +42,6 @@ vi.mock("@/hooks/use-downloads", () => ({
 
 vi.mock("@/lib/offline/downloads-db", () => ({
   getPendingPlaybackProgress: mocks.getPendingPlaybackProgress,
-  makePendingPlaybackProgressKey: (...parts: string[]) => parts.join(":"),
 }));
 
 const HASH = "a".repeat(64);
@@ -117,8 +115,6 @@ describe("useRecordingPlayback", () => {
     const second = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
     await act(async () => {});
     expect(second.result.current.seekRequest).toBeUndefined();
-    expect(localStorage.getItem(`besedy-playback-${HASH}`)).toBeNull();
-    expect(localStorage.getItem(`besedy-playback-completed-${HASH}`)).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(vi.mocked(fetch).mock.calls[0][1]?.method).not.toBe("PUT");
     act(() => second.result.current.handleSeek(20));
@@ -328,6 +324,20 @@ describe("useRecordingPlayback", () => {
     );
   });
 
+  it("keeps an offline listener's progress separate when a different session connects", async () => {
+    mocks.session.userId = null;
+    mocks.downloadRecord = { userId: "owner" };
+    const { result, rerender } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    act(() => result.current.handleSeek(30));
+    mocks.session.userId = "other";
+    rerender();
+    await act(async () => {});
+    act(() => result.current.handleSeek(45));
+    expect(localStorage.getItem(`besedy-playback-position:owner:${HASH}`)).toBe("45");
+    expect(localStorage.getItem(`besedy-playback-position:other:${HASH}`)).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("queues progress for the download owner when the server is unreachable", async () => {
     mocks.session.userId = null;
     mocks.downloadRecord = { userId: "owner" };
@@ -358,7 +368,6 @@ describe("useRecordingPlayback", () => {
         completed: false,
       })
     );
-    expect(localStorage.getItem(`besedy-playback-position:owner:${HASH}`)).toBe("30");
     // No server write: the position is merged on the next connection instead.
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
   });
@@ -750,6 +759,20 @@ describe("useRecordingPlayback", () => {
     expect(JSON.parse(String(request?.body))).toMatchObject({
       completed: false,
     });
+  });
+
+  it("ignores an earlier failed save after a newer backward seek", async () => {
+    const { result } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    await act(async () => {});
+    let fail!: (error: Error) => void;
+    vi.mocked(fetch).mockClear().mockImplementationOnce(() => new Promise((_, reject) => {
+      fail = reject;
+    }));
+    act(() => result.current.handleSeek(80));
+    act(() => result.current.handleSeek(20));
+    await act(async () => fail(new TypeError("offline")));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(mocks.queuePlaybackProgress).not.toHaveBeenCalled();
   });
 
   it("starts a keepalive when the same position is still saving on pause", async () => {

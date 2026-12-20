@@ -63,7 +63,6 @@ const playbackProgressBodySchema = z.object({
 });
 
 async function resolveAccess(
-  request: NextRequest,
   params: RouteParams['params'],
 ): Promise<
   { response: NextResponse } | { access: CatalogRecordingRouteAccessContext }
@@ -74,11 +73,6 @@ async function resolveAccess(
   const { id: catalogId, hash } = paramsResult.data;
   const access = await resolveCatalogRecordingRouteAccess(catalogId, hash);
   if (!access.ok) return { response: access.response } as const;
-  // An old tab may still be flushing a previous listener's local progress.
-  const owner = request.headers.get('X-Playback-Owner');
-  if (owner !== null && owner !== access.userId) {
-    return { response: NextResponse.json({ error: 'Playback session changed' }, { status: 401 }) };
-  }
   const denied = await requireCatalogRecordingAccess(access, {
     auditResource: 'recording_playback_progress',
     deniedMessage: 'Recording not found in catalog',
@@ -89,9 +83,9 @@ async function resolveAccess(
   return { access } as const;
 }
 
-export async function GET(request: NextRequest, { params }: RouteParams) {
+export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
-    const resolved = await resolveAccess(request, params);
+    const resolved = await resolveAccess(params);
     if ('response' in resolved) return resolved.response;
     const { userId, hash } = resolved.access;
     const progress = await prisma.recordingPlaybackProgress.findUnique({
@@ -123,7 +117,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   try {
     const sourceError = validateMutationSource(request);
     if (sourceError) return sourceError;
-    const resolved = await resolveAccess(request, params);
+    const resolved = await resolveAccess(params);
     if ('response' in resolved) return resolved.response;
     const bodyResult = await validateRequestBody(
       request,

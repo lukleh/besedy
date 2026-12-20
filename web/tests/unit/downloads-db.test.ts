@@ -18,7 +18,6 @@ describe('downloads database', () => {
   });
 
   afterEach(() => {
-    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -292,10 +291,5 @@ describe('downloads database', () => {
     expect(
       await db.getPendingPlaybackProgress('u1', 'cat', HASH),
     ).toBeUndefined();
-
-    vi.spyOn(Date, "now").mockReturnValueOnce(first.updatedAt + 1000);
-    const requeued = await db.putPendingPlaybackProgress({ ...input, positionSec: 10 });
-    expect(await db.deletePendingPlaybackProgress(first.key, first.revision)).toBe(false);
-    expect(await db.getPendingPlaybackProgress('u1', 'cat', HASH)).toEqual(requeued);
   });
 });

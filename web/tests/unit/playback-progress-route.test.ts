@@ -66,18 +66,6 @@ describe("recording playback progress route", () => {
     );
   }
 
-  it("rejects delayed saves and restores after the session changed accounts", async () => {
-    const url = `http://localhost/api/catalogs/${CATALOG_ID}/recordings/${HASH}/progress`;
-    // A replacement session may lack access. Its 404 would discard the
-    // previous listener's pending progress as a terminal rejection.
-    mocks.requireCatalogRecordingAccess.mockResolvedValue(new Response(null, { status: 404 }));
-    const headers = { "X-Playback-Owner": "previous", Origin: "http://localhost" };
-    expect((await GET(new NextRequest(url, { headers }), { params })).status).toBe(401);
-    expect((await PUT(new NextRequest(url, { method: "PUT", headers }), { params })).status).toBe(401);
-    expect(mocks.findUnique).not.toHaveBeenCalled();
-    expect(mocks.upsert).not.toHaveBeenCalled();
-  });
-
   it("returns the current user's progress", async () => {
     mocks.findUnique.mockResolvedValue({
       positionSec: 42,
