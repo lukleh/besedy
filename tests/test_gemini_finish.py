@@ -365,7 +365,39 @@ class TestReview:
         result = rv.check_review(self._doc(), review)
         assert [why for _, why in result.skipped] == [
             "not found",
-            "word count differs or nothing changes",
+            "word count differs and it is not a merge of split words",
+        ]
+
+    def test_merge_joins_split_words_with_their_span(self):
+        doc = transcript(timed(["To", "je", "jsou", "náležitost,", "jo."], 1.0), 10.0)
+        review = {
+            "replacements": [
+                {"segment": 0, "from": "jsou náležitost,", "to": "sounáležitost,", "why": ""}
+            ],
+            "unsure": [],
+        }
+        result = rv.apply_review(doc, review)
+        assert not result.skipped and result.words_changed == 2
+        words = doc["segments"][0]["words"]
+        assert [w["word"] for w in words] == ["To", "je", "sounáležitost,", "jo."]
+        assert words[2]["start"] == pytest.approx(1.8) and words[2]["end"] == pytest.approx(2.5)
+        assert doc["segments"][0]["text"] == "To je sounáležitost, jo."
+        assert doc["meta"]["num_words"] == 4
+
+    def test_merge_must_keep_the_letters_and_name_its_segment(self):
+        review = {
+            "replacements": [
+                {"segment": 0, "from": "pak tečka", "to": "domů", "why": ""},
+                {"segment": "all", "from": "pak tečka", "to": "paktečka", "why": ""},
+                {"segment": 0, "from": "– —", "to": "—", "why": ""},
+            ],
+            "unsure": [],
+        }
+        result = rv.check_review(self._doc(), review)
+        assert [why for _, why in result.skipped] == [
+            "word count differs and it is not a merge of split words",
+            'a merge names its segment, not "all"',
+            "word count differs and it is not a merge of split words",
         ]
 
     def test_a_word_only_written_with_punctuation_keeps_no_bare_entry(self):

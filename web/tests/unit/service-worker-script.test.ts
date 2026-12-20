@@ -46,6 +46,7 @@ interface SwInternals {
   getMetaKey: (baseKey: string) => string;
   getAudioCacheLockName: (baseKey: string) => string;
   isAudioCacheEntryFor: (baseKey: string, entryUrl: string) => boolean;
+  isAppAssetPath: (pathname: string) => boolean;
   isDownloadsPath: (pathname: string) => boolean;
   parseRangeHeader: (
     rangeHeader: string | null,
@@ -309,6 +310,22 @@ describe('service worker constants', () => {
     expect(internals.isDownloadsPath('/downloads')).toBe(true);
     expect(internals.isDownloadsPath('/downloads/')).toBe(true);
     expect(internals.isDownloadsPath('/catalog/cat')).toBe(false);
+  });
+
+  it('keeps the app icons for offline use', () => {
+    const { internals } = loadScript();
+    for (const pathname of [
+      '/icon.svg',
+      '/icon-192.png',
+      '/icon-maskable-512.png',
+      '/apple-touch-icon.png',
+      '/badge-72.png',
+      '/favicon.ico',
+    ]) {
+      expect(internals.isAppAssetPath(pathname)).toBe(true);
+    }
+    expect(internals.isAppAssetPath('/iconography.svg')).toBe(false);
+    expect(internals.isAppAssetPath('/icons/icon.svg')).toBe(false);
   });
 });
 
