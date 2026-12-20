@@ -410,6 +410,15 @@ def test_progress_reporter_turns_off_without_client_configuration(monkeypatch) -
 # --- flow ---------------------------------------------------------------------
 
 
+def _record_primary(paths: ingest_module.IngestPaths, audio_hash: str) -> None:
+    (source,) = paths.accepted_dir.glob("*.mp3")
+    with paths.catalog_csv.open("a", newline="", encoding="utf-8") as handle:
+        csv.writer(handle).writerow([
+            audio_hash, "pcm-s16le-16000hz-mono-sha256-v1",
+            str(source.resolve()), str(paths.accepted_dir), "2026-01-01T00:00:00Z",
+        ])
+
+
 def _run_flow(  # type: ignore[no-untyped-def]
     monkeypatch,
     paths: ingest_module.IngestPaths,
@@ -417,6 +426,7 @@ def _run_flow(  # type: ignore[no-untyped-def]
     audio_hash: str,
     progress=None,
     pipeline_exit: int = 0,
+    on_add=_record_primary,
 ):
     cli_calls: list[list[str]] = []
     reports: list[tuple[str, dict[str, object]]] = []
@@ -424,6 +434,8 @@ def _run_flow(  # type: ignore[no-untyped-def]
 
     def fake_cli(args, *, stage, **_k):  # type: ignore[no-untyped-def]
         cli_calls.append([stage, *args])
+        if stage == "catalog_add":
+            on_add(paths, audio_hash)
         if stage == "run_pipeline" and pipeline_exit:
             raise ingest_module.IngestFlowError(
                 f"run_pipeline exited with code {pipeline_exit}.",
@@ -503,6 +515,21 @@ def test_duplicate_failure_never_marks_the_existing_hash_as_owned(
             "errorMessage": "reject move failed",
         }
     ]
+
+
+@pytest.mark.parametrize("other_writer_won", [True, False])
+def test_ingest_requires_own_primary_after_successful_add(
+    tmp_path, monkeypatch, other_writer_won
+):
+    paths = _layout(tmp_path, hashes=[])
+
+    def simulate_add(paths, audio_hash):
+        if other_writer_won:
+            _write_catalog(paths.catalog_csv, [audio_hash], root=tmp_path / "other")
+
+    monkeypatch.setattr(ingest_module, "run_pipeline", lambda *args: pytest.fail("wrong source"))
+    with pytest.raises(ingest_module.IngestFlowError, match="primary source"):
+        _run_flow(monkeypatch, paths, audio_hash=NEW_HASH, on_add=simulate_add)
 
 
 def test_flow_accepts_new_recording_and_runs_cli(monkeypatch, tmp_path: Path) -> None:
@@ -672,7 +699,12 @@ def test_flow_carries_outcome_when_final_report_cannot_be_delivered(
     paths = _layout(tmp_path, hashes=[])
     monkeypatch.setattr(ingest_module, "resolve_ingest_paths", lambda *_a, **_k: paths)
     monkeypatch.setattr(ingest_module, "audio_content_sha256sum", lambda _path: NEW_HASH)
-    monkeypatch.setattr(ingest_module, "run_catalog_cli", lambda *a, **k: None)
+
+    def fake_cli(args, *, stage, **kwargs):
+        if stage == "catalog_add":
+            _record_primary(paths, NEW_HASH)
+
+    monkeypatch.setattr(ingest_module, "run_catalog_cli", fake_cli)
 
     def unreachable(*, intake_id, report):  # type: ignore[no-untyped-def]
         raise IngestClientError("web down", status_code=502)
