@@ -78,4 +78,17 @@ describe("manifest", () => {
 
     expect(relatedApp?.id).toBeUndefined();
   });
+
+  it("versions every icon URL so installed apps pick up new icons", () => {
+    const result = manifest();
+    const srcs = [
+      ...(result.icons ?? []),
+      ...(result.shortcuts ?? []).flatMap((shortcut) => shortcut.icons ?? []),
+    ].map((icon) => icon.src);
+
+    expect(srcs).toHaveLength(4);
+    for (const src of srcs) {
+      expect(src).toMatch(/^\/icon-[a-z0-9-]+\.png\?v=\d+$/);
+    }
+  });
 });
