@@ -291,5 +291,9 @@ describe('downloads database', () => {
     expect(
       await db.getPendingPlaybackProgress('u1', 'cat', HASH),
     ).toBeUndefined();
+
+    const requeued = await db.putPendingPlaybackProgress({ ...input, positionSec: 10 });
+    expect(await db.deletePendingPlaybackProgress(first.key, first.revision)).toBe(false);
+    expect(await db.getPendingPlaybackProgress('u1', 'cat', HASH)).toEqual(requeued);
   });
 });

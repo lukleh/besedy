@@ -74,6 +74,11 @@ async function resolveAccess(
   const { id: catalogId, hash } = paramsResult.data;
   const access = await resolveCatalogRecordingRouteAccess(catalogId, hash);
   if (!access.ok) return { response: access.response } as const;
+  // An old tab may still be flushing a previous listener's local progress.
+  const owner = request.headers.get('X-Playback-Owner');
+  if (owner !== null && owner !== access.userId) {
+    return { response: NextResponse.json({ error: 'Playback session changed' }, { status: 401 }) };
+  }
   const denied = await requireCatalogRecordingAccess(access, {
     auditResource: 'recording_playback_progress',
     deniedMessage: 'Recording not found in catalog',
@@ -81,11 +86,6 @@ async function resolveAccess(
     status: 404,
   });
   if (denied) return { response: denied } as const;
-  // An old tab may still be flushing a previous listener's local progress.
-  const owner = request.headers.get('X-Playback-Owner');
-  if (owner !== null && owner !== access.userId) {
-    return { response: NextResponse.json({ error: 'Playback session changed' }, { status: 401 }) };
-  }
   return { access } as const;
 }
 

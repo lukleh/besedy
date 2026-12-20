@@ -36,6 +36,7 @@ function isTerminalClientError(error: unknown): error is ApiError {
 
 export async function queuePlaybackProgress(
   input: PendingPlaybackProgressInput,
+  supersededRevision?: number | null,
 ): Promise<void> {
   const durationSec =
     input.durationSec !== null &&
@@ -47,7 +48,7 @@ export async function queuePlaybackProgress(
     ...input,
     positionSec: finiteNonNegative(input.positionSec),
     durationSec,
-  });
+  }, supersededRevision);
   for (const listener of pendingListeners) listener(input.userId);
 }
 
@@ -88,6 +89,7 @@ function serializeWrite(
 function putProgress(entry: PendingPlaybackProgressInput, keepalive: boolean) {
   return fetchJson(buildPlaybackProgressUrl(entry.catalogId, entry.hash), {
     method: 'PUT',
+    skipAuthCheck: true,
     headers: { 'Content-Type': 'application/json', 'X-Playback-Owner': entry.userId },
     body: JSON.stringify({
       positionSec: entry.positionSec,
@@ -110,7 +112,15 @@ export function sendPlaybackProgress(
     try {
       await putProgress(entry, keepalive);
     } catch (error) {
-      if (isLatest() && isNetworkFailure(error)) await queuePlaybackProgress(entry);
+      const supersededRevision = (await pending)?.revision ?? null;
+      if (!isLatest()) return;
+      if (isNetworkFailure(error)) {
+        await queuePlaybackProgress(entry, supersededRevision);
+      } else if (error instanceof ApiError && !isTerminalClientError(error)) {
+        // Replace a stale seek, but wait for the next flush trigger instead
+        // of immediately retrying a rate limit or a changed session.
+        await putPendingPlaybackProgress(entry, supersededRevision);
+      }
       return;
     }
     const older = await pending;

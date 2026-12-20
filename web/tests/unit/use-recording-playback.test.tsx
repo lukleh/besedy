@@ -301,6 +301,16 @@ describe("useRecordingPlayback", () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBe("20");
   });
 
+  it("queues a seek to zero made before a failed remote restore", async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError("offline"));
+    const { result } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    act(() => result.current.handlePlayerSeek(0));
+    await act(async () => {});
+    expect(mocks.queuePlaybackProgress).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "u1", positionSec: 0, completed: false })
+    );
+  });
+
   it("queues progress for the download owner when the server is unreachable", async () => {
     mocks.session.userId = null;
     mocks.downloadRecord = { userId: "owner" };

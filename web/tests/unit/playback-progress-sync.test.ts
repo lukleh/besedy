@@ -84,6 +84,19 @@ describe('offline playback progress sync', () => {
     expect(await db.listPendingPlaybackProgress(INPUT.userId)).toEqual([]);
   });
 
+  it('does not replace another tab’s new offline seek after a delayed failure', async () => {
+    const { db, sync } = await loadModules();
+    let fail!: (error: Error) => void;
+    fetchJson.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    const current = sync.sendPlaybackProgress({ ...INPUT, positionSec: 80 }, false);
+    await sync.queuePlaybackProgress({ ...INPUT, positionSec: 20 });
+    fail(new TypeError('offline'));
+    await current;
+    expect(await db.listPendingPlaybackProgress(INPUT.userId)).toEqual([
+      expect.objectContaining({ positionSec: 20 }),
+    ]);
+  });
+
   it('coalesces changes and syncs a backward seek as authoritative', async () => {
     fetchJson.mockResolvedValue({});
     const { db, sync } = await loadModules();
@@ -110,6 +123,25 @@ describe('offline playback progress sync', () => {
     );
     expect(await db.listPendingPlaybackProgress('u1')).toEqual([]);
   });
+
+  it.each([401, 408, 429, 503])(
+    'preserves a newer foreground seek when the server returns %s',
+    async (status) => {
+      const { db, sync } = await loadModules();
+      await sync.queuePlaybackProgress({ ...INPUT, positionSec: 80 });
+      const notify = vi.fn();
+      sync.subscribeToPendingPlaybackProgress(notify);
+      fetchJson.mockRejectedValueOnce(new ApiError('Retry later', status));
+      await sync.sendPlaybackProgress({ ...INPUT, positionSec: 0 }, false);
+      expect(fetchJson.mock.calls[0][1].skipAuthCheck).toBe(true);
+      expect(notify).not.toHaveBeenCalled();
+      expect(await db.listPendingPlaybackProgress(INPUT.userId)).toEqual([
+        expect.objectContaining({ positionSec: 0 }),
+      ]);
+      await sync.flushPendingPlaybackProgress(INPUT.userId);
+      expect(JSON.parse(fetchJson.mock.calls[1][1].body).positionSec).toBe(0);
+    },
+  );
 
   it('retains failed updates and retries them later', async () => {
     fetchJson.mockRejectedValueOnce(new TypeError('offline'));

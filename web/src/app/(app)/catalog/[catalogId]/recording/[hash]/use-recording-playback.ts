@@ -266,7 +266,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
       const [response, pending] = await Promise.all([
         fetchJson<RemotePlaybackProgressResponse>(
           buildPlaybackProgressUrl(catalogId, hash),
-          { headers: { "X-Playback-Owner": userId } }
+          { headers: { "X-Playback-Owner": userId }, skipAuthCheck: true }
         ),
         getPendingPlaybackProgress(userId, catalogId, hash),
       ]);
@@ -380,9 +380,15 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
         if (cancelled) return;
         restorePendingRef.current = false;
         restoreFailedRef.current = true;
-        // Offline playback continues locally. Suppress server writes for this
-        // view because writing without a successful restore could overwrite a
-        // further position saved by another device.
+        // Explicit seeks made while waiting for the restore were saved
+        // locally only. Preserve even a seek to zero for the next sync.
+        if (playbackSeekedRef.current && !completedLocallyRef.current) {
+          queueOfflineProgress({
+            completed: false,
+            positionSec: currentTimeRef.current,
+            durationSec: durationRef.current,
+          });
+        }
       });
 
     return () => {
@@ -392,6 +398,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
     catalogId,
     hash,
     persistCurrentPlaybackPosition,
+    queueOfflineProgress,
     sendPlaybackProgress,
     seekParam,
     progressOwnerId,
