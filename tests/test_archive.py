@@ -682,6 +682,7 @@ class TestArchiveLoudnessContract:
             loudness_range_lu="17",
             input_thresh="-40",
             target_offset="2",
+            source_true_peak_db="1.9",
             loudness_contract=contract,
         )
         measured = []

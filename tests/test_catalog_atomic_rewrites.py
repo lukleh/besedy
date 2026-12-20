@@ -39,7 +39,7 @@ from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED
 TS = "20260101_120000"
 HASH_A = "a" * 64
 HASH_B = "b" * 64
-CACHED_MEASUREMENTS = {"integrated_loudness_lufs": "-18.0", "true_peak_db": "-2", "loudness_range_lu": "3", "input_thresh": "-28", "target_offset": "0", "loudness_contract": LOUDNESS_CONTRACT}
+CACHED_MEASUREMENTS = {"integrated_loudness_lufs": "-18.0", "true_peak_db": "-2", "loudness_range_lu": "3", "input_thresh": "-28", "target_offset": "0", "source_true_peak_db": "-2", "loudness_contract": LOUDNESS_CONTRACT}
 
 
 def _write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, str]]) -> None:
@@ -178,6 +178,7 @@ class TestLoudness:
                 loudness_range_lu="4",
                 input_thresh="-31",
                 target_offset="0",
+                source_true_peak_db="-3",
             ), None
 
         monkeypatch.setattr(loudness_command, "get_loudness_metrics", analyze)

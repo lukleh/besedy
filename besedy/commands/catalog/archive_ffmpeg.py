@@ -8,8 +8,9 @@ from pathlib import Path
 from besedy.lib.audio.processing import (
     LoudnessMeasurement,
     loudness_measurement_command,
-    loudnorm_filter,
+    loudness_measurement_filter,
     normalization_filter,
+    parse_source_true_peak,
 )
 
 
@@ -107,7 +108,7 @@ def analyze_loudness(
     """Analyze audio loudness using first-pass loudnorm."""
     # Archive analysis deliberately remains on the source. Recovery decoding
     # and its publication policy are owned by prepare_source in archive.py.
-    cmd = loudness_measurement_command(source, ffmpeg_binary, loudnorm_filter(print_json=True))
+    cmd = loudness_measurement_command(source, ffmpeg_binary, loudness_measurement_filter())
 
     try:
         result = subprocess.run(
@@ -119,7 +120,8 @@ def analyze_loudness(
 
     stderr = result.stderr.decode("utf-8", errors="replace")
     try:
-        return LoudnessMeasurement.from_log(stderr).as_dict(), None
+        measured = LoudnessMeasurement.from_log(stderr).as_dict()
+        return {**measured, "source_tp": parse_source_true_peak(stderr)}, None
     except ValueError as exc:
         return None, str(exc)
 

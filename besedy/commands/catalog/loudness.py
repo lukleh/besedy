@@ -84,6 +84,7 @@ LOUDNESS_COLUMNS = [
     "input_thresh",
     "target_offset",
     "needs_normalization",
+    "source_true_peak_db",
     LOUDNESS_CONTRACT_COLUMN,
 ]
 
@@ -308,6 +309,7 @@ def handle_loudness(
                         "loudness_range_lu",
                         "input_thresh",
                         "target_offset",
+                        "source_true_peak_db",
                     )
                 ):
                     existing_loudness[row_hash] = row
@@ -440,6 +442,7 @@ def handle_loudness(
                             result_row["needs_normalization"] = (
                                 "yes" if metrics.needs_normalization == "yes" else "no"
                             )
+                            result_row["source_true_peak_db"] = metrics.source_true_peak_db or ""
                             result_row[LOUDNESS_CONTRACT_COLUMN] = LOUDNESS_CONTRACT
 
                         # Write immediately with lock for thread safety

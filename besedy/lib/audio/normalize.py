@@ -65,6 +65,7 @@ _NORMALIZATION_MEASUREMENTS = (
     "loudness_range_lu",
     "input_thresh",
     "target_offset",
+    "source_true_peak_db",
 )
 
 
@@ -175,7 +176,7 @@ def stage_audio_files(
         if missing_measurements:
             reason = (
                 f"missing loudness measurements: {', '.join(missing_measurements)}; "
-                "run 'catalog loudness --overwrite' before staging"
+                "run 'catalog loudness' before staging"
             )
             skipped.append(SkippedEntry(row.audio_hash, source, reason))
             continue

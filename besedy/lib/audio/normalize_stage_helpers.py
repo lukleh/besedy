@@ -196,7 +196,9 @@ def _convert_stage_audio(
             )
             if has_norm_data else None
         )
-        apply_declipping = needs_declipping(row.true_peak_db, threshold=DECLIP_THRESHOLD_DBTP)
+        apply_declipping = needs_declipping(
+            row.source_true_peak_db, threshold=DECLIP_THRESHOLD_DBTP
+        )
         audio_filter_with_async = normalization_filter(measurement, apply_declipping=apply_declipping)
         simplified_filter = normalization_filter(
             measurement, apply_declipping=apply_declipping, async_resample=False

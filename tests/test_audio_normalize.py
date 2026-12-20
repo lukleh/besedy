@@ -577,6 +577,7 @@ class TestStageAudioFilesIntegration:
             loudness_range_lu=measurements.loudness_range_lu,
             input_thresh=measurements.input_thresh,
             target_offset=measurements.target_offset,
+            source_true_peak_db=measurements.source_true_peak_db,
             loudness_contract=LOUDNESS_CONTRACT,
         )
 

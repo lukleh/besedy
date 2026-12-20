@@ -409,6 +409,7 @@ def prepare_source(
         and row.integrated_loudness_lufs
         and row.true_peak_db
         and row.loudness_range_lu
+        and row.source_true_peak_db
     ):
         # Use pre-computed loudness from catalog (skip first-pass analysis)
         measured = {
@@ -417,6 +418,7 @@ def prepare_source(
             "input_tp": row.true_peak_db,
             "input_thresh": row.input_thresh or "-70.0",
             "target_offset": row.target_offset or "0.0",
+            "source_tp": row.source_true_peak_db,
         }
     else:
         # Fall back to first-pass analysis
@@ -428,7 +430,7 @@ def prepare_source(
 
     # Determine if declipping is needed (same logic as stage-audio)
     # Use true_peak from measured data to detect clipping
-    apply_declipping = needs_declipping(measured.get("input_tp"), threshold=DECLIP_THRESHOLD_DBTP)
+    apply_declipping = needs_declipping(measured.get("source_tp"), threshold=DECLIP_THRESHOLD_DBTP)
 
     # Decode source to temp WAV (handles corruption gracefully)
     # This prevents loudnorm filter issues with corrupted MP3 frames that cause

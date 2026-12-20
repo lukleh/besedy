@@ -23,6 +23,7 @@ MEASUREMENTS = {
     "loudness_range_lu": "0",
     "input_thresh": "-34",
     "target_offset": "0",
+    "source_true_peak_db": "-12",
     "loudness_contract": LOUDNESS_CONTRACT,
 }
 
@@ -251,7 +252,7 @@ def test_empty_and_all_missing_catalogs_report_their_actual_outcome(
             assert row.audio_hash in output
         for field in MEASUREMENTS:
             assert field in output
-        assert "catalog loudness --overwrite" in output
+        assert "catalog loudness" in output
         manifest = catalog.with_name(f"{catalog.stem}_normalized.csv")
         with manifest.open(newline="", encoding="utf-8") as handle:
             assert list(csv.DictReader(handle)) == []

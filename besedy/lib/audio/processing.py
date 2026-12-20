@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import shutil
 import wave
 from dataclasses import dataclass
@@ -19,6 +20,9 @@ ARESAMPLE_FILTER = "aresample=async=1:first_pts=0"
 # format negotiation, FFmpeg mixes 0.5 x (L + R) for integer outputs and
 # 0.707 x (L + R) for float ones, 3 dB apart. Mono input passes unchanged.
 MONO_DOWNMIX_FILTER = "aformat=sample_fmts=dbl:channel_layouts=mono"
+# Clipping happens per channel, so the declip decision reads the true peak of
+# the source channels, measured in the same pass ahead of the mono mix.
+SOURCE_PEAK_FILTER = "ebur128=peak=true:framelog=quiet"
 # Marks loudness measurements taken on that mono mix. Rows without it were
 # measured on the stereo source and must be measured again before use.
 LOUDNESS_CONTRACT_COLUMN = "loudness_contract"
@@ -108,6 +112,30 @@ def loudnorm_filter(
     return f"{MONO_DOWNMIX_FILTER},{expression}"
 
 
+def loudness_measurement_filter(
+    *,
+    target_lufs: float = LOUDNESS_TARGET_LUFS,
+    loudness_range_lu: float = LOUDNESS_RANGE_LU,
+    true_peak_dbtp: float = TRUE_PEAK_TARGET_DBTP,
+) -> str:
+    """First pass: source-channel true peak, then the mono mix's loudnorm values."""
+    loudnorm = loudnorm_filter(
+        target_lufs=target_lufs,
+        loudness_range_lu=loudness_range_lu,
+        true_peak_dbtp=true_peak_dbtp,
+        print_json=True,
+    )
+    return f"{SOURCE_PEAK_FILTER},{loudnorm}"
+
+
+def parse_source_true_peak(stderr: str) -> str:
+    """Read the source true peak (dBTP) from the ebur128 summary."""
+    matches = re.findall(r"True peak:\s*\n\s*Peak:\s*(\S+)\s*dBFS", stderr)
+    if not matches:
+        raise ValueError("ffmpeg ebur128 true peak not found")
+    return matches[-1]
+
+
 def _loudnorm_expression(
     measurement: LoudnessMeasurement | None,
     *,
@@ -115,13 +143,14 @@ def _loudnorm_expression(
     loudness_range_lu: float = LOUDNESS_RANGE_LU,
     true_peak_dbtp: float = TRUE_PEAK_TARGET_DBTP,
     print_json: bool = False,
+    linear: bool = True,
 ) -> str:
     expression = f"loudnorm=I={target_lufs}:LRA={loudness_range_lu}:tp={true_peak_dbtp}"
     if measurement:
         expression += (
             f":measured_I={measurement.input_i}:measured_LRA={measurement.input_lra}"
             f":measured_tp={measurement.input_tp}:measured_thresh={measurement.input_thresh}"
-            f":offset={measurement.target_offset}:linear=true"
+            f":offset={measurement.target_offset}:linear={'true' if linear else 'false'}"
         )
     if print_json:
         expression += ":print_format=json"
@@ -134,12 +163,12 @@ def normalization_filter(
     apply_declipping: bool = False,
     async_resample: bool = True,
 ) -> str:
-    # Declip the mono mix, the signal whose measured peak made the decision.
-    components = [MONO_DOWNMIX_FILTER]
-    if apply_declipping:
-        components.append(ADECLIP_FILTER)
+    # Declip each source channel before the mix; restored peaks rise above the
+    # measured ones, so keep loudnorm's limiter on (dynamic mode) when declipping.
+    components = [ADECLIP_FILTER] if apply_declipping else []
+    components.append(MONO_DOWNMIX_FILTER)
     if measurement:
-        components.append(_loudnorm_expression(measurement))
+        components.append(_loudnorm_expression(measurement, linear=not apply_declipping))
     if async_resample:
         components.append(ARESAMPLE_FILTER)
     return ",".join(components)

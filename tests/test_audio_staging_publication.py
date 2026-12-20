@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import shutil
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -30,6 +31,7 @@ def _row(source: Path) -> CsvAudioRow:
         loudness_range_lu="5",
         input_thresh="-50",
         target_offset="0",
+        source_true_peak_db="-20",
         loudness_contract=LOUDNESS_CONTRACT,
     )
 
@@ -50,6 +52,37 @@ def conversion(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         stage_helpers, "probe_media_duration_seconds", lambda *_args, **_kwargs: (1.0, None)
     )
     return source, staged, previous
+
+
+@pytest.mark.parametrize(
+    "source_peak,declips", [("-3.0", False), ("-1.0", True), ("0.2", True)]
+)
+def test_declip_decision_reads_the_source_channel_peak(
+    conversion, monkeypatch: pytest.MonkeyPatch, source_peak: str, declips: bool
+) -> None:
+    source, staged, _previous = conversion
+    filters: list[str] = []
+
+    def run(cmd, **_kwargs):
+        filters.append(cmd[cmd.index("-af") + 1])
+        create_silent_wav(Path(cmd[-1]))
+        return subprocess.CompletedProcess(cmd, 0, b"", b"")
+
+    monkeypatch.setattr(stage_helpers.subprocess, "run", run)
+    # The mono mix of correlated channels peaks 3 dB higher; it must not decide.
+    row = replace(_row(source), true_peak_db="0.0", source_true_peak_db=source_peak)
+    result = stage_helpers.run_stage_conversion(
+        (1, row, source, staged, 1.0),
+        ffmpeg_binary="ffmpeg",
+        include_audio_analysis=False,
+        analysis_ffmpeg_bin="ffmpeg",
+        analysis_ffprobe_bin="ffprobe",
+        continue_on_error=True,
+        log_notice_state=stage_helpers.ConversionLogNoticeState(None),
+    )
+
+    assert result.prepared is not None
+    assert filters[0].startswith("adeclip=") == declips
 
 
 @pytest.mark.parametrize("failure", ["encoding", "invalid_output", "interruption"])
@@ -146,6 +179,7 @@ def test_manifest_records_output_measurements_only_for_fresh_conversion(
         loudness_range_lu=source_metrics.loudness_range_lu,
         input_thresh=source_metrics.input_thresh,
         target_offset=source_metrics.target_offset,
+        source_true_peak_db=source_metrics.source_true_peak_db,
         loudness_contract=LOUDNESS_CONTRACT,
     )
     staging = tmp_path / "staging"
