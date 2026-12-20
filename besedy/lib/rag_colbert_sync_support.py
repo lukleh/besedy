@@ -9,7 +9,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from besedy.core.symlinks import create_or_update_symlink
 from besedy.lib.rag_bundle import (
     resolve_colbert_bundle_artifacts,
     resolve_colbert_scope_bundle,
@@ -21,6 +20,7 @@ from besedy.lib.rag_chunk_store import count_chunks_by_audio_hash, list_chunks
 from besedy.lib.rag_colbert_artifacts import (
     _make_unique_bundle_dir,
     _remove_existing_path,
+    _switch_default_bundle,
     _write_chunk_manifest,
     default_colbert_index_dir,
 )
@@ -309,12 +309,12 @@ def _cutover_staged_bundle(
     colbert_model: str,
     chunk_version: str,
     explicit_index_dir: bool,
-) -> None:
+) -> Path | None:
     if explicit_index_dir:
         _replace_explicit_bundle_dir(target_dir=exposed_index_dir, staging_dir=staging_dir)
-        return
+        return None
 
-    create_or_update_symlink(exposed_index_dir, staging_dir, description="ColBERT index")
+    previous = _switch_default_bundle(exposed_index_dir=exposed_index_dir, bundle_dir=staging_dir)
     write_colbert_active_pointer(
         workflow_group_id=workflow_group_id,
         backend_key=backend_key,
@@ -322,3 +322,4 @@ def _cutover_staged_bundle(
         chunk_version=chunk_version,
         index_dir=exposed_index_dir,
     )
+    return previous

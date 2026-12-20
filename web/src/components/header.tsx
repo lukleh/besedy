@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { Bookmark, ClipboardCheck, Download, Music2, Wrench, Mail, WifiOff } from "lucide-react";
+import { Bookmark, ClipboardCheck, Download, Wrench, Mail, WifiOff } from "lucide-react";
+import { BesedyMark } from "@/components/besedy-mark";
 import { openSupportEmail } from "@/lib/support-email";
 import { useSession } from "@/contexts/session-context";
 import { useArchive } from "@/hooks/use-archive";
@@ -90,8 +91,8 @@ export function Header({ sessionRecovering = false }: HeaderProps = {}) {
               testId="header-back"
             />
           ) : (
-            <Link href="/" className="mr-3 sm:mr-6 flex items-center space-x-2 shrink-0" aria-label="Besedy home">
-              <Music2 className="h-6 w-6" aria-hidden="true" />
+            <Link href="/" className="mr-3 sm:mr-6 flex min-h-9 min-w-9 items-center justify-center gap-2 shrink-0" aria-label="Besedy home">
+              <BesedyMark className="h-6 w-auto" aria-hidden="true" />
               <span className="font-bold hidden sm:inline">Besedy</span>
             </Link>
           )}

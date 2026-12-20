@@ -120,13 +120,22 @@ def make_chunk_id(
     start_sec: float,
     end_sec: float,
     chunk_version: str = CHUNK_VERSION,
+    repeat: int = 0,
 ) -> str:
-    """Build the stable chunk identifier shared across RAG bundle artifacts."""
+    """Build the stable chunk identifier shared across RAG bundle artifacts.
+
+    ``repeat`` counts earlier windows of the same transcript with the same
+    millisecond span (words stamped at one instant); the first keeps the plain
+    identifier and each repeat gets its own.
+    """
 
     start_ms = int(round(start_sec * 1000))
     end_ms = int(round(end_sec * 1000))
     payload = f"{workflow_group_id}|{backend_key}|{audio_hash}|{start_ms}|{end_ms}|{chunk_version}"
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    chunk_id = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    if repeat:
+        chunk_id = hashlib.sha256(f"{chunk_id}|{repeat}".encode("utf-8")).hexdigest()
+    return chunk_id
 
 
 def _stable_fingerprint(payload: dict[str, Any]) -> str:
@@ -399,13 +408,28 @@ def build_chunks_for_transcript(
     )
 
     chunks: list[RagChunk] = []
+    seen_spans: dict[str, int] = {}
     for chunk_ordinal, window in enumerate(windows):
-        chunk_id = make_chunk_id(
+        base_id = make_chunk_id(
             workflow_group_id=workflow_group_id,
             backend_key=backend_key,
             audio_hash=audio_hash,
             start_sec=window.start,
             end_sec=window.end,
+        )
+        repeat = seen_spans.get(base_id, 0)
+        seen_spans[base_id] = repeat + 1
+        chunk_id = (
+            make_chunk_id(
+                workflow_group_id=workflow_group_id,
+                backend_key=backend_key,
+                audio_hash=audio_hash,
+                start_sec=window.start,
+                end_sec=window.end,
+                repeat=repeat,
+            )
+            if repeat
+            else base_id
         )
         chunks.append(
             RagChunk(
@@ -502,6 +526,8 @@ def build_chunk_corpus(
         )
         all_windows.extend(windows)
         for chunk in transcript_chunks:
+            if chunk.chunk_id in chunks_by_id:
+                raise ValueError(f"Duplicate chunk_id {chunk.chunk_id} in {transcript_path}")
             chunks_by_id[chunk.chunk_id] = chunk
 
     chunks = sorted(chunks_by_id.values(), key=lambda chunk: chunk.chunk_id)

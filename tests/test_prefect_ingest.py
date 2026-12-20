@@ -98,7 +98,7 @@ class FakePrefectClient:
         return SimpleNamespace(status="ACCEPT")
 
 
-def _write_catalog(path: Path, hashes: list[str]) -> None:
+def _write_catalog(path: Path, hashes: list[str], *, root: Path = Path("/media")) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
@@ -108,8 +108,8 @@ def _write_catalog(path: Path, hashes: list[str]) -> None:
                 [
                     value,
                     "pcm-s16le-16000hz-mono-sha256-v1",
-                    f"/media/{value[:8]}.mp3",
-                    "/media",
+                    str(root / f"{value[:8]}.mp3"),
+                    str(root),
                     "2026-01-01T00:00:00Z",
                 ]
             )
@@ -785,6 +785,55 @@ def test_service_submits_removal_on_the_ingest_pool(tmp_path: Path) -> None:
     }
 
 
+def _owned_removal_layout(tmp_path: Path) -> ingest_module.IngestPaths:
+    paths = _layout(tmp_path, hashes=[])
+    _write_catalog(paths.catalog_csv, [NEW_HASH], root=paths.accepted_dir)
+    return paths
+
+
+def test_removing_failed_intake_cannot_delete_successful_retry(monkeypatch, tmp_path: Path) -> None:
+    from besedy.lib.prefect_jobs.flows import remove_recording as remove_module
+
+    paths = _layout(tmp_path, hashes=[])
+    retry = paths.accepted_dir.parent / "another-intake"
+    retry.mkdir(parents=True)
+    source = retry / f"{NEW_HASH[:8]}.mp3"
+    source.write_bytes(b"retry")
+    sidecar = Path(f"{source}.audiohash")
+    sidecar.write_text(NEW_HASH)
+    _write_catalog(paths.catalog_csv, [NEW_HASH], root=retry)
+    original = paths.catalog_csv.read_bytes()
+    reports: list[dict[str, object]] = []
+    monkeypatch.setattr(remove_module, "resolve_ingest_paths", lambda *_a: paths)
+    monkeypatch.setattr(
+        remove_module, "run_catalog_cli", lambda *_a, **_k: pytest.fail("unsafe removal")
+    )
+    monkeypatch.setattr(
+        ingest_module,
+        "build_besedy_ingest_client_from_env",
+        lambda: SimpleNamespace(
+            report_completion=lambda *, intake_id, report: reports.append(report.to_payload())
+        ),
+    )
+    with pytest.raises(remove_module.IngestFlowError, match="does not belong"):
+        remove_module.remove_recording_flow(
+            catalog_id=CATALOG_ID, intake_id=INTAKE_ID, audio_hash=NEW_HASH
+        )
+    assert [(r["status"], r["errorCode"]) for r in reports] == [
+        ("FAILED", "removal_owner_mismatch")
+    ]
+    assert paths.catalog_csv.read_bytes() == original
+    assert source.read_bytes() == b"retry"
+    assert sidecar.read_text() == NEW_HASH
+
+
+def test_removal_retry_after_primary_row_already_deleted(monkeypatch, tmp_path: Path) -> None:
+    paths = _layout(tmp_path, hashes=[])
+    result, _, reports = _run_removal_flow(monkeypatch, paths)
+    assert result["status"] == "REMOVED"
+    assert reports == [result]
+
+
 def _run_removal_flow(  # type: ignore[no-untyped-def]
     monkeypatch, paths, *, refresh_error: str | None = None, refresh_return_code: int | None = None
 ):
@@ -823,7 +872,7 @@ def _run_removal_flow(  # type: ignore[no-untyped-def]
 def test_removal_flow_runs_remove_then_pipeline_and_reports_removed(
     monkeypatch, tmp_path: Path
 ) -> None:
-    paths = _layout(tmp_path, hashes=[NEW_HASH])
+    paths = _owned_removal_layout(tmp_path)
     paths.accepted_dir.mkdir(parents=True)
     (paths.accepted_dir / "talk.mp3").write_bytes(b"x")
 
@@ -858,7 +907,7 @@ def test_removal_flow_runs_remove_then_pipeline_and_reports_removed(
 def test_removal_flow_reports_removed_with_warning_when_refresh_fails(
     monkeypatch, tmp_path: Path
 ) -> None:
-    paths = _layout(tmp_path, hashes=[NEW_HASH])
+    paths = _owned_removal_layout(tmp_path)
 
     result, _cli_calls, reports = _run_removal_flow(
         monkeypatch, paths, refresh_error="run_pipeline exited with code 1"
@@ -873,7 +922,7 @@ def test_removal_flow_reports_removed_with_warning_when_refresh_fails(
 def test_removal_flow_does_not_warn_when_the_refresh_only_skipped_other_rows(
     monkeypatch, tmp_path: Path
 ) -> None:
-    paths = _layout(tmp_path, hashes=[NEW_HASH])
+    paths = _owned_removal_layout(tmp_path)
 
     result, _cli_calls, reports = _run_removal_flow(
         monkeypatch,
@@ -888,7 +937,7 @@ def test_removal_flow_does_not_warn_when_the_refresh_only_skipped_other_rows(
 
 
 def test_removal_flow_truncates_refresh_warning(monkeypatch, tmp_path: Path) -> None:
-    paths = _layout(tmp_path, hashes=[NEW_HASH])
+    paths = _owned_removal_layout(tmp_path)
 
     result, _cli_calls, reports = _run_removal_flow(
         monkeypatch,
@@ -906,7 +955,7 @@ def test_removal_flow_reports_failure_when_remove_command_fails(
 ) -> None:
     from besedy.lib.prefect_jobs.flows import remove_recording as remove_module
 
-    paths = _layout(tmp_path, hashes=[NEW_HASH])
+    paths = _owned_removal_layout(tmp_path)
     reports: list[dict[str, object]] = []
 
     def failing_cli(args, *, stage, **_k):  # type: ignore[no-untyped-def]

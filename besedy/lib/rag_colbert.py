@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any
 
 from besedy.core.paths import PROJECT_ROOT, resolve_transcripts_root
-from besedy.core.symlinks import create_or_update_symlink
 from besedy.lib.rag_bundle import (
     colbert_bundle_metadata_error_message,
     resolve_colbert_bundle_artifacts,
@@ -46,9 +45,11 @@ from besedy.lib.rag_colbert_artifacts import (
     _coerce_rag_chunk,
     _coerce_token_audit,
     _index_target_paths,
+    _prune_old_bundles,
     _read_chunk_manifest,
     _read_index_meta,
     _remove_existing_path,
+    _switch_default_bundle,
     _write_chunk_manifest,
     _write_index_meta,
     _zero_token_audit,
@@ -1029,7 +1030,7 @@ def build_colbert_index(
     )
 
     if symlink_path is not None:
-        create_or_update_symlink(symlink_path, target_dir, description="ColBERT index")
+        previous = _switch_default_bundle(exposed_index_dir=symlink_path, bundle_dir=target_dir)
         write_colbert_active_pointer(
             workflow_group_id=workflow_group_id,
             backend_key=corpus.backend_key,
@@ -1037,6 +1038,7 @@ def build_colbert_index(
             chunk_version=corpus.chunk_version,
             index_dir=exposed_index_dir,
         )
+        _prune_old_bundles(previous=previous, bundle_dir=target_dir)
     _emit_phase_complete(
         progress_callback=progress_callback,
         phase_index=6,
@@ -1476,7 +1478,7 @@ def sync_colbert_index(
                 bundle_fingerprint=bundle_fingerprint,
             )
             _validate_bundle_artifacts_for_sync(bundle_dir=staging_dir)
-            _cutover_staged_bundle(
+            previous = _cutover_staged_bundle(
                 exposed_index_dir=exposed_index_dir,
                 staging_dir=staging_dir,
                 workflow_group_id=workflow_group_id,
@@ -1486,6 +1488,7 @@ def sync_colbert_index(
                 explicit_index_dir=explicit_index_dir,
             )
             cutover_complete = True
+            _prune_old_bundles(previous=previous, bundle_dir=staging_dir)
             result_meta = _read_index_meta(exposed_index_dir)
             phase_timings_seconds["activation"] = time.perf_counter() - phase_started_at
             result = _coerce_index_result_from_meta(
