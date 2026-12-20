@@ -103,6 +103,7 @@ from besedy.lib.rag_colbert_sync_support import (
     _replace_explicit_bundle_dir,
     _resolve_sync_bundle_context,
     _rewrite_chunk_manifest_from_store,
+    _scope_mismatch,
     _source_state_requires_rebuild,
     _sync_rebuild_reason,
     _validate_bundle_artifacts_for_sync,
@@ -1151,6 +1152,20 @@ def sync_colbert_index(
             index_dir=index_dir,
         )
 
+        active_meta = None
+        if existing_bundle_dir is not None:
+            try:
+                active_meta = _read_index_meta(existing_bundle_dir)
+            except FileNotFoundError:
+                if explicit_index_dir:
+                    raise ValueError(
+                        f"Cannot verify ColBERT scope in nonempty {existing_bundle_dir}. "
+                        "Choose an empty --index-dir or restore its index metadata."
+                    ) from None
+            except json.JSONDecodeError:
+                if not rebuild:
+                    raise
+
         def _full_rebuild(sync_mode: str, *, reason: str) -> ColbertIndexResult:
             _emit_sync_progress(
                 progress_callback, f"ColBERT sync falling back to full rebuild: {reason}"
@@ -1176,6 +1191,8 @@ def sync_colbert_index(
                     resolve_colbert_bundle_artifacts(existing_bundle_dir).source_state_path
                 )
                 if existing_bundle_dir is not None
+                and active_meta is not None
+                and _scope_mismatch(active_meta, source_build) is None
                 else {}
             )
             try:
@@ -1230,21 +1247,12 @@ def sync_colbert_index(
                 phase_timings_seconds=phase_timings_seconds.copy(),
             )
 
-        if explicit_index_dir and existing_bundle_dir is not None:
-            meta_path = resolve_colbert_bundle_artifacts(existing_bundle_dir).index_meta_path
-            if not meta_path.is_file() and any(existing_bundle_dir.iterdir()):
-                raise ValueError(
-                    f"Cannot verify ColBERT scope in nonempty {existing_bundle_dir}. "
-                    "Choose an empty --index-dir or restore its index metadata."
-                )
         if rebuild:
             return _full_rebuild("rebuild", reason="requested by --rebuild")
         if existing_bundle_dir is None:
             return _full_rebuild("bootstrap", reason="no existing ColBERT bundle for this scope")
 
-        try:
-            active_meta = _read_index_meta(existing_bundle_dir)
-        except FileNotFoundError:
+        if active_meta is None:
             return _full_rebuild("rebuild", reason="existing bundle metadata is incomplete")
         rebuild_reason = _sync_rebuild_reason(
             existing_bundle_dir, active_meta, source_build,

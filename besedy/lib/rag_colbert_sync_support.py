@@ -261,6 +261,17 @@ def _replace_explicit_bundle_dir(*, target_dir: Path, staging_dir: Path) -> None
     _remove_existing_path(backup_dir)
 
 
+def _scope_mismatch(metadata: dict[str, object], source: TranscriptSourceBuild) -> str | None:
+    for field, expected in (
+        ("workflow_group_id", source.workflow_group_id),
+        ("backend_key", source.backend_key),
+        ("transcripts_root", source.transcripts_root),
+    ):
+        if metadata.get(field) != expected:
+            return field
+    return None
+
+
 def _sync_rebuild_reason(
     bundle: Path,
     metadata: dict[str, object],
@@ -271,16 +282,12 @@ def _sync_rebuild_reason(
     bundle_fingerprint: str,
 ) -> str | None:
     """Check scope before automatic rebuilds or targeted mutations."""
-    for field, expected in (
-        ("workflow_group_id", source.workflow_group_id),
-        ("backend_key", source.backend_key),
-        ("transcripts_root", source.transcripts_root),
-    ):
-        if metadata.get(field) != expected:
-            reason = f"ColBERT scope mismatch for {field} in {bundle}"
-            if explicit:
-                raise ValueError(f"{reason}. Choose a different --index-dir or use --rebuild.")
-            return reason
+    field = _scope_mismatch(metadata, source)
+    if field:
+        reason = f"ColBERT scope mismatch for {field} in {bundle}"
+        if explicit:
+            raise ValueError(f"{reason}. Choose a different --index-dir or use --rebuild.")
+        return reason
 
     error = colbert_bundle_metadata_error_message(
         index_meta_path=resolve_colbert_bundle_artifacts(bundle).index_meta_path,
@@ -305,7 +312,12 @@ def _resolve_sync_bundle_context(
 ) -> tuple[Path, Path | None, Path]:
     if index_dir is not None:
         explicit_dir = Path(index_dir)
-        existing_dir = explicit_dir if explicit_dir.exists() else None
+        existing_dir = None
+        if explicit_dir.exists() or explicit_dir.is_symlink():
+            if not explicit_dir.is_dir():
+                raise ValueError(f"--index-dir must be a directory: {explicit_dir}")
+            if any(explicit_dir.iterdir()):
+                existing_dir = explicit_dir
         staging_dir = _make_unique_bundle_dir(
             parent=explicit_dir.parent,
             stem=f"{explicit_dir.name}.staging",

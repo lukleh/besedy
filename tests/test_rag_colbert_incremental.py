@@ -99,7 +99,9 @@ def fake_colbert_worker(monkeypatch: pytest.MonkeyPatch):
     return seen_commands
 
 
+@pytest.mark.parametrize("existing_empty", [True, False])
 def test_sync_colbert_index_bootstraps_bundle_and_writes_source_state(
+    existing_empty: bool,
     tmp_path: Path,
     fake_colbert_worker,
 ) -> None:
@@ -118,6 +120,8 @@ def test_sync_colbert_index_bootstraps_bundle_and_writes_source_state(
     )
 
     bundle_dir = tmp_path / "bundle"
+    if existing_empty:
+        bundle_dir.mkdir()
     result = sync_colbert_index(
         workflow_group_id="wg-bootstrap",
         backend_key="faster-whisper/large-v3@silero_vad_v6@lang-cs",
@@ -846,7 +850,10 @@ def test_targeted_sync_refuses_another_explicit_scope(tmp_path, fake_colbert_wor
         sync_colbert_index(**other, target_audio_hash="a" * 64, force=True)
     assert not fake_colbert_worker
     assert snapshot() == before
-    assert sync_colbert_index(**other, rebuild=True).sync_mode == "rebuild"
+    replacement = sync_colbert_index(**other, rebuild=True)
+    assert replacement.sync_mode == "rebuild"
+    assert replacement.hashes_added == 2
+    assert replacement.hashes_updated == replacement.hashes_removed == 0
 
 
 def test_explicit_rebuild_preserves_live_bundle_on_worker_failure(
@@ -875,10 +882,16 @@ def test_explicit_sync_never_replaces_unidentified_directory(tmp_path, fake_colb
     backend = "faster-whisper/large-v3@silero_vad_v6@lang-cs"
     root = tmp_path / "transcripts_20260206_120006"
     bundle = tmp_path / "bundle"
-    bundle.mkdir()
-    (bundle / "unrelated").write_text("preserve")
+    bundle.write_text("preserve")
     _write_transcript(root / backend / ("a" * 64) / "transcript.json",
                       [{"start": 0.0, "end": 1.0, "text": "source text"}])
+    with pytest.raises(ValueError, match="--index-dir must be a directory"):
+        sync_colbert_index(workflow_group_id="wg", backend_key=backend,
+                           transcripts_root=root, index_dir=bundle)
+    assert bundle.read_text() == "preserve"
+    bundle.unlink()
+    bundle.mkdir()
+    (bundle / "unrelated").write_text("preserve")
     with pytest.raises(ValueError, match="Cannot verify"):
         sync_colbert_index(workflow_group_id="wg", backend_key=backend,
                            transcripts_root=root, index_dir=bundle)
