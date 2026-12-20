@@ -401,3 +401,55 @@ def test_an_uppercase_hex_leaf_is_indexed_under_its_lowercase_hash(
 
     assert [source.audio_hash for source in build.sources] == ["ab12" * 16]
     assert build.transcripts_skipped == 0
+
+
+def test_windows_with_the_same_time_span_get_distinct_stable_ids(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        rag_chunk_corpus, "get_chunk_token_counter", lambda **_kwargs: WhitespaceTokenCounter()
+    )
+    transcripts_root = tmp_path / "transcripts_20260206_120000"
+    backend_dir = transcripts_root / "faster-whisper" / "large-v3@silero_vad_v6@lang-cs"
+    transcript = backend_dir / ("c" * 64) / "transcript.json"
+    # the engine stamped several sentences at one instant
+    _write_transcript(
+        transcript,
+        [
+            {"start": 0.0, "end": 2.0, "text": "alpha beta gamma delta"},
+            {"start": 5.0, "end": 5.0, "text": "one two three four five six"},
+            {"start": 5.0, "end": 5.0, "text": "seven eight nine ten eleven twelve"},
+            {"start": 5.0, "end": 5.0, "text": "thirteen fourteen fifteen sixteen seventeen"},
+            {"start": 6.0, "end": 8.0, "text": "eta theta iota kappa"},
+        ],
+    )
+    kwargs = dict(
+        workflow_group_id="wg-123",
+        backend_key="faster-whisper/large-v3@silero_vad_v6@lang-cs",
+        transcripts_root=transcripts_root,
+        min_chunk_tokens=4,
+        max_chunk_tokens=6,
+        overlap_tokens=0,
+    )
+    chunks, _ = build_chunks_for_transcript(transcript_path=transcript, run_id="r", **kwargs)
+    spans = [(chunk.start, chunk.end) for chunk in chunks]
+    assert len(set(spans)) < len(spans)  # the case under test: repeated spans
+    ids = [chunk.chunk_id for chunk in chunks]
+    assert len(set(ids)) == len(ids)
+    # a chunk without a repeat, and the first of repeated spans, keep the plain id
+    seen: set[tuple[float, float]] = set()
+    for chunk in chunks:
+        if (chunk.start, chunk.end) not in seen:
+            assert chunk.chunk_id == rag_chunk_corpus.make_chunk_id(
+                workflow_group_id="wg-123",
+                backend_key="faster-whisper/large-v3@silero_vad_v6@lang-cs",
+                audio_hash="c" * 64,
+                start_sec=chunk.start,
+                end_sec=chunk.end,
+            )
+        seen.add((chunk.start, chunk.end))
+    again, _ = build_chunks_for_transcript(transcript_path=transcript, run_id="r", **kwargs)
+    assert [chunk.chunk_id for chunk in again] == ids
+    corpus = build_chunk_corpus(**kwargs)
+    assert len(corpus.chunks) == len(chunks)  # the full build keeps every chunk

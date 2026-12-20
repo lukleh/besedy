@@ -461,8 +461,8 @@ Every row on **Admin -> Ingest** in a finished state has a **Remove** action
 primary source under the catalog ingest lock. If another intake owns the
 recording (for example, a successful retry after a failed catalog add), the
 worker reports `removal_owner_mismatch` and leaves both intakes' files and
-shared web data untouched. An absent row allows a partially completed removal
-to resume.
+shared web data untouched. Keep the failed intake for audit and avoid manual
+removal by hash. An absent catalog row allows a partial removal to resume.
 
 The two removal paths are
 

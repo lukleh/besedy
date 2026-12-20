@@ -59,6 +59,9 @@ tmp/rag_colbert/<workflow_group_id>/<backend_slug>/<chunk_version>/<model_slug>/
   index -> index_YYYYMMDD_HHMMSS/
 ```
 
+Every build or sync writes a new bundle and moves the `index` symlink to it.
+The bundle it replaced stays as the rollback copy; older bundles are removed.
+
 Each active runtime bundle must contain:
 
 | Artifact | Role |

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import re
 import shutil
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -11,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from besedy.core.symlinks import validate_symlink_can_be_created
+from besedy.core.symlinks import create_or_update_symlink, validate_symlink_can_be_created
 from besedy.lib.rag_bundle import (
     default_colbert_bundle_root,
     resolve_colbert_bundle_artifacts,
@@ -72,6 +74,47 @@ def _remove_existing_path(path: Path) -> None:
         path.unlink()
         return
     shutil.rmtree(path)
+
+
+def _switch_default_bundle(*, exposed_index_dir: Path, bundle_dir: Path) -> Path | None:
+    """Switch the link and return the previous local target for post-cutover cleanup."""
+    parent = exposed_index_dir.parent.resolve()
+    previous = exposed_index_dir.resolve() if exposed_index_dir.is_symlink() else None
+    create_or_update_symlink(exposed_index_dir, bundle_dir, description="ColBERT index")
+    return previous if previous is not None and previous.parent == parent else None
+
+
+def _bundle_order(name: str) -> tuple[datetime, int] | None:
+    """Recognize only timestamps and collision suffixes emitted by _make_unique_bundle_dir."""
+    match = re.fullmatch(r"index_([0-9]{8}_[0-9]{6})(?:_(0[1-9]|[1-9][0-9]+))?", name)
+    if not match:
+        return None
+    try:
+        timestamp = datetime.strptime(match[1], "%Y%m%d_%H%M%S")
+    except ValueError:
+        return None
+    return timestamp, int(match[2] or 0)
+
+
+def _prune_old_bundles(*, previous: Path | None, bundle_dir: Path) -> None:
+    """Keep the rollback copy and any newer bundles that may still be in progress."""
+    if previous is None or (cutoff := _bundle_order(previous.name)) is None:
+        return
+    logger = logging.getLogger(__name__)
+    try:
+        candidates = list(previous.parent.iterdir())
+    except OSError as exc:
+        logger.warning("Cannot list ColBERT bundles in %s: %s", previous.parent, exc)
+        return
+    for candidate in candidates:
+        order = _bundle_order(candidate.name)
+        if order is None or order >= cutoff or candidate.name == bundle_dir.name:
+            continue
+        try:
+            if not candidate.is_symlink() and candidate.is_dir():
+                shutil.rmtree(candidate)
+        except OSError as exc:
+            logger.warning("Cannot remove old ColBERT bundle %s: %s", candidate, exc)
 
 
 def _make_unique_bundle_dir(*, parent: Path, stem: str) -> Path:
