@@ -211,12 +211,13 @@ Introducing a marker makes the next loudness run measure the whole catalog
 once; run `catalog loudness` on the host right after deploying, before the next
 upload, or the upload's pipeline run does it while holding the catalog lock.
 
-New conversions require all five source loudness measurements. Missing values
-skip the row with status 2, including with `--skip-audio-analysis`; refresh them
-with `catalog loudness --overwrite`. Existing or correction-protected WAVs can
-still be reused without those measurements. A skipped overwrite keeps the old
-WAV but excludes the row from the new manifest, preventing transcription of a
-row whose requested conversion did not run.
+New conversions require all six loudness measurements and the current
+`loudness_contract`. Missing or stale values skip the row with status 2,
+including with `--skip-audio-analysis`; refresh them with `catalog loudness`.
+Existing or correction-protected WAVs can still be reused without those
+measurements. A skipped overwrite keeps the old WAV but excludes the row from
+the new manifest, preventing transcription of a row whose requested conversion
+did not run.
 
 **Rationale:** ASR models perform better with consistent loudness. EBU R128 is the broadcast standard with broad tool support. -16 LUFS provides headroom while staying clear for speech.
 
