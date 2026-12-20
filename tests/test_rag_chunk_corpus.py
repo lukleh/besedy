@@ -437,6 +437,18 @@ def test_windows_with_the_same_time_span_get_distinct_stable_ids(
     assert len(set(spans)) < len(spans)  # the case under test: repeated spans
     ids = [chunk.chunk_id for chunk in chunks]
     assert len(set(ids)) == len(ids)
+    # a chunk without a repeat, and the first of repeated spans, keep the plain id
+    seen: set[tuple[float, float]] = set()
+    for chunk in chunks:
+        if (chunk.start, chunk.end) not in seen:
+            assert chunk.chunk_id == rag_chunk_corpus.make_chunk_id(
+                workflow_group_id="wg-123",
+                backend_key="faster-whisper/large-v3@silero_vad_v6@lang-cs",
+                audio_hash="c" * 64,
+                start_sec=chunk.start,
+                end_sec=chunk.end,
+            )
+        seen.add((chunk.start, chunk.end))
     again, _ = build_chunks_for_transcript(transcript_path=transcript, run_id="r", **kwargs)
     assert [chunk.chunk_id for chunk in again] == ids
     corpus = build_chunk_corpus(**kwargs)
