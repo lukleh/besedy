@@ -4,6 +4,7 @@ import { replaceLostPrimaryRecording } from '@/lib/catalog-events/primary-succes
 import prisma from '@/lib/db';
 import { assertArchiveCatalogId, requireArchive } from '@/lib/archive';
 import fs from 'fs/promises';
+import { lockCatalogProjection } from '@/lib/catalog-sync/lock';
 import { syncCatalogEntries } from '@/lib/catalog-sync/entries';
 import { readSourceSnapshot } from '@/lib/catalog-sync/source-snapshot';
 import { rewritePath } from '@/lib/security/path-validation';
@@ -359,10 +360,6 @@ export function toDuplicatePayload(row: CsvRow): DuplicatePayload {
   };
 }
 
-function getLockKey(groupId: string): string {
-  return `catalog_sync:${groupId}`;
-}
-
 function buildSourceDescriptors(group: {
   metadataCatalogPath: string;
   archivedCatalogPath: string;
@@ -632,8 +629,7 @@ async function lockAndRevalidateSnapshot(
   sourceDescriptors: SourceDescriptor[],
   baselineStates: ExistingSourceState[],
 ): Promise<ExistingSyncState[]> {
-  // Transaction-scoped lock guarantees lock acquire/release on the same session.
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${getLockKey(groupId)}));`;
+  await lockCatalogProjection(tx, groupId);
 
   const group = await tx.workflowGroup.findUnique({
     where: { id: groupId },

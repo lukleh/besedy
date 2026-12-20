@@ -539,7 +539,7 @@ describe('admin ingest removal', () => {
     expect(removeRecordingWebState).not.toHaveBeenCalled();
     expect(prisma.recordingIntake.update).not.toHaveBeenCalled();
     expect((await complete(JOB_ID)).status).toBe(200);
-    expect(removeRecordingWebState).toHaveBeenCalledWith(CATALOG_ID, HASH);
+    expect(removeRecordingWebState).toHaveBeenCalledWith(CATALOG_ID, HASH, INTAKE_ID);
   });
 
   it('ignores a successful poll that outlived the removal attempt', async () => {
@@ -583,7 +583,7 @@ describe('admin ingest removal', () => {
         data: expect.objectContaining({ status: 'REMOVED', audioHash: HASH }),
       }),
     );
-    expect(removeRecordingWebState).toHaveBeenCalledWith(CATALOG_ID, HASH);
+    expect(removeRecordingWebState).toHaveBeenCalledWith(CATALOG_ID, HASH, INTAKE_ID);
     expect(syncCatalogGroup).toHaveBeenCalledWith(CATALOG_ID);
   });
 
@@ -657,7 +657,7 @@ describe('admin ingest removal', () => {
         }),
       }),
     );
-    expect(removeRecordingWebState).toHaveBeenCalledWith(CATALOG_ID, HASH);
+    expect(removeRecordingWebState).toHaveBeenCalledWith(CATALOG_ID, HASH, INTAKE_ID);
     expect(syncCatalogGroup).toHaveBeenCalledWith(CATALOG_ID);
   });
 

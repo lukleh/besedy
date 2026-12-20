@@ -128,6 +128,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         removal = await removeRecordingWebState(
           intake.workflowGroupId,
           resolvedHash,
+          intake.id,
         );
       }
       sync = await syncCatalogGroup(intake.workflowGroupId);

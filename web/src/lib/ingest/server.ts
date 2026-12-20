@@ -351,7 +351,7 @@ async function applyOutcome(
     }
     const audioHash = current.audioHash;
     if (audioHash) {
-      await removeRecordingWebState(row.workflowGroupId, audioHash);
+      await removeRecordingWebState(row.workflowGroupId, audioHash, row.id);
     }
   }
   let eventId: number | null | undefined;

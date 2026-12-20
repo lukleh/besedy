@@ -471,7 +471,10 @@ primary source under the catalog ingest lock. If another intake owns the
 recording (for example, a successful retry after a failed catalog add), the
 worker reports `removal_owner_mismatch` and leaves both intakes' files and
 shared web data untouched. An absent row allows a partially completed removal
-to resume.
+to resume. A successful replacement can also appear after host removal but
+before the callback reaches the web app. Web cleanup takes the catalog sync
+lock and checks the current projected source against the original intake.
+If a different intake now owns that hash, its web data stays intact.
 
 The two removal paths are
 

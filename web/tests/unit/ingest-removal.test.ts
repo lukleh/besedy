@@ -9,8 +9,9 @@ vi.mock('@/lib/catalog-events/primary-succession', () => ({
 
 const tx = vi.hoisted(() => ({
   $queryRaw: vi.fn(),
+  $executeRaw: vi.fn(),
   catalogEventRecording: { findUnique: vi.fn(), delete: vi.fn() },
-  catalogEntry: { count: vi.fn() },
+  catalogEntry: { findUnique: vi.fn(), count: vi.fn() },
   audioMetadata: { deleteMany: vi.fn() },
   recordingPlaybackProgress: { deleteMany: vi.fn() },
   recordingNotification: { deleteMany: vi.fn() },
@@ -26,6 +27,7 @@ vi.mock('@/lib/db', () => ({
 }));
 
 const CATALOG_ID = '20260201_120000';
+const INTAKE_ID = 'cmf9abcdefghijklmnopqrstu';
 const HASH = 'b'.repeat(64);
 
 describe('removeRecordingWebState', () => {
@@ -34,10 +36,33 @@ describe('removeRecordingWebState', () => {
     vi.stubEnv('BESEDY_ARCHIVE_ID', CATALOG_ID);
     archiveSource.mockResolvedValue({ id: CATALOG_ID, isActive: true });
     tx.audioMetadata.deleteMany.mockResolvedValue({ count: 1 });
+    tx.catalogEntry.findUnique.mockResolvedValue({
+      originalPath: `/host/uploads/${CATALOG_ID}/accepted/${INTAKE_ID}/talk.mp3`,
+    });
     tx.catalogEntry.count.mockResolvedValue(0);
     tx.recordingPlaybackProgress.deleteMany.mockResolvedValue({ count: 3 });
     tx.recordingNotification.deleteMany.mockResolvedValue({ count: 2 });
     tx.recordingBookmark.deleteMany.mockResolvedValue({ count: 4 });
+  });
+
+  it('keeps a replacement upload safe when an older removal arrives late', async () => {
+    tx.catalogEntry.findUnique.mockResolvedValue({
+      originalPath: `/host/uploads/${CATALOG_ID}/accepted/another-intake/talk.mp3`,
+    });
+    expect(await removeRecordingWebState(CATALOG_ID, HASH, INTAKE_ID)).toBeNull();
+    expect(tx.$executeRaw).toHaveBeenCalledWith(expect.anything(), `catalog_sync:${CATALOG_ID}`);
+    expect(tx.catalogEventRecording.findUnique).not.toHaveBeenCalled();
+    expect(tx.audioMetadata.deleteMany).not.toHaveBeenCalled();
+    expect(tx.recordingPlaybackProgress.deleteMany).not.toHaveBeenCalled();
+    expect(tx.recordingBookmark.deleteMany).not.toHaveBeenCalled();
+    expect(tx.recordingNotification.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('finishes interrupted cleanup if sync has already dropped the catalog row', async () => {
+    tx.catalogEntry.findUnique.mockResolvedValue(null);
+    tx.catalogEventRecording.findUnique.mockResolvedValue(null);
+    await removeRecordingWebState(CATALOG_ID, HASH, INTAKE_ID);
+    expect(tx.audioMetadata.deleteMany).toHaveBeenCalled();
   });
 
   it('detaches the recording, repairs an event that lost its primary, and deletes user-authored rows', async () => {
@@ -45,7 +70,7 @@ describe('removeRecordingWebState', () => {
     tx.catalogEventRecording.delete.mockResolvedValue({ isPrimary: true });
     replaceLostPrimaryRecording.mockResolvedValue({ kind: 'unreleased' });
 
-    const result = await removeRecordingWebState(CATALOG_ID, HASH);
+    const result = await removeRecordingWebState(CATALOG_ID, HASH, INTAKE_ID);
 
     expect(result).toEqual({
       detachedEventId: 42,
@@ -94,29 +119,29 @@ describe('removeRecordingWebState', () => {
       audioHash: promotedHash,
     });
 
-    const result = await removeRecordingWebState(CATALOG_ID, HASH);
+    const result = await removeRecordingWebState(CATALOG_ID, HASH, INTAKE_ID);
 
-    expect(result.promotedAudioHash).toBe(promotedHash);
-    expect(result.unreleasedEventId).toBeNull();
+    expect(result!.promotedAudioHash).toBe(promotedHash);
+    expect(result!.unreleasedEventId).toBeNull();
   });
 
   it('leaves the event alone when a non-primary recording is removed', async () => {
     tx.catalogEventRecording.findUnique.mockResolvedValue({ eventId: 42 });
     tx.catalogEventRecording.delete.mockResolvedValue({ isPrimary: false });
 
-    const result = await removeRecordingWebState(CATALOG_ID, HASH);
+    const result = await removeRecordingWebState(CATALOG_ID, HASH, INTAKE_ID);
 
-    expect(result.detachedEventId).toBe(42);
-    expect(result.unreleasedEventId).toBeNull();
+    expect(result!.detachedEventId).toBe(42);
+    expect(result!.unreleasedEventId).toBeNull();
     expect(replaceLostPrimaryRecording).not.toHaveBeenCalled();
   });
 
   it('handles recordings that are not attached to any event', async () => {
     tx.catalogEventRecording.findUnique.mockResolvedValue(null);
 
-    const result = await removeRecordingWebState(CATALOG_ID, HASH);
+    const result = await removeRecordingWebState(CATALOG_ID, HASH, INTAKE_ID);
 
-    expect(result.detachedEventId).toBeNull();
+    expect(result!.detachedEventId).toBeNull();
     expect(tx.catalogEventRecording.delete).not.toHaveBeenCalled();
     expect(tx.$queryRaw).not.toHaveBeenCalled();
     expect(tx.audioMetadata.deleteMany).toHaveBeenCalled();
@@ -126,13 +151,13 @@ describe('removeRecordingWebState', () => {
     tx.catalogEventRecording.findUnique.mockResolvedValue(null);
     tx.catalogEntry.count.mockResolvedValue(1);
 
-    const result = await removeRecordingWebState(CATALOG_ID, HASH);
+    const result = await removeRecordingWebState(CATALOG_ID, HASH, INTAKE_ID);
 
     expect(tx.catalogEntry.count).toHaveBeenCalledWith({
       where: { audioHash: HASH, workflowGroupId: { not: CATALOG_ID } },
     });
     expect(tx.recordingPlaybackProgress.deleteMany).not.toHaveBeenCalled();
-    expect(result.progressDeleted).toBe(0);
-    expect(result.progressRetained).toBe(true);
+    expect(result!.progressDeleted).toBe(0);
+    expect(result!.progressRetained).toBe(true);
   });
 });
