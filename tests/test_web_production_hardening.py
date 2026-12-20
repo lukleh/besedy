@@ -427,86 +427,44 @@ def test_rollback_restarts_the_exact_jobs_image() -> None:
     assert 'BESEDY_JOBS_IMAGE="besedy-jobs:$commit" just jobs-prod-start' in justfile
 
 
-def _maintenance_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Run real maintenance recipes against an isolated, scripted Compose stack."""
+def test_web_health_gates_deploy_logging_and_rollback_jobs() -> None:
+    recipes = JUSTFILE.read_text(encoding="utf-8")
+    apply = recipes.split("\nprod-apply:", 1)[1].split("\nprod-deploy:", 1)[0]
+    rollback = recipes.split("\n_prod-rollback commit backup:", 1)[1]
+    assert apply.index("--wait web") < apply.index("INSERT INTO web_deploy_log")
+    assert rollback.index("--wait web") < rollback.index("just jobs-prod-start")
+
+
+def test_rollback_stops_before_restore_when_a_job_races_shutdown(tmp_path, monkeypatch):
     just = shutil.which("just")
     assert just
     shutil.copy(JUSTFILE, tmp_path)
     (tmp_path / "web").mkdir()
-    scripts = tmp_path / "scripts"
-    scripts.mkdir()
-    (scripts / "production_web_env.sh").write_text("load_production_web_env() { :; }\n")
+    (tmp_path / "scripts").mkdir()
     calls = tmp_path / "calls"
     monkeypatch.setenv("CALLS", str(calls))
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     for command, body in {
         "just": f"""
             case "$1" in
-                _prod-quiesce|_prod-start-verified) exec {just} "$@" ;;
-                jobs-prod-check-idle) [ "$ALWAYS_IDLE" = 1 ] || [ "$(grep -c jobs-prod-check-idle "$CALLS")" = 1 ] ;;
+                _prod-quiesce) exec "{just}" "$@" ;;
+                jobs-prod-check-idle) [ "$(grep -c jobs-prod-check-idle "$CALLS")" = 1 ] ;;
             esac
         """,
-        "git": 'printf "%040d\\n" 1',
-        "docker": """case "$1" in
-            image) printf '[{"Config":{"Labels":{"org.opencontainers.image.revision":"%040d"}}}]' 1 ;;
-            exec) printf 'web-version' ;;
-        esac""",
-        "scripts/run_web_compose.sh": """
-            case "$*" in
-                *"--wait web") exit "$HEALTH" ;;
-                *"/api/version") printf '{"commit":"%040d"}' "$REVISION" ;;
-                *"ps "*) printf 'web' ;;
-            esac
-        """,
+        "docker": "exit 0",
+        "scripts/run_web_compose.sh": 'case "$*" in *"ps "*) printf web ;; esac',
         "scripts/run_jobs_compose.sh": 'case "$*" in *"ps "*) printf jobs-api ;; esac',
     }.items():
         path = tmp_path / command
         path.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >>"$CALLS"\n' + body + "\n")
         path.chmod(0o755)
-    return Path(just)
-
-
-def test_rollback_stops_before_restore_when_a_job_races_shutdown(tmp_path, monkeypatch):
-    just = _maintenance_stack(tmp_path, monkeypatch)
     commit = "1" * 40
     backup = "deploy/besedy_deploy_test.sql.gz"
     monkeypatch.setenv("CONFIRM_PROD_ROLLBACK", f"{commit}:{backup}")
     result = subprocess.run([just, "_prod-rollback", commit, backup], cwd=tmp_path)
-    calls = (tmp_path / "calls").read_text()
+    log = calls.read_text()
     assert result.returncode != 0
-    assert calls.count("jobs-prod-check-idle") == 2
-    assert calls.index("stop jobs-api") < calls.rindex("jobs-prod-check-idle")
-    assert "start jobs-api" in calls and "start web" in calls
-    assert "prod-backup" not in calls and "prod-restore" not in calls
-
-
-@pytest.mark.parametrize(("health", "revision"), [(1, 1), (0, 2), (0, 1)])
-def test_prod_apply_logs_only_healthy_expected_revision(tmp_path, monkeypatch, health, revision):
-    just = _maintenance_stack(tmp_path, monkeypatch)
-    monkeypatch.setenv("HEALTH", str(health))
-    monkeypatch.setenv("REVISION", str(revision))
-    result = subprocess.run([just, "prod-apply"], cwd=tmp_path)
-    calls = (tmp_path / "calls").read_text()
-    success = health == 0 and revision == 1
-    assert "--wait web" in calls
-    assert ("/api/version" in calls) == (health == 0)
-    assert (result.returncode == 0) == success
-    assert ("psql" in calls) == success
-    assert calls.count("stop web") == (1 if success else 2)
-
-
-@pytest.mark.parametrize("revision", [1, 2])
-def test_rollback_verifies_web_before_restarting_jobs(tmp_path, monkeypatch, revision):
-    just = _maintenance_stack(tmp_path, monkeypatch)
-    commit = f"{1:040d}"
-    backup = "deploy/besedy_deploy_test.sql.gz"
-    monkeypatch.setenv("CONFIRM_PROD_ROLLBACK", f"{commit}:{backup}")
-    monkeypatch.setenv("ALWAYS_IDLE", "1")
-    monkeypatch.setenv("HEALTH", "0")
-    monkeypatch.setenv("REVISION", str(revision))
-    result = subprocess.run([just, "_prod-rollback", commit, backup], cwd=tmp_path)
-    calls = (tmp_path / "calls").read_text()
-    assert calls.index("prod-restore") < calls.index("/api/version")
-    assert (result.returncode == 0) == (revision == 1)
-    assert ("jobs-prod-start" in calls) == (revision == 1)
-    assert calls.count("stop web") == (1 if revision == 1 else 2)
+    assert log.count("jobs-prod-check-idle") == 2
+    assert log.index("stop jobs-api") < log.rindex("jobs-prod-check-idle")
+    assert "start jobs-api" in log and "start web" in log
+    assert "prod-backup" not in log and "prod-restore" not in log

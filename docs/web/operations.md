@@ -302,10 +302,8 @@ production web and jobs env files as Compose, so custom `BESEDY_WEB_IMAGE` and
 `BESEDY_JOBS_IMAGE` values are checked and retained rather than silently falling
 back to the default tags.
 
-Before recording a deployment, `prod-apply` waits for web health and verifies
-the commit returned by `/api/version` inside the container. Rollback uses the
-same check before starting jobs. A failure stops the unverified web service
-and leaves the release out of the rollback retention history.
+Deployment waits for web health before writing the deployment log.
+Rollback also waits for web health before restarting jobs.
 
 The start is scoped to the `web` service and does not recreate the database
 container (which can corrupt indexes). The `prod-migrate` step also grants the
