@@ -5,19 +5,35 @@ const textDraftSchema = z.object({
   baseText: z.string(),
   revisionId: z.string(),
 });
-const draftsSchema = z.record(z.string(), z.object({
+const spanSchema = z.object({
   text: textDraftSchema.optional(),
   comment: z.string().optional(),
-}));
+});
 
 export type TextDraft = z.infer<typeof textDraftSchema>;
-export type Drafts = z.infer<typeof draftsSchema>;
-export type SpanDraft = Drafts[string];
+export type SpanDraft = z.infer<typeof spanSchema>;
+export type Drafts = Record<string, SpanDraft>;
 
 type Change = (current: SpanDraft) => SpanDraft;
 
 function load(key: string): Drafts {
-  return draftsSchema.parse(JSON.parse(localStorage.getItem(key) ?? "{}"));
+  // A failed read must abort the write. A successful read with damaged
+  // content should still allow new edits and preserve every valid span.
+  const raw = localStorage.getItem(key);
+  if (!raw) return {};
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return {};
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const drafts: Drafts = Object.create(null);
+  for (const [id, span] of Object.entries(value)) {
+    const parsed = spanSchema.safeParse(span);
+    if (parsed.success) drafts[id] = parsed.data;
+  }
+  return drafts;
 }
 
 export function readDrafts(key: string): Drafts {

@@ -44,3 +44,25 @@ it("rechecks the latest saved comment under the lock before clearing", () => {
     vi.unstubAllGlobals();
   }
 });
+
+it("keeps good spans and persists new edits after a damaged storage entry", () => {
+  const key = "besedy-correction-drafts:v1:user:workspace";
+  localStorage.setItem(key, JSON.stringify({ one: { comment: "good" }, bad: { text: 1 } }));
+  const tab = openTab();
+  act(() => tab.result.current.setComment("two", "new"));
+  expect(openTab().result.current.drafts).toEqual({
+    one: { comment: "good" }, two: { comment: "new" },
+  });
+  localStorage.setItem(key, "{");
+  act(() => tab.result.current.setComment("three", "recovered"));
+  expect(openTab().result.current.drafts.three.comment).toBe("recovered");
+});
+
+it("does not overwrite unread shared drafts when storage access fails", () => {
+  const tab = openTab();
+  act(() => tab.result.current.setComment("one", "existing"));
+  vi.mocked(localStorage.getItem).mockImplementationOnce(() => { throw new Error("blocked"); });
+  act(() => tab.result.current.setComment("two", "in memory"));
+  expect(tab.result.current.drafts.two.comment).toBe("in memory");
+  expect(openTab().result.current.drafts.one.comment).toBe("existing");
+});
