@@ -1,4 +1,5 @@
 import { StrictMode } from "react";
+import * as api from "@/lib/api/fetch-json";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRecordingPlayback } from "@/app/(app)/catalog/[catalogId]/recording/[hash]/use-recording-playback";
@@ -759,6 +760,21 @@ describe("useRecordingPlayback", () => {
     expect(JSON.parse(String(request?.body))).toMatchObject({
       completed: false,
     });
+  });
+
+  it("uses the normal expired-session handling on restore and save", async () => {
+    const requests = vi.spyOn(api, "fetchJson");
+    try {
+      const { result } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+      await act(async () => {});
+      act(() => result.current.handleSeek(20));
+      expect(requests.mock.calls.map(([, options]) => options?.method ?? "GET")).toEqual(["GET", "PUT"]);
+      for (const [, options] of requests.mock.calls) {
+        expect(options?.skipAuthCheck).not.toBe(true);
+      }
+    } finally {
+      requests.mockRestore();
+    }
   });
 
   it("ignores an earlier failed save after a newer backward seek", async () => {
