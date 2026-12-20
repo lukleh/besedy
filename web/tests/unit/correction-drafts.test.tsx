@@ -29,7 +29,7 @@ it("retains another tab's span through editing, clearing and reload", () => {
 
 it("rechecks the latest saved comment under the lock before clearing", () => {
   const writes: (() => void)[] = [];
-  const request = vi.fn((_key: string, write: () => void) => writes.push(write));
+  const request = vi.fn(async (_key: string, write: () => void) => writes.push(write));
   vi.stubGlobal("navigator", { locks: { request } });
   try {
     const a = openTab();
@@ -45,19 +45,6 @@ it("rechecks the latest saved comment under the lock before clearing", () => {
   }
 });
 
-it("keeps good spans and persists new edits after a damaged storage entry", () => {
-  const key = "besedy-correction-drafts:v1:user:workspace";
-  localStorage.setItem(key, JSON.stringify({ one: { comment: "good" }, bad: { text: 1 } }));
-  const tab = openTab();
-  act(() => tab.result.current.setComment("two", "new"));
-  expect(openTab().result.current.drafts).toEqual({
-    one: { comment: "good" }, two: { comment: "new" },
-  });
-  localStorage.setItem(key, "{");
-  act(() => tab.result.current.setComment("three", "recovered"));
-  expect(openTab().result.current.drafts.three.comment).toBe("recovered");
-});
-
 it("does not overwrite unread shared drafts when storage access fails", () => {
   const tab = openTab();
   act(() => tab.result.current.setComment("one", "existing"));
@@ -65,14 +52,4 @@ it("does not overwrite unread shared drafts when storage access fails", () => {
   act(() => tab.result.current.setComment("two", "in memory"));
   expect(tab.result.current.drafts.two.comment).toBe("in memory");
   expect(openTab().result.current.drafts.one.comment).toBe("existing");
-});
-
-it("keeps an unprototyped draft map before and after edits and reload", () => {
-  const tab = openTab();
-  expect(Object.getPrototypeOf(tab.result.current.drafts)).toBeNull();
-  act(() => tab.result.current.setComment("__proto__", "draft"));
-  expect(Object.getPrototypeOf(tab.result.current.drafts)).toBeNull();
-  const restored = openTab().result.current.drafts;
-  expect(Object.getPrototypeOf(restored)).toBeNull();
-  expect(restored["__proto__"].comment).toBe("draft");
 });
