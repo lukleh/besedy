@@ -7,10 +7,8 @@ import os
 import shutil
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 
-from besedy.core.symlinks import create_or_update_symlink
 from besedy.lib.rag_bundle import (
     resolve_colbert_bundle_artifacts,
     resolve_colbert_scope_bundle,
@@ -22,6 +20,7 @@ from besedy.lib.rag_chunk_store import count_chunks_by_audio_hash, list_chunks
 from besedy.lib.rag_colbert_artifacts import (
     _make_unique_bundle_dir,
     _remove_existing_path,
+    _switch_default_bundle,
     _write_chunk_manifest,
     default_colbert_index_dir,
 )
@@ -245,13 +244,8 @@ def _build_chunks_for_source(
 
 
 def _replace_explicit_bundle_dir(*, target_dir: Path, staging_dir: Path) -> None:
-    backup_dir = (
-        target_dir.parent
-        / f"{target_dir.name}.backup.{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}"
-    )
+    backup_dir = _make_unique_bundle_dir(parent=target_dir.parent, stem=f"{target_dir.name}.backup")
     if target_dir.exists() or target_dir.is_symlink():
-        if backup_dir.exists() or backup_dir.is_symlink():
-            _remove_existing_path(backup_dir)
         target_dir.rename(backup_dir)
     try:
         staging_dir.rename(target_dir)
@@ -272,7 +266,14 @@ def _resolve_sync_bundle_context(
 ) -> tuple[Path, Path | None, Path]:
     if index_dir is not None:
         explicit_dir = Path(index_dir)
-        existing_dir = explicit_dir if explicit_dir.exists() else None
+        existing_dir = None
+        if explicit_dir.exists() or explicit_dir.is_symlink():
+            if not explicit_dir.is_dir():
+                raise ValueError(f"--index-dir must be a directory: {explicit_dir}")
+            if any(explicit_dir.iterdir()):
+                if not resolve_colbert_bundle_artifacts(explicit_dir).index_meta_path.is_file():
+                    raise ValueError(f"Cannot verify ColBERT index in nonempty {explicit_dir}")
+                existing_dir = explicit_dir
         staging_dir = _make_unique_bundle_dir(
             parent=explicit_dir.parent,
             stem=f"{explicit_dir.name}.staging",
@@ -308,12 +309,12 @@ def _cutover_staged_bundle(
     colbert_model: str,
     chunk_version: str,
     explicit_index_dir: bool,
-) -> None:
+) -> Path | None:
     if explicit_index_dir:
         _replace_explicit_bundle_dir(target_dir=exposed_index_dir, staging_dir=staging_dir)
-        return
+        return None
 
-    create_or_update_symlink(exposed_index_dir, staging_dir, description="ColBERT index")
+    previous = _switch_default_bundle(exposed_index_dir=exposed_index_dir, bundle_dir=staging_dir)
     write_colbert_active_pointer(
         workflow_group_id=workflow_group_id,
         backend_key=backend_key,
@@ -321,3 +322,4 @@ def _cutover_staged_bundle(
         chunk_version=chunk_version,
         index_dir=exposed_index_dir,
     )
+    return previous
