@@ -282,29 +282,6 @@ describe("uploadRecording", () => {
     expect(putIndices).toEqual([0, 1]);
   });
 
-  it("aborts an unclaimed upload when assembly fails", async () => {
-    const file = new File(["abc"], "talk.mp3", { type: "audio/mpeg" });
-    fetchMock.mockResolvedValueOnce(jsonResponse({ intakeId: INTAKE_ID, chunkSizeBytes: 10 }, 201))
-      .mockResolvedValueOnce(jsonResponse({ error: "size mismatch" }, 400))
-      .mockResolvedValueOnce(new Response(null, { status: 204 }));
-    chunkHandler = (xhr) => xhr.respond(chunkAccepted(0, 3));
-    await expect(uploadRecording({ catalogId: "20260201_120000", file })).rejects.toMatchObject({ status: 400 });
-    expect(fetchMock).toHaveBeenLastCalledWith(
-      `/api/admin/ingest/uploads/${INTAKE_ID}`, expect.objectContaining({ method: "DELETE" })
-    );
-  });
-
-  it.each(["network", "504"])("keeps a completed upload on finalize %s failure", async (failure) => {
-    const file = new File(["abc"], "talk.mp3", { type: "audio/mpeg" });
-    fetchMock.mockResolvedValueOnce(jsonResponse({ intakeId: INTAKE_ID, chunkSizeBytes: 10 }, 201));
-    if (failure === "network") fetchMock.mockRejectedValueOnce(new TypeError("disconnected"));
-    else fetchMock.mockResolvedValueOnce(jsonResponse({ error: "timeout" }, 504));
-    chunkHandler = (xhr) => xhr.respond(chunkAccepted(0, 3));
-    await expect(uploadRecording({ catalogId: "20260201_120000", file })).rejects.toThrow();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(String(fetchMock.mock.calls[1][0])).toContain("/finalize");
-  });
-
   it("aborts the upload when a chunk fails permanently", async () => {
     const file = new File(["abc"], "talk.mp3", { type: "audio/mpeg" });
 

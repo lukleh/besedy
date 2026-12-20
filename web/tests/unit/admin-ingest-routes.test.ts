@@ -82,7 +82,7 @@ vi.mock('@/lib/db', () => ({
       findUniqueOrThrow: vi.fn(),
       update: vi.fn(),
       updateMany: vi.fn(),
-      deleteMany: vi.fn(),
+      delete: vi.fn(),
     },
   },
 }));
@@ -170,7 +170,7 @@ describe('admin ingest routes', () => {
       findUniqueOrThrow: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
       updateMany: ReturnType<typeof vi.fn>;
-      deleteMany: ReturnType<typeof vi.fn>;
+      delete: ReturnType<typeof vi.fn>;
     };
   };
 
@@ -198,8 +198,6 @@ describe('admin ingest routes', () => {
     prisma = (await import('@/lib/db')).default as unknown as typeof prisma;
     prisma.workflowGroup.findUnique.mockResolvedValue({ id: CATALOG_ID, isActive: true });
 
-    prisma.recordingIntake.updateMany.mockResolvedValue({ count: 1 });
-    prisma.recordingIntake.deleteMany.mockResolvedValue({ count: 1 });
     requireAuth.mockResolvedValue('admin-1');
     getAdminCapability.mockResolvedValue({ canAccessAdmin: true });
     syncCatalogGroup.mockResolvedValue({
@@ -609,14 +607,7 @@ describe('admin ingest routes', () => {
     );
     expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith({
       where: { id: INTAKE_ID, status: 'UPLOADING' },
-      data: { status: 'QUEUED' },
-    });
-    expect(prisma.recordingIntake.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
-      fetchJobsApi.mock.invocationCallOrder[0],
-    );
-    expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith({
-      where: { id: INTAKE_ID, status: 'QUEUED', jobId: null },
-      data: { jobId: JOB_ID, errorCode: null },
+      data: { status: 'QUEUED', jobId: JOB_ID },
     });
     expect(logContentEvent).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -627,23 +618,6 @@ describe('admin ingest routes', () => {
     expect(await fs.readFile(path.join(dir, 'source.mp3'), 'utf8')).toBe(
       '0123456789',
     );
-  });
-
-  it('retries an unconfirmed submission after the worker moved its source', async () => {
-    const pending = baseRow({ receivedBytes: BigInt(10), status: 'QUEUED', jobId: null });
-    prisma.recordingIntake.findUnique.mockResolvedValue(pending);
-    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue({ ...pending, jobId: JOB_ID });
-    fetchJobsApi.mockResolvedValue({ id: JOB_ID });
-    const result = await finalizeUpload(
-      jsonRequest('/api/admin/ingest/uploads/' + INTAKE_ID + '/finalize', {}),
-      { params: Promise.resolve({ intakeId: INTAKE_ID }) },
-    );
-    expect(result.status).toBe(200);
-    expect(prisma.recordingIntake.updateMany).toHaveBeenNthCalledWith(1, {
-      where: { id: INTAKE_ID, status: 'QUEUED', jobId: null },
-      data: { errorCode: 'submit_unconfirmed' },
-    });
-    expect(fetchJobsApi.mock.calls[0][1].body.intakeId).toBe(INTAKE_ID);
   });
 
   it('refuses to finalize an incomplete upload', async () => {
@@ -660,33 +634,13 @@ describe('admin ingest routes', () => {
     expect(fetchJobsApi).not.toHaveBeenCalled();
   });
 
-  it('keeps the file when another submission wins before a rejection arrives', async () => {
-    const dir = path.join(mocks.uploadsDir, CATALOG_ID, 'incoming', INTAKE_ID);
-    await writeChunk(dir, 0, '0123456789');
-    prisma.recordingIntake.findUnique.mockResolvedValue(
-      baseRow({ receivedBytes: BigInt(10), receivedChunks: 1 }),
-    );
-    prisma.recordingIntake.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
-    const { JobsApiError } = await import('@/lib/jobs-api/server');
-    fetchJobsApi.mockRejectedValue(new JobsApiError('bad request', 400, null));
-    const response = await finalizeUpload(
-      jsonRequest(`/api/admin/ingest/uploads/${INTAKE_ID}/finalize`, {}),
-      { params: Promise.resolve({ intakeId: INTAKE_ID }) },
-    );
-    expect(response.status).toBe(409);
-    expect(prisma.recordingIntake.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: { id: INTAKE_ID, status: 'QUEUED', jobId: null, errorCode: null },
-    }));
-    expect(await fs.readFile(path.join(dir, 'source.mp3'), 'utf8')).toBe('0123456789');
-  });
-
   it('marks the intake FAILED and removes the file when the jobs API rejects the submit', async () => {
     const dir = path.join(mocks.uploadsDir, CATALOG_ID, 'incoming', INTAKE_ID);
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, 'source.mp3'), '0123456789');
     const complete = baseRow({ receivedBytes: BigInt(10), receivedChunks: 1 });
     prisma.recordingIntake.findUnique.mockResolvedValue(complete);
-    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue({
+    prisma.recordingIntake.update.mockResolvedValue({
       ...complete,
       status: 'FAILED',
       errorCode: 'submit_failed',
@@ -700,7 +654,7 @@ describe('admin ingest routes', () => {
     );
 
     expect(response.status).toBe(502);
-    expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith(
+    expect(prisma.recordingIntake.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: 'FAILED',
@@ -721,9 +675,6 @@ describe('admin ingest routes', () => {
       await import('@/lib/jobs-api/server');
 
     for (const error of [
-      new JobsApiError('timeout', 408, null),
-      new JobsApiError('too early', 425, null),
-      new JobsApiError('rate limit', 429, null),
       new JobsApiError('jobs api down', 503, null),
       new JobsApiConfigurationError('JOBS_API_BASE_URL is not configured'),
     ]) {
@@ -737,10 +688,7 @@ describe('admin ingest routes', () => {
     }
 
     expect(prisma.recordingIntake.update).not.toHaveBeenCalled();
-    expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith({
-      where: { id: INTAKE_ID, status: 'UPLOADING' },
-      data: { status: 'QUEUED' },
-    });
+    expect(prisma.recordingIntake.updateMany).not.toHaveBeenCalled();
     expect((await fs.stat(path.join(dir, 'source.mp3'))).size).toBe(10);
   });
 
@@ -976,33 +924,6 @@ describe('admin ingest routes', () => {
     expect(syncCatalogGroup).toHaveBeenCalledWith(CATALOG_ID);
   });
 
-  it('leaves files intact when finalize wins after abort reads the upload', async () => {
-    const dir = path.join(mocks.uploadsDir, CATALOG_ID, 'incoming', INTAKE_ID);
-    await fs.mkdir(dir, { recursive: true });
-    prisma.recordingIntake.findUnique.mockResolvedValue(baseRow());
-    prisma.recordingIntake.deleteMany.mockResolvedValueOnce({ count: 0 });
-    const result = await abortUpload(
-      mutationRequest('/api/admin/ingest/uploads/' + INTAKE_ID, { method: 'DELETE' }),
-      { params: Promise.resolve({ intakeId: INTAKE_ID }) },
-    );
-    expect(result.status).toBe(409);
-    await expect(fs.stat(dir)).resolves.toBeDefined();
-  });
-
-  it('does not dispatch when abort wins the finalize claim', async () => {
-    const dir = path.join(mocks.uploadsDir, CATALOG_ID, 'incoming', INTAKE_ID);
-    await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(path.join(dir, 'source.mp3'), '0123456789');
-    prisma.recordingIntake.findUnique.mockResolvedValue(baseRow({ receivedBytes: BigInt(10) }));
-    prisma.recordingIntake.updateMany.mockResolvedValueOnce({ count: 0 });
-    const result = await finalizeUpload(
-      jsonRequest('/api/admin/ingest/uploads/' + INTAKE_ID + '/finalize', {}),
-      { params: Promise.resolve({ intakeId: INTAKE_ID }) },
-    );
-    expect(result.status).toBe(409);
-    expect(fetchJobsApi).not.toHaveBeenCalled();
-  });
-
   it('aborts only uploads that were not submitted', async () => {
     prisma.recordingIntake.findUnique.mockResolvedValue(
       baseRow({ status: 'QUEUED' }),
@@ -1014,7 +935,7 @@ describe('admin ingest routes', () => {
       { params: Promise.resolve({ intakeId: INTAKE_ID }) },
     );
     expect(queued.status).toBe(409);
-    expect(prisma.recordingIntake.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.recordingIntake.delete).not.toHaveBeenCalled();
 
     const dir = path.join(mocks.uploadsDir, CATALOG_ID, 'incoming', INTAKE_ID);
     await fs.mkdir(dir, { recursive: true });
@@ -1026,8 +947,8 @@ describe('admin ingest routes', () => {
       { params: Promise.resolve({ intakeId: INTAKE_ID }) },
     );
     expect(uploading.status).toBe(204);
-    expect(prisma.recordingIntake.deleteMany).toHaveBeenCalledWith({
-      where: { id: INTAKE_ID, status: 'UPLOADING' },
+    expect(prisma.recordingIntake.delete).toHaveBeenCalledWith({
+      where: { id: INTAKE_ID },
     });
     await expect(fs.stat(dir)).rejects.toThrow();
   });
@@ -1060,7 +981,7 @@ describe('admin ingest routes', () => {
     ];
     expect(responses.map((response) => response.status)).toEqual([404, 404, 404]);
     expect(prisma.recordingIntake.updateMany).not.toHaveBeenCalled();
-    expect(prisma.recordingIntake.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.recordingIntake.delete).not.toHaveBeenCalled();
     expect(fetchJobsApi).not.toHaveBeenCalled();
     expect(await fs.readdir(mocks.uploadsDir)).toEqual([]);
   });

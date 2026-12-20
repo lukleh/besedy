@@ -143,23 +143,16 @@ async function abortUpload(intakeId: string): Promise<void> {
 }
 
 export async function finalizeUpload(intakeId: string): Promise<RecordingIntakeDto> {
-  try {
-    const finalized = await fetchJson(
-      `/api/admin/ingest/uploads/${encodeURIComponent(intakeId)}/finalize`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-        schema: finalizeUploadResponseSchema,
-      }
-    );
-    return finalized.intake;
-  } catch (error) {
-    // Assembly and size checks return 400 before dispatch. A lost response
-    // may mean the worker already has the file, so leave it for retry.
-    if (error instanceof ApiError && error.status === 400) await abortUpload(intakeId);
-    throw error;
-  }
+  const finalized = await fetchJson(
+    `/api/admin/ingest/uploads/${encodeURIComponent(intakeId)}/finalize`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      schema: finalizeUploadResponseSchema,
+    }
+  );
+  return finalized.intake;
 }
 
 /**
@@ -231,10 +224,14 @@ export async function uploadRecording({
       }
       reportProgress(index * chunkSizeBytes);
     }
+
+    return await finalizeUpload(intakeId);
   } catch (error) {
-    await abortUpload(intakeId);
+    // A 502 from finalize means the server kept (or already handled) the
+    // upload; only unfinished chunk uploads are aborted.
+    if (!(error instanceof ApiError && error.status === 502)) {
+      await abortUpload(intakeId);
+    }
     throw error;
   }
-
-  return finalizeUpload(intakeId);
 }

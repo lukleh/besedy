@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import en from "../../messages/en.json";
 import { IntakeStatus } from "@/app/(app)/admin/ingest/intake-status";
-import { canRetrySubmit, type RecordingIntakeDto, type RecordingIntakeStatus } from "@/lib/ingest/types";
+import type { RecordingIntakeDto, RecordingIntakeStatus } from "@/lib/ingest/types";
 
 function intake(overrides: Partial<RecordingIntakeDto> = {}): RecordingIntakeDto {
   return {
@@ -86,10 +86,4 @@ describe("IntakeStatus", () => {
     expect(iconTestIds()).toEqual(["ingest-status-icon-success"]);
     expect(screen.queryByTestId("ingest-intake-warning")).not.toBeInTheDocument();
   });
-});
-
-it("offers retry only for completed uploads without a confirmed job", () => {
-  expect(canRetrySubmit(intake({ status: "QUEUED", jobId: null }))).toBe(true);
-  expect(canRetrySubmit(intake({ status: "QUEUED" }))).toBe(false);
-  expect(canRetrySubmit(intake({ status: "UPLOADING", jobId: null, receivedBytes: 3 }))).toBe(false);
 });

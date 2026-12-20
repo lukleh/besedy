@@ -44,7 +44,6 @@ import { ApiError, fetchJson } from "@/lib/api/fetch-json";
 import { cn, formatBytes } from "@/lib/utils";
 import {
   finalizeUploadResponseSchema,
-  canRetrySubmit,
   getAllowedIngestExtension,
   isActiveIntakeStatus,
   isRemovableIntakeStatus,
@@ -744,7 +743,8 @@ export default function IngestContent() {
                               )}
                             </div>
                           )}
-                          {canRetrySubmit(intake) && (
+                          {intake.status === "UPLOADING" &&
+                            intake.receivedBytes === intake.sizeBytes && (
                               <Button
                                 type="button"
                                 size="sm"
@@ -757,7 +757,7 @@ export default function IngestContent() {
                             )}
                           {!intake.errorCode &&
                             !intake.audioHash &&
-                            !canRetrySubmit(intake) && (
+                            !(intake.status === "UPLOADING" && intake.receivedBytes === intake.sizeBytes) && (
                               <span className="text-muted-foreground">—</span>
                             )}
                         </div>

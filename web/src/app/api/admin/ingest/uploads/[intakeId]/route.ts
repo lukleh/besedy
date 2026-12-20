@@ -38,11 +38,8 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       return conflict("Only uploads that have not been submitted can be aborted");
     }
 
-    const aborted = await prisma.recordingIntake.deleteMany({
-      where: { id: intake.id, status: "UPLOADING" },
-    });
-    if (!aborted.count) return conflict("Upload was submitted or already aborted");
     await removeIntakeDir(intake.workflowGroupId, intake.id);
+    await prisma.recordingIntake.delete({ where: { id: intake.id } });
 
     return new NextResponse(null, { status: 204 });
   } catch (error) {

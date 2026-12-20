@@ -409,7 +409,7 @@ never interpolates input into a shell (argv lists only).
 | Status | Meaning |
 | --- | --- |
 | `UPLOADING` | chunks still arriving; `DELETE /api/admin/ingest/uploads/:id` aborts |
-| `QUEUED` | submission claimed, waiting for confirmation or worker start |
+| `QUEUED` | job created in Prefect, worker has not started |
 | `RUNNING` | flow running (`prefectStateName` shows the Prefect state) |
 | `SUCCEEDED` | catalog updated and projection re-synced; `audioHash` links to the recording |
 | `REJECTED` | `duplicate` - same decoded audio already in the catalog; `audioHash` is the existing recording |
@@ -418,13 +418,8 @@ never interpolates input into a shell (argv lists only).
 | `REMOVING` | removal flow running on the host worker |
 | `REMOVED` | recording removed from this catalog and its catalog-owned derived data deleted (row kept for the audit trail) |
 
-A permanent rejection of the first submission sets `submit_failed` and
-removes the file only if no concurrent retry or worker has advanced the
-intake. HTTP 408, 425 and 429 keep the upload available for retry.
-`submit_unconfirmed` means the job may already exist and a retry is awaiting
-confirmation. The upload stays available.
-
-Other error codes include `undecodable_audio`, `intake_missing`, `intake_invalid`,
+Error codes: `submit_failed` (the jobs API rejected the submit with a 4xx;
+file removed), `undecodable_audio`, `intake_missing`, `intake_invalid`,
 `catalog_missing`, `accepted_exists`, `catalog_add_failed`,
 `run_pipeline_failed`, `ingest_failed` (unexpected), `worker_failed` /
 `worker_cancelled` (terminal Prefect state without a completion report),
@@ -434,15 +429,9 @@ failed - click **Sync catalog**), `event_exists` / `event_not_created` (ingest
 succeeded but no event was assigned; see "Event on upload"),
 `metadata_not_saved` (ingest succeeded but the recorder was not saved).
 
-Finalize checks the assembled file and atomically claims the upload as
-`QUEUED` before contacting the jobs API. Only an unclaimed `UPLOADING` row
-can be aborted. When a queued row has no job ID, **Retry submit** uses the
-same intake ID so Prefect returns the existing job if it already accepted it.
-After catalog add, the worker verifies that the accepted upload owns the
-primary row before running the pipeline. A missing or different source
-fails the intake with `catalog_add_failed`.
-
-If the worker cannot deliver its final report (web down during the retry window), it
+If the jobs API is unreachable or misconfigured at finalize, the row stays
+`UPLOADING` with the file kept and the page shows **Retry submit**. If the
+worker cannot deliver its final report (web down during the retry window), it
 stores the structured outcome in a Prefect artifact and fails the run. The next
 admin poll reads the matching flow attempt's result and syncs the catalog.
 
