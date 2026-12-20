@@ -311,6 +311,20 @@ describe("useRecordingPlayback", () => {
     );
   });
 
+  it("keeps a manual seek made before the offline download owner loads", () => {
+    mocks.session.userId = null;
+    localStorage.setItem(STORAGE_KEY, "75");
+    const { result, rerender } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    act(() => result.current.handleSeek(0));
+    mocks.downloadRecord = { userId: "u1" };
+    rerender();
+    expect(result.current.seekRequest?.time).toBe(0);
+    expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(mocks.queuePlaybackProgress).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: "u1", positionSec: 0 })
+    );
+  });
+
   it("queues progress for the download owner when the server is unreachable", async () => {
     mocks.session.userId = null;
     mocks.downloadRecord = { userId: "owner" };

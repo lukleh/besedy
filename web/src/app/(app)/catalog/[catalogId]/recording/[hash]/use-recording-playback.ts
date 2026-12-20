@@ -239,13 +239,19 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
     if (!progressOwnerId) return;
     positionRestoredRef.current = true;
 
+    // The offline download owner may load after a manual seek. Save the
+    // listener's choice now that we know who owns it, including a seek to zero.
+    if (playbackSeekedRef.current) {
+      persistCurrentPlaybackPosition({ positionSec: currentTimeRef.current });
+      return;
+    }
     localPositionAtMountRef.current = getSavedPlaybackPosition(progressOwnerId, hash);
     const savedPosition = localPositionAtMountRef.current;
     if (savedPosition && savedPosition > 0) {
       setSeekRequest({ time: savedPosition, key: Date.now() });
     }
     /* eslint-enable react-hooks/set-state-in-effect */
-  }, [hash, progressOwnerId, endParam, seekParam]);
+  }, [hash, progressOwnerId, endParam, seekParam, persistCurrentPlaybackPosition]);
 
   useEffect(() => {
     if (remoteRestoreAppliedRef.current || seekParam) {

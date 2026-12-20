@@ -75,10 +75,14 @@ describe('offline playback progress sync', () => {
     let finish!: () => void;
     fetchJson.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
     const current = sync.sendPlaybackProgress({ ...INPUT, positionSec: 20 }, true);
+    const list = vi.spyOn(db, 'listPendingPlaybackProgress');
+    const remove = vi.spyOn(db, 'deletePendingPlaybackProgress');
     const flush = sync.flushPendingPlaybackProgress(INPUT.userId);
-    await db.listPendingPlaybackProgress(INPUT.userId);
+    await db.getPendingPlaybackProgress(INPUT.userId, INPUT.catalogId, HASH);
     finish();
     await Promise.all([current, flush]);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(remove).toHaveBeenCalledTimes(1);
     expect(fetchJson).toHaveBeenCalledTimes(1);
     expect(fetchJson.mock.calls[0][1].headers['X-Playback-Owner']).toBe(INPUT.userId);
     expect(await db.listPendingPlaybackProgress(INPUT.userId)).toEqual([]);
@@ -142,6 +146,17 @@ describe('offline playback progress sync', () => {
       expect(JSON.parse(fetchJson.mock.calls[1][1].body).positionSec).toBe(0);
     },
   );
+
+  it('normalizes the foreground save and its deferred HTTP retry identically', async () => {
+    const { db, sync } = await loadModules();
+    fetchJson.mockRejectedValueOnce(new ApiError('Retry later', 503));
+    await sync.sendPlaybackProgress({ ...INPUT, positionSec: -10, durationSec: 0 }, false);
+    const expected = { positionSec: 0, durationSec: null, completed: false };
+    expect(JSON.parse(fetchJson.mock.calls[0][1].body)).toEqual(expected);
+    expect(await db.listPendingPlaybackProgress(INPUT.userId)).toEqual([
+      expect.objectContaining(expected),
+    ]);
+  });
 
   it('retains failed updates and retries them later', async () => {
     fetchJson.mockRejectedValueOnce(new TypeError('offline'));
