@@ -418,8 +418,13 @@ never interpolates input into a shell (argv lists only).
 | `REMOVING` | removal claimed, awaiting dispatch confirmation or completion |
 | `REMOVED` | recording removed from this catalog and its catalog-owned derived data deleted (row kept for the audit trail) |
 
-Error codes: `submit_failed` (the jobs API rejected the submit with a 4xx;
-file removed), `undecodable_audio`, `intake_missing`, `intake_invalid`,
+A permanent rejection of the first submission sets `submit_failed` and
+removes the file only if no concurrent retry or worker has advanced the
+intake. HTTP 408, 425 and 429 keep the upload available for retry.
+`submit_unconfirmed` means the job may already exist and a retry is awaiting
+confirmation. The upload stays available.
+
+Other error codes include `undecodable_audio`, `intake_missing`, `intake_invalid`,
 `catalog_missing`, `accepted_exists`, `catalog_add_failed`,
 `run_pipeline_failed`, `ingest_failed` (unexpected), `worker_failed` /
 `worker_cancelled` (terminal Prefect state without a completion report),

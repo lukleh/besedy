@@ -25,7 +25,8 @@ vi.mock("@/lib/db", () => ({
     workflowGroup: { findUnique: vi.fn() },
     recordingIntake: {
       findUnique: vi.fn(),
-      update: vi.fn(),
+      updateMany: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
     },
     catalogEventRecording: { findUnique: vi.fn() },
   },
@@ -77,7 +78,11 @@ describe("internal ingest completion route", () => {
   let assignIntakeEvent: ReturnType<typeof vi.fn>;
   let prisma: {
     workflowGroup: { findUnique: ReturnType<typeof vi.fn> };
-    recordingIntake: { findUnique: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
+    recordingIntake: {
+      findUnique: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
+      findUniqueOrThrow: ReturnType<typeof vi.fn>;
+    };
   };
 
   beforeEach(async () => {
@@ -93,6 +98,7 @@ describe("internal ingest completion route", () => {
     assignIntakeEvent.mockResolvedValue({ eventId: null, errorCode: null, errorMessage: null });
     prisma = (await import("@/lib/db")).default as unknown as typeof prisma;
     prisma.workflowGroup.findUnique.mockResolvedValue({ id: CATALOG_ID, isActive: true });
+    prisma.recordingIntake.updateMany.mockResolvedValue({ count: 1 });
   });
 
   afterEach(() => {
@@ -111,9 +117,41 @@ describe("internal ingest completion route", () => {
     expect(prisma.recordingIntake.findUnique).not.toHaveBeenCalled();
   });
 
+  it("completes even when polling advances the queued intake while syncing", async () => {
+    prisma.recordingIntake.findUnique.mockResolvedValue(row({ status: "QUEUED", removalOperationId: null }));
+    syncCatalogGroup.mockResolvedValue({ status: "success" });
+    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue(row({ status: "SUCCEEDED", audioHash: HASH }));
+    const response = await completeIngest(request({ status: "SUCCEEDED", audioHash: HASH }), {
+      params: Promise.resolve({ intakeId: INTAKE_ID }),
+    });
+    expect(response.status).toBe(200);
+    expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: INTAKE_ID, removalOperationId: null, status: { in: ["QUEUED", "RUNNING"] } },
+    }));
+  });
+
+  it.each(["SUCCEEDED", "REMOVING"])("acknowledges a concurrent %s transition", async (status) => {
+    prisma.recordingIntake.findUnique.mockResolvedValue(row());
+    prisma.recordingIntake.updateMany.mockResolvedValue({ count: 0 });
+    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue(row({
+      status,
+      audioHash: HASH,
+      removalOperationId: status === "REMOVING" ? "6f1a2b3c-4d5e-4f60-8a9b-0c1d2e3f4a5b" : null,
+    }));
+    prisma.workflowGroup.findUnique.mockResolvedValue({ id: CATALOG_ID, isActive: true, ingestPostCommand: "publish" });
+    syncCatalogGroup.mockResolvedValue({ status: "success" });
+    const response = await completeIngest(request({ status: "SUCCEEDED", audioHash: HASH }), {
+      params: Promise.resolve({ intakeId: INTAKE_ID }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      alreadyFinal: true, intake: { status }, postIngestCommand: status === "SUCCEEDED" ? "publish" : null,
+    });
+  });
+
   it("marks success and re-syncs the catalog projection", async () => {
     prisma.recordingIntake.findUnique.mockResolvedValue(row());
-    prisma.recordingIntake.update.mockResolvedValue(
+    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue(
       row({ status: "SUCCEEDED", audioHash: HASH, finishedAt: new Date() })
     );
     syncCatalogGroup.mockResolvedValue({
@@ -136,7 +174,7 @@ describe("internal ingest completion route", () => {
       intake: { status: "SUCCEEDED", audioHash: HASH },
       sync: { status: "success" },
     });
-    expect(prisma.recordingIntake.update).toHaveBeenCalledWith(
+    expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "SUCCEEDED", audioHash: HASH }),
       })
@@ -147,7 +185,7 @@ describe("internal ingest completion route", () => {
   it("assigns the event after the sync and stores it on the intake", async () => {
     const intake = row({ locationId: 7, dateYear: 2026, dateMonth: 11, dateDay: 17 });
     prisma.recordingIntake.findUnique.mockResolvedValue(intake);
-    prisma.recordingIntake.update.mockResolvedValue(
+    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue(
       row({ status: "SUCCEEDED", audioHash: HASH, eventId: 42 })
     );
     syncCatalogGroup.mockResolvedValue({ groupId: CATALOG_ID, status: "success" });
@@ -163,7 +201,7 @@ describe("internal ingest completion route", () => {
     expect(syncCatalogGroup.mock.invocationCallOrder[0]).toBeLessThan(
       assignIntakeEvent.mock.invocationCallOrder[0]
     );
-    expect(prisma.recordingIntake.update).toHaveBeenCalledWith(
+    expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "SUCCEEDED", eventId: 42, errorCode: null }),
       })
@@ -172,7 +210,7 @@ describe("internal ingest completion route", () => {
 
   it("keeps SUCCEEDED and reports why no event was assigned", async () => {
     prisma.recordingIntake.findUnique.mockResolvedValue(row({ locationId: 7, dateYear: 2026 }));
-    prisma.recordingIntake.update.mockResolvedValue(row({ status: "SUCCEEDED", audioHash: HASH }));
+    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue(row({ status: "SUCCEEDED", audioHash: HASH }));
     syncCatalogGroup.mockResolvedValue({ groupId: CATALOG_ID, status: "success" });
     assignIntakeEvent.mockResolvedValue({
       eventId: null,
@@ -184,7 +222,7 @@ describe("internal ingest completion route", () => {
       params: Promise.resolve({ intakeId: INTAKE_ID }),
     });
 
-    expect(prisma.recordingIntake.update).toHaveBeenCalledWith(
+    expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: "SUCCEEDED",
@@ -203,7 +241,7 @@ describe("internal ingest completion route", () => {
       catalogEventRecording: { findUnique: ReturnType<typeof vi.fn> };
     }).catalogEventRecording;
 
-    prisma.recordingIntake.update.mockResolvedValue(
+    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue(
       row({ status: "SUCCEEDED", audioHash: HASH, eventId: 42 })
     );
     recordings.findUnique.mockResolvedValue({ eventId: 42, isPrimary: true });
@@ -226,7 +264,7 @@ describe("internal ingest completion route", () => {
       ingestPostCommand: "/hook {event_id}",
     });
     prisma.recordingIntake.findUnique.mockResolvedValue(row());
-    prisma.recordingIntake.update.mockResolvedValue(row({ status: "SUCCEEDED", audioHash: HASH }));
+    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue(row({ status: "SUCCEEDED", audioHash: HASH }));
     syncCatalogGroup.mockResolvedValue({ groupId: CATALOG_ID, status: "success" });
 
     const succeeded = await completeIngest(request({ status: "SUCCEEDED", audioHash: HASH }), {
@@ -234,7 +272,7 @@ describe("internal ingest completion route", () => {
     });
     expect(await succeeded.json()).toMatchObject({ postIngestCommand: "/hook {event_id}" });
 
-    prisma.recordingIntake.update.mockResolvedValue(row({ status: "FAILED" }));
+    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue(row({ status: "FAILED" }));
     const failed = await completeIngest(request({ status: "FAILED", errorCode: "x" }), {
       params: Promise.resolve({ intakeId: INTAKE_ID }),
     });
@@ -258,7 +296,7 @@ describe("internal ingest completion route", () => {
 
   it("records a rejection without syncing", async () => {
     prisma.recordingIntake.findUnique.mockResolvedValue(row());
-    prisma.recordingIntake.update.mockResolvedValue(
+    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue(
       row({ status: "REJECTED", audioHash: HASH, errorCode: "duplicate" })
     );
 
@@ -269,7 +307,7 @@ describe("internal ingest completion route", () => {
 
     expect(response.status).toBe(200);
     expect(syncCatalogGroup).not.toHaveBeenCalled();
-    expect(prisma.recordingIntake.update).toHaveBeenCalledWith(
+    expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "REJECTED", errorCode: "duplicate" }),
       })
@@ -285,13 +323,13 @@ describe("internal ingest completion route", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ ok: true, alreadyFinal: true });
-    expect(prisma.recordingIntake.update).not.toHaveBeenCalled();
+    expect(prisma.recordingIntake.updateMany).not.toHaveBeenCalled();
     expect(syncCatalogGroup).not.toHaveBeenCalled();
   });
 
   it("keeps SUCCEEDED but flags sync failures", async () => {
     prisma.recordingIntake.findUnique.mockResolvedValue(row());
-    prisma.recordingIntake.update.mockResolvedValue(
+    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue(
       row({ status: "SUCCEEDED", audioHash: HASH, errorCode: "sync_failed" })
     );
     syncCatalogGroup.mockResolvedValue({
@@ -312,7 +350,7 @@ describe("internal ingest completion route", () => {
       intake: { status: "SUCCEEDED", errorCode: "sync_failed" },
     });
     expect(assignIntakeEvent).not.toHaveBeenCalled();
-    expect(prisma.recordingIntake.update).toHaveBeenCalledWith(
+    expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: "SUCCEEDED",
@@ -345,7 +383,7 @@ describe("internal ingest completion route", () => {
     });
     expect(response.status).toBe(404);
     expect(syncCatalogGroup).not.toHaveBeenCalled();
-    expect(prisma.recordingIntake.update).not.toHaveBeenCalled();
+    expect(prisma.recordingIntake.updateMany).not.toHaveBeenCalled();
   });
 
 });

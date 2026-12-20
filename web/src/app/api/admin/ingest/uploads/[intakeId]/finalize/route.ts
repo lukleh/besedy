@@ -97,7 +97,7 @@ async function assembleUpload(intake: {
  * POST /api/admin/ingest/uploads/:intakeId/finalize
  * Verifies the upload is complete and submits the ingest job to the jobs API.
  *
- * Only a definite rejection by the jobs API (4xx) discards the upload. Any
+ * Only a permanent rejection by the jobs API discards the upload. Any
  * other failure (jobs API unreachable, misconfigured, or an unparseable
  * response after the run may already exist) keeps the file and the QUEUED
  * row so the submit can be retried, and a worker that did pick up the run can
@@ -189,7 +189,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       const rejected =
         error instanceof JobsApiError &&
         error.status >= 400 &&
-        error.status < 500;
+        error.status < 500 &&
+        ![408, 425, 429].includes(error.status);
       if (!rejected || retry) {
         return NextResponse.json(
           {
@@ -201,14 +202,18 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         );
       }
 
-      const failed = await prisma.recordingIntake.update({
-        where: { id: intake.id, status: 'QUEUED', AND: { jobId: null }, errorCode: null },
+      const rejection = await prisma.recordingIntake.updateMany({
+        where: { id: intake.id, status: 'QUEUED', jobId: null, errorCode: null },
         data: {
           status: 'FAILED',
           errorCode: 'submit_failed',
           errorMessage: message.slice(0, 2000),
           finishedAt: new Date(),
         },
+      });
+      if (!rejection.count) return conflict('Submission changed, refresh to check its status');
+      const failed = await prisma.recordingIntake.findUniqueOrThrow({
+        where: { id: intake.id },
         include: INTAKE_INCLUDE,
       });
       await removeIntakeDir(intake.workflowGroupId, intake.id);

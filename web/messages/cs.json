@@ -681,6 +681,7 @@
       },
       "errors": {
         "duplicate": "Již v katalogu (stejné audio)",
+        "submit_unconfirmed": "Předání úlohy zatím nebylo potvrzeno. Můžete to zkusit znovu.",
         "submit_failed": "Úlohu se nepodařilo předat službě zpracování",
         "undecodable_audio": "ffmpeg nedokázal soubor dekódovat",
         "intake_missing": "Nahraný soubor nebyl na serveru nalezen",

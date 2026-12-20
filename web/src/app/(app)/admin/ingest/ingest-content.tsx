@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import Link from "next/link";
+import { IntakeResult } from "./intake-result";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Loader2, RefreshCw, Trash2, Upload } from "lucide-react";
@@ -707,71 +707,13 @@ export default function IngestContent() {
                         <IntakeStatus intake={intake} connectionLost={connectionLost} />
                       </TableCell>
                       <TableCell className="text-sm">
-                        <div className="space-y-1">
-                          {intake.audioHash &&
-                            (intake.status === "SUCCEEDED" || intake.status === "REJECTED") && (
-                              <Link
-                                href={`/catalog/${intake.catalogId}/recording/${intake.audioHash}`}
-                                className="font-mono text-xs underline"
-                              >
-                                {intake.audioHash.slice(0, 12)}…
-                              </Link>
-                            )}
-                          {intake.eventId != null && intake.status === "SUCCEEDED" && (
-                            <Link
-                              href={`/catalog/${intake.catalogId}/event/${intake.eventId}`}
-                              className="block text-xs underline"
-                              data-testid="ingest-event-link"
-                            >
-                              {t("jobs.event", { id: intake.eventId })}
-                            </Link>
-                          )}
-                          {intake.errorCode && (
-                            <div className="text-destructive">
-                              <div>
-                                {t.has(`errors.${intake.errorCode}`)
-                                  ? t(`errors.${intake.errorCode}`)
-                                  : intake.errorCode}
-                              </div>
-                              {intake.errorMessage && intake.status !== "REJECTED" && (
-                                <div
-                                  className="max-w-[24rem] truncate text-xs text-muted-foreground"
-                                  title={intake.errorMessage}
-                                >
-                                  {intake.errorMessage}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                          {(intake.status === "UPLOADING" || (intake.status === "QUEUED" && !intake.jobId)) &&
-                            intake.receivedBytes === intake.sizeBytes && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => retrySubmitMutation.mutate(intake.id)}
-                                disabled={retrySubmitMutation.isPending}
-                              >
-                                {t("jobs.retrySubmit")}
-                              </Button>
-                            )}
-                          {intake.status === "REMOVING" && !intake.jobId && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => removeMutation.mutate(intake.id)}
-                              disabled={removeMutation.isPending}
-                            >
-                              {t("jobs.retrySubmit")}
-                            </Button>
-                          )}
-                          {!intake.errorCode &&
-                            !intake.audioHash &&
-                            !!intake.jobId && (
-                              <span className="text-muted-foreground">—</span>
-                            )}
-                        </div>
+                        <IntakeResult
+                          intake={intake}
+                          retryPending={intake.status === "REMOVING"
+                            ? removeMutation.isPending : retrySubmitMutation.isPending}
+                          onRetry={() => intake.status === "REMOVING"
+                            ? removeMutation.mutate(intake.id) : retrySubmitMutation.mutate(intake.id)}
+                        />
                       </TableCell>
                       <TableCell className="text-right">
                         {isRemovableIntakeStatus(intake.status) && (

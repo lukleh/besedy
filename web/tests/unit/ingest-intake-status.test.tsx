@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
+import { IntakeResult } from "@/app/(app)/admin/ingest/intake-result";
+import cs from "../../messages/cs.json";
 import en from "../../messages/en.json";
 import { IntakeStatus } from "@/app/(app)/admin/ingest/intake-status";
 import type { RecordingIntakeDto, RecordingIntakeStatus } from "@/lib/ingest/types";
@@ -85,5 +87,30 @@ describe("IntakeStatus", () => {
 
     expect(iconTestIds()).toEqual(["ingest-status-icon-success"]);
     expect(screen.queryByTestId("ingest-intake-warning")).not.toBeInTheDocument();
+  });
+});
+
+describe("IntakeResult", () => {
+  it.each([["en", en], ["cs", cs]] as const)("localizes unconfirmed retries in %s", (locale, messages) => {
+    const row = intake({ status: "QUEUED", jobId: null, errorCode: "submit_unconfirmed" });
+    render(
+      <NextIntlClientProvider locale={locale} messages={messages}>
+        <IntakeResult intake={row} retryPending={false} onRetry={() => {}} />
+      </NextIntlClientProvider>
+    );
+    expect(screen.getByText(messages.admin.ingest.errors.submit_unconfirmed)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: messages.admin.ingest.jobs.retrySubmit })).toBeEnabled();
+    expect(screen.queryByText("—")).not.toBeInTheDocument();
+  });
+
+  it("shows a placeholder before all upload chunks arrive", () => {
+    const row = intake({ status: "UPLOADING", jobId: null, receivedBytes: 3 });
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <IntakeResult intake={row} retryPending={false} onRetry={() => {}} />
+      </NextIntlClientProvider>
+    );
+    expect(screen.getByText("—")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 });

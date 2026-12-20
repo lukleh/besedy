@@ -660,13 +660,33 @@ describe('admin ingest routes', () => {
     expect(fetchJobsApi).not.toHaveBeenCalled();
   });
 
+  it('keeps the file when another submission wins before a rejection arrives', async () => {
+    const dir = path.join(mocks.uploadsDir, CATALOG_ID, 'incoming', INTAKE_ID);
+    await writeChunk(dir, 0, '0123456789');
+    prisma.recordingIntake.findUnique.mockResolvedValue(
+      baseRow({ receivedBytes: BigInt(10), receivedChunks: 1 }),
+    );
+    prisma.recordingIntake.updateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+    const { JobsApiError } = await import('@/lib/jobs-api/server');
+    fetchJobsApi.mockRejectedValue(new JobsApiError('bad request', 400, null));
+    const response = await finalizeUpload(
+      jsonRequest(`/api/admin/ingest/uploads/${INTAKE_ID}/finalize`, {}),
+      { params: Promise.resolve({ intakeId: INTAKE_ID }) },
+    );
+    expect(response.status).toBe(409);
+    expect(prisma.recordingIntake.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
+      where: { id: INTAKE_ID, status: 'QUEUED', jobId: null, errorCode: null },
+    }));
+    expect(await fs.readFile(path.join(dir, 'source.mp3'), 'utf8')).toBe('0123456789');
+  });
+
   it('marks the intake FAILED and removes the file when the jobs API rejects the submit', async () => {
     const dir = path.join(mocks.uploadsDir, CATALOG_ID, 'incoming', INTAKE_ID);
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, 'source.mp3'), '0123456789');
     const complete = baseRow({ receivedBytes: BigInt(10), receivedChunks: 1 });
     prisma.recordingIntake.findUnique.mockResolvedValue(complete);
-    prisma.recordingIntake.update.mockResolvedValue({
+    prisma.recordingIntake.findUniqueOrThrow.mockResolvedValue({
       ...complete,
       status: 'FAILED',
       errorCode: 'submit_failed',
@@ -680,7 +700,7 @@ describe('admin ingest routes', () => {
     );
 
     expect(response.status).toBe(502);
-    expect(prisma.recordingIntake.update).toHaveBeenCalledWith(
+    expect(prisma.recordingIntake.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: 'FAILED',
@@ -701,6 +721,9 @@ describe('admin ingest routes', () => {
       await import('@/lib/jobs-api/server');
 
     for (const error of [
+      new JobsApiError('timeout', 408, null),
+      new JobsApiError('too early', 425, null),
+      new JobsApiError('rate limit', 429, null),
       new JobsApiError('jobs api down', 503, null),
       new JobsApiConfigurationError('JOBS_API_BASE_URL is not configured'),
     ]) {

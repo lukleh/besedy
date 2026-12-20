@@ -13,7 +13,7 @@ import { authorizeJobServiceRequest } from '@/lib/security/job-service-auth';
 import { CuidSchema, HashSchema } from '@/lib/validation/schemas';
 import { removeRecordingWebState } from '@/lib/ingest/removal';
 import { assignIntakeEvent, type IntakeEventOutcome } from '@/lib/ingest/event';
-import { INTAKE_INCLUDE, matchesIntakeOperation, serializeIntake } from '@/lib/ingest/server';
+import { INTAKE_INCLUDE, type IntakeRow, matchesIntakeOperation, serializeIntake } from '@/lib/ingest/server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -62,6 +62,22 @@ async function loadPostIngestCommand(catalogId: string): Promise<string | null> 
   return group?.ingestPostCommand ?? null;
 }
 
+// A concurrent poll or repeated callback may have finished the operation.
+// Preserve the command only for a matching, successful ingest.
+async function alreadyFinal(intake: IntakeRow, report: z.infer<typeof CompletionSchema>) {
+  const runCommand = matchesIntakeOperation(intake, report) &&
+    report.status === 'SUCCEEDED' && intake.status === 'SUCCEEDED';
+  return NextResponse.json({
+    ok: true,
+    alreadyFinal: true,
+    intake: serializeIntake(intake),
+    postIngestCommand: runCommand ? await loadPostIngestCommand(intake.workflowGroupId) : null,
+    postIngestEventId: runCommand
+      ? await loadPostIngestEventId(intake.workflowGroupId, intake.audioHash, intake.eventId)
+      : null,
+  });
+}
+
 interface RouteParams {
   params: Promise<{ intakeId: string }>;
 }
@@ -94,27 +110,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (!intake) return notFound('intake');
     await assertArchiveCatalogId(intake.workflowGroupId);
 
-    // A delayed callback from the ingest or a previous removal must never
-    // finish the current operation or repeat destructive side effects.
-    if (!matchesIntakeOperation(intake, bodyResult.data)) {
-      return NextResponse.json({ ok: true, alreadyFinal: true, intake: serializeIntake(intake) });
-    }
-    if (TERMINAL_STATUSES.has(intake.status)) {
-      // A retried report whose first attempt was applied but whose response
-      // was lost still needs the command; the worker runs it once per flow.
-      return NextResponse.json({
-        ok: true,
-        alreadyFinal: true,
-        intake: serializeIntake(intake),
-        postIngestCommand:
-          status === 'SUCCEEDED' && intake.status === 'SUCCEEDED'
-            ? await loadPostIngestCommand(intake.workflowGroupId)
-            : null,
-        postIngestEventId:
-          status === 'SUCCEEDED' && intake.status === 'SUCCEEDED'
-            ? await loadPostIngestEventId(intake.workflowGroupId, intake.audioHash, intake.eventId)
-            : null,
-      });
+    if (!matchesIntakeOperation(intake, bodyResult.data) || TERMINAL_STATUSES.has(intake.status)) {
+      return alreadyFinal(intake, bodyResult.data);
     }
 
     // Finish side effects before making the intake terminal. If cleanup or
@@ -150,8 +147,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       .filter((message): message is string => Boolean(message))
       .join('\n')
       .slice(0, 4000);
-    const updated = await prisma.recordingIntake.update({
-      where: { id: intake.id, removalOperationId: intake.removalOperationId, status: intake.status },
+    // Polling may advance QUEUED to RUNNING while the catalog sync runs.
+    const transition = await prisma.recordingIntake.updateMany({
+      where: {
+        id: intake.id,
+        removalOperationId: intake.removalOperationId,
+        status: intake.status === 'REMOVING' ? 'REMOVING' : { in: ['QUEUED', 'RUNNING'] },
+      },
       data: {
         status,
         audioHash:
@@ -165,8 +167,14 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         finishedAt: new Date(),
         ...(event ? { eventId: event.eventId } : {}),
       },
+    });
+    const updated = await prisma.recordingIntake.findUniqueOrThrow({
+      where: { id: intake.id },
       include: INTAKE_INCLUDE,
     });
+    if (!transition.count || !matchesIntakeOperation(updated, bodyResult.data)) {
+      return alreadyFinal(updated, bodyResult.data);
+    }
 
     const postIngestCommand =
       status === 'SUCCEEDED' ? await loadPostIngestCommand(intake.workflowGroupId) : null;
