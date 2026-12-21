@@ -287,7 +287,7 @@
     "guideSave": "Save guide",
     "guidePreview": "Preview",
     "guideSaved": "Transcript check guide saved",
-    "shortcutHint": "Ctrl+Enter or Cmd+Enter does the same as the button. Alt+P plays the span, Alt+R repeats a part, Alt+← and Alt+→ go to the previous and next part outside text fields, Alt+B goes back 3 s, Alt+S changes the speed.",
+    "shortcutHint": "Ctrl+Enter or Cmd+Enter does the same as the button. Alt+P plays the span, Alt+R repeats a part, Alt+← and Alt+→ go to the previous and next part (on a Mac only outside text fields), Alt+B goes back 3 s, Alt+S changes the speed.",
     "unsavedDraft": "Unsaved",
     "heard": "Heard {percent} %",
     "listenBeforeApprove": "Submitting needs at least {percent} % of the span's speech heard; a submission without listening is not used for training.",

@@ -1024,14 +1024,25 @@ export function CorrectionSurface({
     );
   }, [selected, localDrafts]);
 
+  const sendNote = useCallback(() => {
+    if (!selected || comment.isPending || command.isPending || noteTooLong) return;
+    comment.mutate({
+      span: retryRevision ? { ...selected, revisionId: retryRevision } : selected,
+      body: commentBody,
+    });
+  }, [selected, comment, command.isPending, noteTooLong, retryRevision, commentBody]);
+
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
         event.preventDefault();
-        runPrimary();
+        // The decision is saved and only its note is missing: pressing the
+        // keys again sends the note instead of leaving it behind.
+        if (retryRevision && !isEdited && commentBody.trim()) sendNote();
+        else runPrimary();
       }
     },
-    [runPrimary]
+    [runPrimary, sendNote, retryRevision, isEdited, commentBody]
   );
 
   // Listening shortcuts use Alt with the physical key, so they work from the
@@ -1041,8 +1052,10 @@ export function CorrectionSurface({
   const handleShortcut = useCallback(
     (event: KeyboardEvent) => {
       if (!selected || !event.altKey || event.metaKey || event.ctrlKey) return;
-      // Option+Arrow moves by word on macOS, with Shift extending the selection.
+      // Option+Arrow moves by word on Apple devices, with Shift extending the
+      // selection. Elsewhere Alt+Left would leave the page, so it stays ours.
       if (
+        /Mac|iPhone|iPad/.test(navigator.platform) &&
         (event.code === "ArrowLeft" || event.code === "ArrowRight") &&
         event.target instanceof HTMLElement &&
         (event.target.isContentEditable || event.target.matches("input, textarea"))
@@ -1576,10 +1589,7 @@ export function CorrectionSurface({
                     size="sm"
                     // A submission under way sends this note itself.
                     disabled={comment.isPending || command.isPending || noteTooLong}
-                    onClick={() => comment.mutate({
-                      span: retryRevision ? { ...selected, revisionId: retryRevision } : selected,
-                      body: commentBody,
-                    })}
+                    onClick={sendNote}
                     data-testid="correction-send-note"
                   >
                     {retryRevision ? t("retryNote") : t("sendNote")}

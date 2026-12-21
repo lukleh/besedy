@@ -1373,7 +1373,11 @@ describe("CorrectionSurface", () => {
     expect(history).toHaveTextContent("historyKind.DISAPPROVE");
   });
 
-  it("leaves word movement and selection to both text fields", async () => {
+  it.each([
+    ["MacIntel", true],
+    ["Win32", false],
+  ])("leaves word movement and selection to both text fields on Apple devices only (%s)", async (platform, leftToField) => {
+    const platformSpy = vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
     serveDraftSpans();
     renderSurface(null);
     await screen.findByDisplayValue("machine 0");
@@ -1381,11 +1385,12 @@ describe("CorrectionSurface", () => {
       const field = screen.getByRole("textbox", { name });
       for (const code of ["ArrowLeft", "ArrowRight"]) {
         for (const shiftKey of [true, false]) {
-          expect(fireEvent.keyDown(field, { code, altKey: true, shiftKey })).toBe(true);
+          expect(fireEvent.keyDown(field, { code, altKey: true, shiftKey })).toBe(leftToField);
         }
       }
     }
     expect(fireEvent.keyDown(document, { code: "ArrowRight", altKey: true })).toBe(false);
+    platformSpy.mockRestore();
   });
 
   it("validates notes before any submission, including Ctrl+Enter", async () => {
@@ -1405,7 +1410,7 @@ describe("CorrectionSurface", () => {
     expect(screen.getByTestId("correction-approve")).toBeEnabled();
   });
 
-  it("stays on a saved decision and retries only its failed note against the settled revision", async () => {
+  it.each(["the button", "Ctrl+Enter"])("stays on a saved decision and retries only its failed note against the settled revision with %s", async (how) => {
     const posts: string[] = [];
     fetchJsonMock.mockImplementation(async (input, init) => {
       const url = String(input);
@@ -1430,8 +1435,9 @@ describe("CorrectionSurface", () => {
     expect(await screen.findByText("decisionSavedNoteFailed")).toBeInTheDocument();
     const retry = screen.getByRole("button", { name: "retryNote" });
     await waitFor(() => expect(retry).toBeEnabled());
-    expect(screen.getByDisplayValue("machine 0")).toBeInTheDocument();
-    await userEvent.click(retry);
+    const editor = screen.getByDisplayValue("machine 0");
+    if (how === "the button") await userEvent.click(retry);
+    else fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
     await waitFor(() => expect(screen.queryByText("decisionSavedNoteFailed")).not.toBeInTheDocument());
     expect(posts).toEqual(["span-0", "comments", "comments"]);
     const lastPost = fetchJsonMock.mock.calls.filter(([, init]) => init?.method === "POST").at(-1);
