@@ -58,6 +58,8 @@ rest are small and best fixed when the next change touches the same code.
 
 - **The catalog check does not notice text exports that are older than the finished transcript.** After a Gemini transcript is finished, the operator must run `export-transcripts` by hand. If that step is forgotten, the text and subtitle downloads keep the unfinished wording, and the check looks only at whether the files exist. It is not confirmed that the check as a whole would report success, because recordings without a transcript can make it fail for another reason. The smallest help is to print the export command after each step of `gemini-finish` that writes a transcript. (`besedy/lib/analysis/coverage.py`, `docs/gemini-finish.md`)
 
+- **Two quick far jumps in opposite directions can still switch following off.** In Chromium at the pixel ratio of a phone, following stopped when playback jumped far forward and far back about 150 ms later, while the first scroll was still moving. It needs a long transcript without word timings, and "Sledovat" turns following on again. The cause is not known; look at how a follow scroll that is replaced in mid-animation is told apart from the reader's. (`web/src/components/transcript/transcript-viewer-content.tsx`)
+
 ### Catalog and search
 
 - **[medium]** **Going back from an event returns to the top of the catalog.** When the reader comes back, the list is replaced by a short loading message, so the scroll position is lost. Pages added with "Načíst další" or "Načíst vše" are kept only while the list is open, so they are probably gone as well; that part was only read in the code. The reader has to find their place again after every event. Remember the opened event in `sessionStorage` and scroll its row into view once the list is ready, starting with the first page only. (`web/src/components/catalog/event-list.tsx`)
@@ -134,6 +136,10 @@ rest are small and best fixed when the next change touches the same code.
 
 - **Returning to a check does not lead back to unsaved text.** The page always opens on the first segment that waits for the person, even when they left a draft on a later one. No text is lost, but the only sign of it is a small "Rozepsáno" badge in the segment list. Opening on the first waiting segment was a deliberate choice, so the owner should decide. The smallest change is to open on the segment with a stored draft when there is one and the address does not link to a segment. (`web/src/components/correction/correction-surface.tsx`)
 
+- **Text typed while a save is on its way later shows a false conflict.** The page moves on after a save. When the person returns to that segment, the kept draft still remembers the text from before the save, so the page says that somebody else changed it. No text is lost. When a newer draft than the submitted one is kept, set its base text and revision to the saved result. (`web/src/components/correction/correction-surface.tsx`)
+
+- **A link to a segment can cancel a tap on Back.** The check page removes `?segment=` from the address with `replaceState(null, …)`. Next then restores the current page and drops a navigation that is still loading. This was seen on the recording page, which did the same; on the check page it was only read in the code. The recording page now passes `window.history.state`, but here `null` is deliberate, because it also updates `useSearchParams`. Check what depends on that before changing it. (`web/src/components/correction/correction-surface.tsx`)
+
 ### Screen size
 
 - **[medium]** **A small laptop with the browser zoomed in is told to use a computer.** The check needs a window of at least 1024 by 500 CSS pixels, and zooming in makes the window count as smaller, for example 125 % on a 1280x720 screen. The editor is then replaced by "Kontrola přepisu potřebuje větší obrazovku", with no mention of zoom or window size. After zooming back, the page starts on the first waiting segment and forgets what was already listened to. Let screens with a mouse through by adding `(hover: hover) and (pointer: fine)` as an alternative in the media query; phones and portrait tablets stay excluded, as ADR 0006 intends. (`web/src/components/correction/use-landscape-workspace.ts`)
@@ -199,6 +205,8 @@ rest are small and best fixed when the next change touches the same code.
 - **[medium]** **Unreleasing an event leaves its recordings published, and the editor does not say so.** Releasing an event publishes its recordings automatically. After "Zrušit vydání" they still say "Publikováno", which a curator may not expect. Say it in the confirmation message, for example "Nahrávky zůstávají publikované", and point to "Nahrávky". Release and publication are separate on purpose, so the owner should decide whether unreleasing should also unpublish. (`web/src/components/catalog/event-editor.tsx`, `web/src/lib/catalog-events/publication.ts`)
 
 - **A source is deleted with one click, and a link without https:// is refused in English.** On "Zdroje", "Smazat" removes a source at once, even an uploaded file. A link typed without https:// is refused with "Invalid URL", and an empty form gives the same message. Add https:// when it is missing, keep the add button disabled until the fields are filled, and ask before deleting an uploaded file. "Smazat" in the event editor also deletes the whole event without asking and deserves the same question. (`web/src/app/(app)/catalog/[catalogId]/event/[eventId]/sources/page.tsx`, `web/src/components/catalog/event-editor.tsx`)
+
+- **Releasing an event without a primary recording asks first and is then refused.** The question about notifying listeners appears before the server says that a primary recording is missing. Nothing is sent. Disable the button and give the reason when no primary recording is set. (`web/src/components/catalog/event-editor.tsx`)
 
 ### Recordings table and metadata
 
@@ -302,6 +310,8 @@ rest are small and best fixed when the next change touches the same code.
 
 - **The summary of `catalog add` does not mention files that could not be decoded.** The file is named in one error line above the summary, but the summary looks as if there was simply nothing new, and the exit code is 0. The operator can easily miss that the recording never entered the catalog. The smallest fix is to print `Errors: N` in the summary, as `catalog create` does. `catalog hash` also exits with 0 in this case; a different exit code is optional, because one damaged file in a scan folder would then make every routine run look failed. (`besedy/commands/catalog/add.py`, `besedy/commands/catalog/hash.py`)
 
+- **The catalog keeps the old path of a moved file.** `catalog add` lists the new path in the duplicates CSV and leaves `Full Path` unchanged, so `catalog clean` reports the recording on every run until the path is corrected by hand. Say so in the message that `clean` prints, or let `add` update the path when the old file is gone. (`besedy/commands/catalog/clean.py`)
+
 ### Upload and ingest
 
 - **[medium]** **A lost or slow answer to the final ingest report is never retried.** When the web app restarts during the report, or needs longer than the 30-second default limit, the worker gets an error type that its retry rule does not know, so it tries only once and the run ends as failed. The recording itself is recovered later, but the post-ingest command, such as an artwork script, never runs, although the docs say a retried report still gets it. The smallest fix is to turn every connection and timeout error into the retryable client error. Sending the report again is safe because the route handles repeats. (`besedy/lib/internal_ingest_client.py`, `besedy/lib/prefect_jobs/flows/ingest_recording.py`, `docs/web/recording-ingest.md`)
@@ -332,6 +342,8 @@ rest are small and best fixed when the next change touches the same code.
 
 - **`just prod-up` also runs the one-time database backup.** The recipe starts every production service, including the backup, which keeps only the seven newest dumps. Repeated starts therefore push out older daily dumps, and a fresh dump can hide that the scheduled backup has stopped. The operations guide itself says never to start all production services at once. The smallest fix is to add `web` to the command; the database starts with it. (`Justfile`, `web/docker-compose.yml`, `docs/web/operations.md`)
 
+- **A weekly, monthly or yearly backup level that stops advancing is not reported.** The health check takes the newest snapshot of any interval. A missing cron line for a longer interval therefore stays unnoticed while the daily runs succeed. Check the age of each interval on its own. (`web/scripts/host-backup-health-check.sh`)
+
 ### Operations documentation
 
 - **[medium]** **The instructions for a new host and for the first development run do not register the catalog.** They send the operator to "Admin -> Catalogs" to add a catalog, but that page now only redirects to the settings of the configured one. On an empty database the health check fails, so by the code the first `just prod-deploy` stops after migrating, and `just dev-seed` refuses to run. This hurts most when a host is rebuilt after a loss. The smallest fix is in the docs: set `BESEDY_ARCHIVE_ID`, start the database, migrate, register the catalog as described in `single-archive.md`, and only then start web or seed. (`docs/bootstrap.md`, `docs/web/operations.md`, `docs/web/single-archive.md`)
@@ -353,6 +365,8 @@ rest are small and best fixed when the next change touches the same code.
 - **[medium]** **Several browser tests are out of date and fail every time.** They were not noticed because scheduled runs cover only the smoke tests. `events.spec.ts` looks for the event title where the page now shows date and place, `offline.spec.ts` writes cache metadata in the format used before generations, and `service-worker-update.spec.ts` uses a version name the worker no longer accepts. Two more depend on the order of the tests and pass on a clean database. Repair or remove them, then decide whether the full desktop suite should run nightly. (`web/tests/e2e/events.spec.ts`, `web/tests/e2e/offline.spec.ts`, `web/tests/e2e/service-worker-update.spec.ts`)
 
 - **The visual check configuration uses account names that no longer exist.** It still signs in as `viewer` and `editor`, which were renamed with the current catalog roles, so it cannot start. Use the seeded names from `web/prisma/test-data.ts`. (`.claude/visual-qa.json`)
+
+- **Two web unit tests can fail by chance.** `artwork-lightbox-image.test.tsx` once left a dialog focus timer behind that ended a passing run with an uncaught error, and a language-switch case in `download-manager.test.ts` once ran into its 5 s limit on a busy machine. Both passed every repeat. Close the dialog and flush the timers at the end of the first, and give the second more time if it happens again. (`web/tests/unit/artwork-lightbox-image.test.tsx`, `web/tests/unit/download-manager.test.ts`)
 
 ### Logs
 
