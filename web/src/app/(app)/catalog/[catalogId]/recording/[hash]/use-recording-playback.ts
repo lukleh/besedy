@@ -78,8 +78,9 @@ function readPlaybackLink(
 function dropPlaybackLink() {
   const url = new URL(window.location.href);
   for (const name of ["seek", "end", PLAY_PARAM]) url.searchParams.delete(name);
-  // Passing null lets Next copy its own history state and update useSearchParams.
-  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  // Keep the current state: with any other, Next restores its router to this
+  // page and drops a navigation that is still loading, such as a tap on Back.
+  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
 /**

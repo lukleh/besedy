@@ -255,7 +255,8 @@ describe("useRecordingPlayback", () => {
 
   it("drops an applied link from the address without restoring the saved position over it", async () => {
     localStorage.setItem(STORAGE_KEY, "81");
-    window.history.replaceState(null, "", "/catalog/c1/event/3?seek=10&end=20&play=1&backTo=%2Fbookmarks#t");
+    const routerState = { __NA: true };
+    window.history.replaceState(routerState, "", "/catalog/c1/event/3?seek=10&end=20&play=1&backTo=%2Fbookmarks#t");
     mocks.searchParams = new URLSearchParams(window.location.search);
     const { result, rerender } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
     // Kept until the player is there, so a reload before that still opens the link.
@@ -265,6 +266,8 @@ describe("useRecordingPlayback", () => {
     expect(window.location.pathname + window.location.search + window.location.hash).toBe(
       "/catalog/c1/event/3?backTo=%2Fbookmarks#t"
     );
+    // Next drops a navigation still in progress when its state is replaced.
+    expect(window.history.state).toEqual(routerState);
     mocks.searchParams = new URLSearchParams(window.location.search);
     rerender();
     await act(async () => {});
