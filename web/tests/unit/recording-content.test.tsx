@@ -79,7 +79,9 @@ vi.mock("@/hooks/use-recording-bookmarks", () => ({
 
 const startBookmarkDraft = vi.fn();
 vi.mock("@/components/bookmarks/recording-bookmarks", () => ({
-  RecordingBookmarks: () => <div data-testid="recording-bookmarks" />,
+  RecordingBookmarks: ({ onSeek }: { onSeek: (time: number) => void }) => (
+    <button data-testid="recording-bookmarks" onClick={() => onSeek(30)} />
+  ),
   useBookmarkDraft: () => ({ draftTime: null, editingId: null, startDraft: startBookmarkDraft }),
 }));
 
@@ -319,6 +321,23 @@ describe("RecordingContent", () => {
     expect(useRecordingBookmarksMock).toHaveBeenCalledWith(CATALOG_ID, HASH, true);
     expect(audioPlayerMock).toHaveBeenCalledWith(
       expect.objectContaining({ markers: [30, 95.5], onBookmark: startBookmarkDraft })
+    );
+  });
+
+  it("plays from a bookmark picked under the player", () => {
+    const handlePlayFrom = vi.fn();
+    useRecordingPlaybackMock.mockReturnValue({
+      clock: createPlaybackClock(),
+      handlePlayFrom,
+      seekRequest: { time: 30, autoPlay: true, key: 1 },
+    });
+
+    render(<RecordingContent params={{ catalogId: CATALOG_ID, hash: HASH }} />);
+    screen.getByTestId("recording-bookmarks").click();
+
+    expect(handlePlayFrom).toHaveBeenCalledWith(30);
+    expect(audioPlayerMock).toHaveBeenCalledWith(
+      expect.objectContaining({ seekTo: 30, autoPlayOnSeek: true })
     );
   });
 

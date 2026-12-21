@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { currentOrigin } from "@/lib/navigation/back-to";
 import { NOT_FOUND_PAGE_ATTRIBUTE, saveLastRoute } from "@/lib/pwa/last-route";
 
 /**
@@ -19,15 +20,15 @@ export function LastRouteTracker() {
 function LastRouteRecorder() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const search = searchParams?.toString() ?? "";
+  const route = pathname ? currentOrigin(pathname, searchParams) : null;
 
   useEffect(() => {
-    if (!pathname) return;
+    if (!route) return;
     // The page is already in the DOM when this effect runs. A not-found page
     // (a missing catalog or event, an unmatched URL) is not worth resuming on.
     if (document.querySelector(`[${NOT_FOUND_PAGE_ATTRIBUTE}]`)) return;
-    saveLastRoute(search ? `${pathname}?${search}` : pathname);
-  }, [pathname, search]);
+    saveLastRoute(route);
+  }, [route]);
 
   return null;
 }

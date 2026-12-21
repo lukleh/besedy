@@ -456,7 +456,9 @@ The installed app resumes on the page the listener last had open (logic in
 - `components/pwa/last-route-tracker.tsx` records each page under
   `/catalog/…` or `/settings` in the first-party `besedy_last_route` cookie
   (90 days). Auth, API, admin, `/downloads` and the bare `/catalog` index are
-  never recorded. Sign-out clears the cookie.
+  never recorded. Parameters that act once when a page opens, such as a
+  bookmark's or search result's position, are left out. Sign-out clears the
+  cookie.
 - The manifest's `start_url` is `/catalog?launch=pwa`. Only that marked launch
   makes the `/catalog` index redirect, server-side, to the recorded page; the
   Library link, notifications and sign-in still land on the catalog list. The
@@ -467,7 +469,9 @@ The installed app resumes on the page the listener last had open (logic in
 - Offline launches still open the local-mode shell, which routes by pathname
   and ignores the marker.
 - Playback position is restored separately, per recording, from
-  `localStorage` (`lib/playback-position.ts`).
+  `localStorage` (`lib/playback-position.ts`). A link that names a position
+  (`?seek=`) opens there instead and leaves the address once the player is
+  there; the saved position stays until the listener plays or seeks.
 
 ## Offline
 
