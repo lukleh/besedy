@@ -9,7 +9,6 @@ import {
 } from "@/lib/policy/actor";
 import {
   canBatchEditCatalogMetadata,
-  canAccessCatalogSettings,
   canBrowseRecordings,
   canBulkExportTranscripts,
   canDownloadAudio,
@@ -84,7 +83,6 @@ export interface CatalogCapability extends PortalCapability {
   canManageAccess: boolean;
   canPublishRecording: boolean;
   canSeeUnreleased: boolean;
-  canAccessSettings: boolean;
   canManageCatalogConfiguration: boolean;
   canUseRagSearch: boolean;
   canViewArtworkCandidates: boolean;
@@ -147,7 +145,6 @@ export function buildCatalogCapability(
     canManageAccess: hasCatalogManagementAuthority(policyContext),
     canPublishRecording: canPublishRecording(policyContext),
     canSeeUnreleased: canViewUnreleasedEvents(policyContext),
-    canAccessSettings: canAccessCatalogSettings(policyContext),
     canManageCatalogConfiguration: canManageCatalogConfiguration(policyContext),
     canUseRagSearch: canUseCatalogRag(policyContext),
     canViewArtworkCandidates: canViewEventArtworkCandidates(policyContext),

@@ -97,8 +97,8 @@ export function Header({ sessionRecovering = false }: HeaderProps = {}) {
             </Link>
           )}
 
-          {/* Catalog Settings Button - for users with manage access */}
-          {!isAuthPage && effectiveCatalogId && catalogAccess?.canManageAccess && (
+          {/* Manage catalog - for everyone who can open the page */}
+          {!isAuthPage && effectiveCatalogId && catalogAccess?.canAccessSettings && (
             <Button
               variant="ghost"
               size="sm"

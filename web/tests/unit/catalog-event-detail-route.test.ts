@@ -53,6 +53,26 @@ describe("catalog event detail route", () => {
   const eventId = 12;
   const primaryHash = "a".repeat(64);
 
+  const draftEvent = {
+    id: eventId,
+    workflowGroupId: catalogId,
+    title: "Launch concert",
+    locationId: 7,
+    location: { id: 7, name: "Praha" },
+    dateYear: 2024,
+    dateMonth: 4,
+    dateDay: 3,
+    sessionIndex: 1,
+    description: null,
+    released: false,
+    sortOrder: 1,
+    createdById: "user-1",
+    updatedById: "user-1",
+    createdAt: new Date("2024-04-03T10:00:00.000Z"),
+    updatedAt: new Date("2024-04-03T10:00:00.000Z"),
+    recordings: [],
+  };
+
   let requireCatalogEventsAccess: ReturnType<typeof vi.fn>;
   let getCatalogCapability: ReturnType<typeof vi.fn>;
   let getPublishedEventArtwork: ReturnType<typeof vi.fn>;
@@ -139,25 +159,7 @@ describe("catalog event detail route", () => {
     finalizeStagedEventArtworkAssetsRemoval.mockResolvedValue(undefined);
     getPublishedAccessibleRecordingHashes.mockResolvedValue(new Set([primaryHash]));
     isPublishedVisibleEvent.mockResolvedValue(true);
-    prisma.catalogEvent.findFirst.mockResolvedValue({
-      id: eventId,
-      workflowGroupId: catalogId,
-      title: "Launch concert",
-      locationId: 7,
-      location: { id: 7, name: "Praha" },
-      dateYear: 2024,
-      dateMonth: 4,
-      dateDay: 3,
-      sessionIndex: 1,
-      description: null,
-      released: false,
-      sortOrder: 1,
-      createdById: "user-1",
-      updatedById: "user-1",
-      createdAt: new Date("2024-04-03T10:00:00.000Z"),
-      updatedAt: new Date("2024-04-03T10:00:00.000Z"),
-      recordings: [],
-    });
+    prisma.catalogEvent.findFirst.mockResolvedValue(draftEvent);
     prisma.catalogEntry.findMany.mockResolvedValue([]);
     prisma.audioMetadata.findMany.mockResolvedValue([]);
     prisma.catalogEvent.deleteMany.mockResolvedValue({ count: 1 });
@@ -185,9 +187,24 @@ describe("catalog event detail route", () => {
     expect(body.canEditMetadata).toBe(true);
     // The curator carries release_events, so the editor is told it may release.
     expect(body.canRelease).toBe(true);
+    expect(body.releaseNotifies).toBe(true);
     expect(isPublishedVisibleEvent).not.toHaveBeenCalled();
     expect(getPublishedAccessibleRecordingHashes).not.toHaveBeenCalled();
     expect(body.artworkStatus).toBeUndefined();
+  });
+
+  it("tells the editor that releasing again notifies nobody", async () => {
+    prisma.catalogEvent.findFirst.mockResolvedValue({
+      ...draftEvent,
+      publishedNotifiedAt: new Date("2024-04-03T10:00:00.000Z"),
+    });
+
+    const response = await getCatalogEvent(
+      new NextRequest(`http://localhost/api/catalogs/${catalogId}/events/${eventId}`),
+      { params: Promise.resolve({ id: catalogId, eventId: String(eventId) }) }
+    );
+
+    expect((await response.json()).releaseNotifies).toBe(false);
   });
 
   it("exposes draft artwork status and a labeled preview candidate to actors with draft visibility", async () => {

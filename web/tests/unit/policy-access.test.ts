@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  canAccessCatalogSettings,
   canBrowseRecordings,
   canAttemptCatalogManagement,
   canGrantCatalogGrant,
@@ -144,7 +143,6 @@ describe("policy access helpers", () => {
     expect(canViewRecordingTranscript(hostContext)).toBe(false);
     expect(canAttemptCatalogManagement(hostContext)).toBe(true);
     expect(hasCatalogManagementAuthority(hostContext)).toBe(true);
-    expect(canAccessCatalogSettings(hostContext)).toBe(true);
     expect(canManageCatalogConfiguration(hostContext)).toBe(false);
     expect(canGrantCatalogGrant(hostContext, "listener")).toBe(true);
     expect(canGrantCatalogGrant(hostContext, "curator")).toBe(false);
@@ -194,7 +192,6 @@ describe("policy access helpers", () => {
     // The editorial role does not manage who else has access.
     expect(canAttemptCatalogManagement(curatorContext)).toBe(false);
     expect(hasCatalogManagementAuthority(curatorContext)).toBe(false);
-    expect(canAccessCatalogSettings(curatorContext)).toBe(false);
     expect(canManageCatalogConfiguration(curatorContext)).toBe(false);
     expect(canGrantCatalogGrant(curatorContext, "listener")).toBe(false);
     // Publication follows publish_recording, which the curator carries.
@@ -220,7 +217,6 @@ describe("policy access helpers", () => {
     expect(canPublishEventArtwork(adminContext)).toBe(true);
     expect(canAttemptCatalogManagement(adminContext)).toBe(true);
     expect(hasCatalogManagementAuthority(adminContext)).toBe(true);
-    expect(canAccessCatalogSettings(adminContext)).toBe(true);
     expect(canManageCatalogConfiguration(adminContext)).toBe(true);
     expect(canGrantCatalogGrant(adminContext, "catalog_admin")).toBe(true);
     expect(
