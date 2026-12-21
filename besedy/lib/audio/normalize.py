@@ -40,7 +40,11 @@ from besedy.lib.audio.normalize_stage_helpers import (
     reuse_existing_staged_entry,
     run_stage_conversion,
 )
-from besedy.lib.audio.processing import resolve_audio_executable
+from besedy.lib.audio.processing import (
+    LOUDNESS_CONTRACT,
+    LOUDNESS_CONTRACT_COLUMN,
+    resolve_audio_executable,
+)
 from besedy.lib.audio.types import (
     CONVERSION_LOG_DIR,
     STAGED_AUDIO_EXTENSION,
@@ -61,6 +65,7 @@ _NORMALIZATION_MEASUREMENTS = (
     "loudness_range_lu",
     "input_thresh",
     "target_offset",
+    "source_true_peak_db",
 )
 
 
@@ -74,7 +79,6 @@ def stage_audio_files(
     analysis_ffprobe: str,
     continue_on_error: bool,
     reuse_existing: bool = False,
-    aggressive_normalization: bool = True,
     verbose: bool = False,
     protected: Mapping[Path, ProtectedStagedAudio] | None = None,
 ) -> tuple[list[PreparedEntry], list[SkippedEntry]]:
@@ -167,10 +171,12 @@ def stage_audio_files(
             for name in _NORMALIZATION_MEASUREMENTS
             if getattr(row, name) is None or not str(getattr(row, name)).strip()
         ]
+        if row.loudness_contract != LOUDNESS_CONTRACT:
+            missing_measurements.append(f"{LOUDNESS_CONTRACT_COLUMN}={LOUDNESS_CONTRACT}")
         if missing_measurements:
             reason = (
                 f"missing loudness measurements: {', '.join(missing_measurements)}; "
-                "run 'catalog loudness --overwrite' before staging"
+                "run 'catalog loudness' before staging"
             )
             skipped.append(SkippedEntry(row.audio_hash, source, reason))
             continue
@@ -255,7 +261,6 @@ def stage_audio_files(
                         analysis_ffmpeg_bin=analysis_ffmpeg_bin,
                         analysis_ffprobe_bin=analysis_ffprobe_bin,
                         continue_on_error=continue_on_error,
-                        aggressive_normalization=aggressive_normalization,
                         log_notice_state=notice_state,
                     )
                     for item in conversions

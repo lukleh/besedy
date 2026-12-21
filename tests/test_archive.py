@@ -29,6 +29,7 @@ from besedy.commands.catalog.archive import (
     nearest_opus_sample_rate,
     update_manifest_rows,
 )
+from besedy.lib.audio.processing import LOUDNESS_CONTRACT
 from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED, CsvAudioRow
 
 
@@ -525,7 +526,6 @@ class TestAacCopyEncoding:
             output,
             format="opus",
             quality="medium",
-            stereo=False,
             ffmpeg_binary="ffmpeg",
             ffprobe_binary="ffprobe",
             use_fdk=False,
@@ -572,7 +572,6 @@ class TestAacCopyEncoding:
             output,
             format="opus",
             quality="medium",
-            stereo=False,
             ffmpeg_binary="ffmpeg",
             ffprobe_binary="ffprobe",
             use_fdk=False,
@@ -609,7 +608,6 @@ class TestAacCopyEncoding:
             output,
             format="opus",
             quality=quality,
-            stereo=False,
             ffmpeg_binary="ffmpeg",
             ffprobe_binary="ffprobe",
             use_fdk=False,
@@ -628,7 +626,6 @@ class TestAacCopyEncoding:
             webm,
             format="opus",
             quality="low",
-            stereo=False,
             ffmpeg_binary="ffmpeg",
             ffprobe_binary="ffprobe",
             use_fdk=False,
@@ -645,7 +642,6 @@ class TestAacCopyEncoding:
         result = archive_module.backfill_aac_copy(
             self._row(source),
             webm,
-            stereo=False,
             ffmpeg_binary="ffmpeg",
             ffprobe_binary="ffprobe",
             use_fdk=False,
@@ -665,7 +661,6 @@ class TestAacCopyEncoding:
             output,
             format="opus",
             quality="low",
-            stereo=False,
             ffmpeg_binary="ffmpeg",
             ffprobe_binary="ffprobe",
             use_fdk=False,
@@ -682,6 +677,48 @@ class TestAacCopyEncoding:
 
 
 @pytest.mark.integration
+class TestArchiveLoudnessContract:
+    @pytest.mark.parametrize(
+        "contract,measures_again", [(LOUDNESS_CONTRACT, False), (None, True), ("stereo-v0", True)]
+    )
+    def test_only_current_measurements_are_reused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, contract, measures_again
+    ) -> None:
+        source = tmp_path / "talk.mp3"
+        source.write_bytes(b"x")
+        row = CsvAudioRow(
+            "a" * 64,
+            str(source),
+            duration_seconds=1.0,
+            integrated_loudness_lufs="-28",
+            true_peak_db="1.8",
+            loudness_range_lu="17",
+            input_thresh="-40",
+            target_offset="2",
+            source_true_peak_db="1.9",
+            loudness_contract=contract,
+        )
+        measured = []
+        monkeypatch.setattr(archive_module, "probe_input_bitrate", lambda *_: 128)
+        monkeypatch.setattr(archive_module, "probe_input_sample_rate", lambda *_: 44100)
+        monkeypatch.setattr(
+            archive_module,
+            "analyze_loudness",
+            lambda *_: (measured.append(True) or None, "measured again"),
+        )
+        monkeypatch.setattr(
+            archive_module, "decode_to_temp_wav", lambda *_a, **_kw: (False, "stop here")
+        )
+
+        prepared, error = archive_module.prepare_source(
+            row, source, ffmpeg_binary="ffmpeg", ffprobe_binary="ffprobe"
+        )
+
+        assert prepared is None
+        assert bool(measured) == measures_again
+        assert error == ("measured again" if measures_again else "decode failed: stop here")
+
+
 class TestAtomicArchivePublication:
     @pytest.fixture
     def archived_pair(self, tmp_path, require_ffmpeg):
@@ -691,7 +728,6 @@ class TestAtomicArchivePublication:
         kwargs = dict(
             format="opus",
             quality="low",
-            stereo=False,
             ffmpeg_binary="ffmpeg",
             ffprobe_binary="ffprobe",
             use_fdk=False,
@@ -839,7 +875,6 @@ class TestAtomicArchivePublication:
         result = archive_module.backfill_aac_copy(
             row,
             output,
-            stereo=False,
             ffmpeg_binary="ffmpeg",
             ffprobe_binary="ffprobe",
             use_fdk=False,
@@ -868,7 +903,6 @@ class TestAtomicArchivePublication:
             output,
             format=format,
             quality="low",
-            stereo=False,
             ffmpeg_binary="ffmpeg",
             ffprobe_binary="ffprobe",
             use_fdk=False,

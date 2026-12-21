@@ -45,6 +45,8 @@ class CsvAudioRow:
     loudness_range_lu: str | None = None
     input_thresh: str | None = None
     target_offset: str | None = None
+    source_true_peak_db: str | None = None
+    loudness_contract: str | None = None
     scan_root: str | None = None
 
 
@@ -120,6 +122,8 @@ def iter_audio_csv_rows(
                     "loudness_range_lu",
                     "input_thresh",
                     "target_offset",
+                    "source_true_peak_db",
+                    "loudness_contract",
                 )
             }
 

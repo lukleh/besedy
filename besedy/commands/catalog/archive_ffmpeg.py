@@ -8,8 +8,9 @@ from pathlib import Path
 from besedy.lib.audio.processing import (
     LoudnessMeasurement,
     loudness_measurement_command,
-    loudnorm_filter,
+    loudness_measurement_filter,
     normalization_filter,
+    parse_source_true_peak,
 )
 
 
@@ -107,7 +108,7 @@ def analyze_loudness(
     """Analyze audio loudness using first-pass loudnorm."""
     # Archive analysis deliberately remains on the source. Recovery decoding
     # and its publication policy are owned by prepare_source in archive.py.
-    cmd = loudness_measurement_command(source, ffmpeg_binary, loudnorm_filter(print_json=True))
+    cmd = loudness_measurement_command(source, ffmpeg_binary, loudness_measurement_filter())
 
     try:
         result = subprocess.run(
@@ -119,7 +120,8 @@ def analyze_loudness(
 
     stderr = result.stderr.decode("utf-8", errors="replace")
     try:
-        return LoudnessMeasurement.from_log(stderr).as_dict(), None
+        measured = LoudnessMeasurement.from_log(stderr).as_dict()
+        return {**measured, "source_tp": parse_source_true_peak(stderr)}, None
     except ValueError as exc:
         return None, str(exc)
 
@@ -130,7 +132,6 @@ def build_opus_command(
     measured: dict[str, str],
     bitrate: int,
     sample_rate: int,
-    stereo: bool,
     ffmpeg_binary: str,
     apply_declipping: bool = False,
 ) -> list[str]:
@@ -150,7 +151,7 @@ def build_opus_command(
         "-ar",
         str(sample_rate),
         "-ac",
-        "2" if stereo else "1",
+        "1",
         "-c:a",
         "libopus",
         "-b:a",
@@ -171,7 +172,6 @@ def build_m4a_command(
     measured: dict[str, str],
     vbr_mode: int,
     sample_rate: int,
-    stereo: bool,
     ffmpeg_binary: str,
     use_fdk: bool,
     apply_declipping: bool = False,
@@ -192,7 +192,7 @@ def build_m4a_command(
         "-ar",
         str(sample_rate),
         "-ac",
-        "2" if stereo else "1",
+        "1",
     ]
 
     if use_fdk:

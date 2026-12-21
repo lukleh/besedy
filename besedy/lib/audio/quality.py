@@ -18,7 +18,8 @@ from besedy.lib.audio.processing import (
     TRUE_PEAK_TARGET_DBTP,
     LoudnessMeasurement,
     loudness_measurement_command,
-    loudnorm_filter,
+    loudness_measurement_filter,
+    parse_source_true_peak,
 )
 
 AUDIO_QUALITY_COLUMNS = (
@@ -42,6 +43,7 @@ class AudioQualityMetrics:
     loudness_range_lu: str = ""
     input_thresh: str = ""
     target_offset: str = ""
+    source_true_peak_db: str = ""
     sample_rate: str = ""
     channels: str = ""
     bitrate_kbps: str = ""
@@ -73,6 +75,7 @@ def analyze_loudness(
         "loudness_range_lu": None,
         "input_thresh": None,
         "target_offset": None,
+        "source_true_peak_db": None,
     }
 
     # Step 1: Decode source to temporary WAV (handles corruption gracefully)
@@ -97,11 +100,10 @@ def analyze_loudness(
         cmd = loudness_measurement_command(
             temp_path,
             ffmpeg_binary,
-            loudnorm_filter(
+            loudness_measurement_filter(
                 target_lufs=target_lufs,
                 loudness_range_lu=loudness_range_lu,
                 true_peak_dbtp=true_peak_dbtp,
-                print_json=True,
             ),
         )
 
@@ -131,6 +133,7 @@ def analyze_loudness(
 
         try:
             measured = LoudnessMeasurement.from_log(stderr)
+            source_true_peak = parse_source_true_peak(stderr)
         except ValueError as exc:
             return metrics, str(exc)
         metrics.update(
@@ -139,6 +142,7 @@ def analyze_loudness(
             loudness_range_lu=measured.input_lra,
             input_thresh=measured.input_thresh,
             target_offset=measured.target_offset,
+            source_true_peak_db=source_true_peak,
         )
 
         return metrics, None
@@ -298,6 +302,7 @@ def analyze_audio_file(
     metrics.loudness_range_lu = loudness.get("loudness_range_lu") or ""
     metrics.input_thresh = loudness.get("input_thresh") or ""
     metrics.target_offset = loudness.get("target_offset") or ""
+    metrics.source_true_peak_db = loudness.get("source_true_peak_db") or ""
 
     loudness_fields = (
         metrics.integrated_loudness_lufs,
@@ -305,6 +310,7 @@ def analyze_audio_file(
         metrics.loudness_range_lu,
         metrics.input_thresh,
         metrics.target_offset,
+        metrics.source_true_peak_db,
     )
     if loudness_error or any(not field for field in loudness_fields):
         reason = loudness_error or "missing loudnorm metrics"

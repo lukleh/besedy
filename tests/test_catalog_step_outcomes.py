@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from besedy.commands.catalog import archive, loudness
+from besedy.lib.audio.processing import LOUDNESS_CONTRACT
 from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED
 
 
@@ -20,7 +21,7 @@ def _catalog(tmp_path: Path, source: str, *, analyzed: bool = False) -> Path:
         writer.writeheader()
         writer.writerow(row)
     if analyzed:
-        measurements = {"integrated_loudness_lufs": "-18", "true_peak_db": "-2", "loudness_range_lu": "3", "input_thresh": "-28", "target_offset": "0"}
+        measurements = {"integrated_loudness_lufs": "-18", "true_peak_db": "-2", "loudness_range_lu": "3", "input_thresh": "-28", "target_offset": "0", "source_true_peak_db": "-2", "loudness_contract": LOUDNESS_CONTRACT}
         columns.extend(measurements)
         row.update(measurements)
         with catalog.with_name(f"{catalog.stem}_loudness.csv").open(

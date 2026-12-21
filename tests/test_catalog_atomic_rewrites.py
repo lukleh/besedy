@@ -26,6 +26,8 @@ from besedy.commands.catalog.file_processing import AddFilesResult
 from besedy.commands.catalog.loudness import LoudnessRequest, handle_loudness
 from besedy.commands.catalog.stage import StageAudioRequest, handle_stage_audio
 from besedy.commands.catalog.ui import DUPLICATES_CSV_COLUMNS
+from besedy.lib.audio.processing import LOUDNESS_CONTRACT
+from besedy.lib.audio.quality import AudioQualityMetrics
 from besedy.lib.catalog.manager import (
     AUDIO_HASH_ALGORITHM,
     FileRecord,
@@ -37,7 +39,7 @@ from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED
 TS = "20260101_120000"
 HASH_A = "a" * 64
 HASH_B = "b" * 64
-CACHED_MEASUREMENTS = {"integrated_loudness_lufs": "-18.0", "true_peak_db": "-2", "loudness_range_lu": "3", "input_thresh": "-28", "target_offset": "0"}
+CACHED_MEASUREMENTS = {"integrated_loudness_lufs": "-18.0", "true_peak_db": "-2", "loudness_range_lu": "3", "input_thresh": "-28", "target_offset": "0", "source_true_peak_db": "-2", "loudness_contract": LOUDNESS_CONTRACT}
 
 
 def _write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, str]]) -> None:
@@ -154,6 +156,39 @@ class TestLoudness:
         assert "old_column" not in actual[HASH_A]
         assert analyzed == ([catalog.parent / "b.wav"] if with_new_analysis else [])
         assert (catalog.parent / "audio_catalog_loudness.csv").resolve() == loudness_csv
+
+    @pytest.mark.parametrize("contract", ["", "stereo-v0"])
+    def test_measurements_from_an_older_contract_are_taken_again(
+        self, catalog: Path, monkeypatch: pytest.MonkeyPatch, contract: str
+    ) -> None:
+        loudness_csv = catalog.with_name(f"audio_catalog_{TS}_loudness.csv")
+        stale = {**CACHED_MEASUREMENTS, "loudness_contract": contract}
+        _write_csv(
+            loudness_csv,
+            ["Hash", "Full Path", *CACHED_MEASUREMENTS],
+            [{"Hash": HASH_A, "Full Path": str(catalog.parent / "a.wav"), **stale}],
+        )
+        analyzed = []
+
+        def analyze(path, *_args):
+            analyzed.append(path.name)
+            return AudioQualityMetrics(
+                integrated_loudness_lufs="-21.0",
+                true_peak_db="-3",
+                loudness_range_lu="4",
+                input_thresh="-31",
+                target_offset="0",
+                source_true_peak_db="-3",
+            ), None
+
+        monkeypatch.setattr(loudness_command, "get_loudness_metrics", analyze)
+
+        assert handle_loudness(LoudnessRequest(csv=catalog, no_color=True)) == 0
+
+        actual = {row["Hash"]: row for row in _read_rows(loudness_csv)}
+        assert sorted(analyzed) == ["a.wav", "b.wav"]
+        assert actual[HASH_A]["integrated_loudness_lufs"] == "-21.0"
+        assert actual[HASH_A]["loudness_contract"] == LOUDNESS_CONTRACT
 
     @pytest.mark.parametrize("empty", [False, True])
     def test_refresh_prunes_removed_recordings_without_new_analysis(

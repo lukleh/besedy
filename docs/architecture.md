@@ -195,14 +195,35 @@ with its catalog `Hash` before processing.
 
 Staged audio is normalized to -16 LUFS (EBU R128), acceptable range -20 to -12 LUFS.
 
-New conversions require all five source loudness measurements. Missing values
-skip the row with status 2, including with `--skip-audio-analysis`; refresh them
-with `catalog loudness --overwrite`. Existing or correction-protected WAVs can
-still be reused without those measurements. A skipped overwrite keeps the old
-WAV but excludes the row from the new manifest, preventing transcription of a
-row whose requested conversion did not run.
+Staged audio and both listening copies are mono, so loudness is measured and
+normalized on the mono mix (`MONO_DOWNMIX_FILTER` in
+`besedy/lib/audio/processing.py`, a fixed 0.707 × (L + R)). Measuring the stereo
+source and mixing down afterwards left stereo recordings 3-4 dB under target
+and the WebM and M4A copies 3 dB apart. FFmpeg's `loudnorm` keeps a plain gain
+change when the measured peak and loudness range allow it and otherwise falls
+back to dynamic normalization with a true-peak limiter; besedy does not retry.
+Clipping happens per channel, so the same first pass also records the source
+channels' true peak (`source_true_peak_db`, from `ebur128`). When it reaches
+-1 dBTP, `adeclip` runs on each channel before the mix, and `loudnorm` stays in
+dynamic mode so its limiter catches the peaks declipping restores.
 
-**Rationale:** ASR models perform better with consistent loudness. EBU R128 is the broadcast standard with broad tool support. -16 LUFS provides headroom while staying clear for speech. Files outside the tolerance range get aggressive normalization with dynamic compression.
+The loudness step marks its measurements with `loudness_contract`
+(`LOUDNESS_CONTRACT`). Rows without the current marker, such as ones measured
+on the stereo source, count as unmeasured: `catalog loudness` measures them
+again, staging skips them, and the archive measures the source itself.
+Introducing a marker makes the next loudness run measure the whole catalog
+once; run `catalog loudness` on the host right after deploying, before the next
+upload, or the upload's pipeline run does it while holding the catalog lock.
+
+New conversions require all six loudness measurements and the current
+`loudness_contract`. Missing or stale values skip the row with status 2,
+including with `--skip-audio-analysis`; refresh them with `catalog loudness`.
+Existing or correction-protected WAVs can still be reused without those
+measurements. A skipped overwrite keeps the old WAV but excludes the row from
+the new manifest, preventing transcription of a row whose requested conversion
+did not run.
+
+**Rationale:** ASR models perform better with consistent loudness. EBU R128 is the broadcast standard with broad tool support. -16 LUFS provides headroom while staying clear for speech.
 
 **Trade-offs:** Compression may affect audio quality at range boundaries. Loudness measurement adds processing time.
 

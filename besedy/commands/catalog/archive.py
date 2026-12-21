@@ -68,6 +68,7 @@ from besedy.lib.audio.join import probe_audio_file
 from besedy.lib.audio.probe import measure_audio_duration_seconds
 from besedy.lib.audio.processing import (
     DECLIP_THRESHOLD_DBTP,
+    LOUDNESS_CONTRACT,
     resolve_audio_executable,
     validate_audio_duration,
 )
@@ -162,7 +163,6 @@ class ArchiveRequest:
     format: str = "opus"
     quality: str = "low"
     bitrate: int | None = None
-    stereo: bool = False
     limit: int | None = None
     continue_on_error: bool = False
     overwrite: bool = False
@@ -188,7 +188,6 @@ class ArchiveRequest:
             format=getattr(args, "format", "opus"),
             quality=getattr(args, "quality", "low"),
             bitrate=getattr(args, "bitrate", None),
-            stereo=bool(getattr(args, "stereo", False)),
             limit=getattr(args, "limit", None),
             continue_on_error=bool(getattr(args, "continue_on_error", False)),
             overwrite=bool(getattr(args, "overwrite", False)),
@@ -405,8 +404,14 @@ def prepare_source(
     # Cap sample rate: don't upsample low-quality sources
     capped_sample_rate = min(input_sample_rate or ARCHIVE_SAMPLE_RATE, ARCHIVE_SAMPLE_RATE)
 
-    # Get loudness data (use pre-computed if available, else analyze)
-    if row.integrated_loudness_lufs and row.true_peak_db and row.loudness_range_lu:
+    # Use the catalog's measurement only if it was taken on the mono mix.
+    if (
+        row.loudness_contract == LOUDNESS_CONTRACT
+        and row.integrated_loudness_lufs
+        and row.true_peak_db
+        and row.loudness_range_lu
+        and row.source_true_peak_db
+    ):
         # Use pre-computed loudness from catalog (skip first-pass analysis)
         measured = {
             "input_i": row.integrated_loudness_lufs,
@@ -414,6 +419,7 @@ def prepare_source(
             "input_tp": row.true_peak_db,
             "input_thresh": row.input_thresh or "-70.0",
             "target_offset": row.target_offset or "0.0",
+            "source_tp": row.source_true_peak_db,
         }
     else:
         # Fall back to first-pass analysis
@@ -425,7 +431,7 @@ def prepare_source(
 
     # Determine if declipping is needed (same logic as stage-audio)
     # Use true_peak from measured data to detect clipping
-    apply_declipping = needs_declipping(measured.get("input_tp"), threshold=DECLIP_THRESHOLD_DBTP)
+    apply_declipping = needs_declipping(measured.get("source_tp"), threshold=DECLIP_THRESHOLD_DBTP)
 
     # Decode source to temp WAV (handles corruption gracefully)
     # This prevents loudnorm filter issues with corrupted MP3 frames that cause
@@ -486,7 +492,6 @@ def _encode_m4a(
     output_path: Path,
     *,
     vbr_mode: int,
-    stereo: bool,
     ffmpeg_binary: str,
     use_fdk: bool,
 ) -> str | None:
@@ -498,7 +503,6 @@ def _encode_m4a(
         prepared.measured,
         vbr_mode,
         prepared.capped_sample_rate,
-        stereo,
         ffmpeg_binary,
         use_fdk,
         apply_declipping=prepared.apply_declipping,
@@ -532,7 +536,6 @@ def compress_audio_file(
     *,
     format: str,
     quality: str,
-    stereo: bool,
     ffmpeg_binary: str,
     ffprobe_binary: str,
     use_fdk: bool,
@@ -581,7 +584,6 @@ def compress_audio_file(
                     prepared.measured,
                     effective_bitrate,
                     effective_sample_rate,
-                    stereo,
                     ffmpeg_binary,
                     apply_declipping=prepared.apply_declipping,
                 )
@@ -592,7 +594,6 @@ def compress_audio_file(
                     prepared,
                     candidate,
                     vbr_mode=vbr_mode,
-                    stereo=stereo,
                     ffmpeg_binary=ffmpeg_binary,
                     use_fdk=use_fdk,
                 )
@@ -614,7 +615,6 @@ def compress_audio_file(
                             prepared,
                             aac_candidate,
                             vbr_mode=AAC_COPY_VBR_MODE,
-                            stereo=stereo,
                             ffmpeg_binary=ffmpeg_binary,
                             use_fdk=use_fdk,
                         )
@@ -680,7 +680,6 @@ def backfill_aac_copy(
     row: CsvAudioRow,
     compressed_path: Path,
     *,
-    stereo: bool,
     ffmpeg_binary: str,
     ffprobe_binary: str,
     use_fdk: bool,
@@ -717,7 +716,6 @@ def backfill_aac_copy(
                 prepared,
                 candidate,
                 vbr_mode=AAC_COPY_VBR_MODE,
-                stereo=stereo,
                 ffmpeg_binary=ffmpeg_binary,
                 use_fdk=use_fdk,
             )
@@ -935,11 +933,6 @@ Example:
         help="Custom bitrate in kbps. Overrides --quality. Common values: 32 (speech), 64 (high-quality speech), 96+ (music).",
     )
     parser.add_argument(
-        "--stereo",
-        action="store_true",
-        help="Preserve stereo channels. By default, converts to mono (halves file size, fine for speech).",
-    )
-    parser.add_argument(
         "--limit",
         type=int,
         default=None,
@@ -1144,7 +1137,6 @@ def _run_backfill_jobs(
                 backfill_aac_copy,
                 row,
                 compressed_path,
-                stereo=request.stereo,
                 ffmpeg_binary=ffmpeg_binary,
                 ffprobe_binary=ffprobe_binary,
                 use_fdk=use_fdk,
@@ -1365,7 +1357,6 @@ def handle_archive(
         print(f"  (Skipping {skipped_count} already archived)")
     print(f"  Format: {request.format} ({extension})")
     print(f"  Quality: {request.quality}")
-    print(f"  Channels: {'stereo' if request.stereo else 'mono'}")
     if request.format == "opus":
         print(f"  AAC copy: {'yes' if write_aac_copy else 'no'}")
     print(f"  Output: {output_dir}")
@@ -1414,7 +1405,6 @@ def handle_archive(
                         output_path,
                         format=request.format,
                         quality=request.quality,
-                        stereo=request.stereo,
                         ffmpeg_binary=ffmpeg_binary,
                         ffprobe_binary=ffprobe_binary,
                         use_fdk=use_fdk,

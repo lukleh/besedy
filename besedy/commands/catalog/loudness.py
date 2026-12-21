@@ -34,6 +34,7 @@ from besedy.core.symlinks import (
     validate_symlink_can_be_created,
 )
 from besedy.core.system import detect_logical_cpus
+from besedy.lib.audio.processing import LOUDNESS_CONTRACT, LOUDNESS_CONTRACT_COLUMN
 from besedy.lib.catalog.manager import check_ffmpeg, check_ffprobe, load_csv
 from besedy.lib.data.atomic_io import atomic_path
 from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED
@@ -83,6 +84,8 @@ LOUDNESS_COLUMNS = [
     "input_thresh",
     "target_offset",
     "needs_normalization",
+    "source_true_peak_db",
+    LOUDNESS_CONTRACT_COLUMN,
 ]
 
 
@@ -297,7 +300,8 @@ def handle_loudness(
             _, existing_rows = load_csv(output_path, encoding=request.encoding)
             for row in existing_rows:
                 row_hash = row.get(hash_column, "").strip()
-                if row_hash and all(
+                current = row.get(LOUDNESS_CONTRACT_COLUMN, "").strip() == LOUDNESS_CONTRACT
+                if row_hash and current and all(
                     row.get(field, "").strip()
                     for field in (
                         "integrated_loudness_lufs",
@@ -305,6 +309,7 @@ def handle_loudness(
                         "loudness_range_lu",
                         "input_thresh",
                         "target_offset",
+                        "source_true_peak_db",
                     )
                 ):
                     existing_loudness[row_hash] = row
@@ -437,6 +442,8 @@ def handle_loudness(
                             result_row["needs_normalization"] = (
                                 "yes" if metrics.needs_normalization == "yes" else "no"
                             )
+                            result_row["source_true_peak_db"] = metrics.source_true_peak_db or ""
+                            result_row[LOUDNESS_CONTRACT_COLUMN] = LOUDNESS_CONTRACT
 
                         # Write immediately with lock for thread safety
                         with write_lock:

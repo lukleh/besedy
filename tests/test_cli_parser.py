@@ -214,11 +214,6 @@ class TestStageAudioCommand:
         args = parser.parse_args(["stage-audio", "--skip-audio-analysis"])
         assert args.skip_audio_analysis is True
 
-    def test_stage_audio_no_aggressive_normalization(self, parser):
-        """Stage-audio accepts --no-aggressive-normalization flag."""
-        args = parser.parse_args(["stage-audio", "--no-aggressive-normalization"])
-        assert args.no_aggressive_normalization is True
-
     def test_stage_audio_continue_on_error(self, parser):
         """Stage-audio accepts --continue-on-error flag."""
         args = parser.parse_args(["stage-audio", "--continue-on-error"])
@@ -509,7 +504,6 @@ class TestArchiveCommand:
         assert args.command == "archive"
         assert args.format == "opus"
         assert args.quality == "low"
-        assert args.stereo is False
 
     def test_format_choices(self, parser):
         """Archive --format accepts valid choices."""
@@ -529,11 +523,6 @@ class TestArchiveCommand:
         """Archive accepts --bitrate override."""
         args = parser.parse_args(["archive", "--bitrate", "64"])
         assert args.bitrate == 64
-
-    def test_stereo_flag(self, parser):
-        """Archive accepts --stereo flag."""
-        args = parser.parse_args(["archive", "--stereo"])
-        assert args.stereo is True
 
     def test_parallel_option(self, parser):
         """Archive accepts --parallel option."""
