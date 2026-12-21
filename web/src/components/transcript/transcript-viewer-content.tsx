@@ -214,11 +214,10 @@ function useReaderScroll(
   return useCallback((target: Element, top: number) => {
     const clamped = Math.max(0, Math.min(top, target.scrollHeight - target.clientHeight));
     const distance = Math.abs(clamped - target.scrollTop);
-    // A scroll to where the transcript already is fires no events.
+    // A scroll to where the transcript already is fires no events. A shorter one
+    // than the tolerance still does: the virtualizer ends on the exact pixel.
     followScrollRef.current =
-      distance > FOLLOW_SCROLL_TOLERANCE_PX
-        ? { target: clamped, distance, at: performance.now() }
-        : null;
+      distance > 0 ? { target: clamped, distance, at: performance.now() } : null;
   }, []);
 }
 

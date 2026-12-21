@@ -184,6 +184,12 @@ describe("virtualized transcript playback", () => {
 
       // The follow scroll on mount was announced by the virtualizer's scrollToFn.
       expect(virtual.scrollToIndex).toHaveBeenCalledWith(20, { align: "center", behavior: "smooth" });
+      boxScrollTop = 20 * 48 - 1;
+      fireEvent.scroll(box);
+      expect(onFollowChange).not.toHaveBeenCalled();
+
+      // Once settled, the virtualizer makes up the last pixel.
+      virtual.scrollToFn!(20 * 48, { behavior: "auto" });
       boxScrollTop = 20 * 48;
       fireEvent.scroll(box);
       expect(onFollowChange).not.toHaveBeenCalled();
