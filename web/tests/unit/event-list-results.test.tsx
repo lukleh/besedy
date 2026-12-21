@@ -86,7 +86,7 @@ describe("EventListResults", () => {
     expect(screen.getAllByText("released").length).toBeGreaterThan(0);
   });
 
-  it("links the desktop event and shows its title in both layouts", () => {
+  it("links the desktop event by its date and place, without its title", () => {
     render(
       <EventListResults
         {...BASE_PROPS}
@@ -96,13 +96,13 @@ describe("EventListResults", () => {
       />
     );
 
-    expect(screen.getByRole("link", { name: /Morning talk.*Prague/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /2024.*Prague/ })).toHaveAttribute(
       "href", "/catalog/20260101_120000/event/1"
     );
-    expect(within(screen.getByTestId("event-card-1")).getByText("Morning talk")).toBeInTheDocument();
+    expect(screen.queryByText("Morning talk")).not.toBeInTheDocument();
   });
 
-  it("keeps untitled mobile cards limited to date and location", () => {
+  it("keeps the mobile card limited to date and location", () => {
     render(<EventListResults {...BASE_PROPS} showAllColumns showReleaseState />);
 
     const mobileCard = screen.getByTestId("event-card-1");

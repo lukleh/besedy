@@ -287,11 +287,6 @@ export function EventListResults({
                         >
                           <span>
                             <span className="whitespace-nowrap underline decoration-muted-foreground/50 underline-offset-4">{formattedDate}</span>
-                            {catalogEvent.title && (
-                              <span className="mt-1 block max-w-64 truncate font-normal" title={catalogEvent.title}>
-                                {catalogEvent.title}
-                              </span>
-                            )}
                             <span className="sr-only"> {catalogEvent.location?.name}</span>
                           </span>
                           <SessionOrdinalBadge
@@ -383,9 +378,6 @@ export function EventListResults({
                         <span className="hidden @[400px]:inline"> · </span>
                         <span className="block truncate @[400px]:inline">{locationName}</span>
                       </div>
-                      {catalogEvent.title && (
-                        <div className="truncate text-sm text-muted-foreground">{catalogEvent.title}</div>
-                      )}
                     </div>
                   </div>
                   <SessionOrdinalBadge

@@ -650,7 +650,11 @@ export function useCatalogListController({
             void rag.executeRagSearch(rag.ragSubmittedQuery || rag.ragQuery);
           },
           onOpenResult: openRagResult,
-          onClear: () => rag.exitRagMode(true),
+          onClear: () => {
+            // A search started on a wide screen opened this without the button.
+            setSearchOverlayOpen(true);
+            rag.exitRagMode(true);
+          },
           onClose: closeMobileSearchOverlay,
         }
       : null,

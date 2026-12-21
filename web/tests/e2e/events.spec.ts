@@ -125,9 +125,9 @@ test.describe("Event Catalog", () => {
     ).toBeVisible({
       timeout: 10000,
     });
-    // Desktop rows and mobile cards coexist in the DOM. Check the visible copy.
-    await expect(page.getByText(TEST_EVENTS[0].title, { exact: true }).filter({ visible: true }).first())
-      .toBeVisible();
+    // The events list identifies events by date + location; titles are not
+    // rendered in the list. The list is duplicated in DOM for desktop/mobile
+    // layouts (container-query toggled), so pick the visible copy.
     const formatSeededDate = (spec: (typeof TEST_EVENTS)[number]): string =>
       new Intl.DateTimeFormat("en-US", {
         year: "numeric",
