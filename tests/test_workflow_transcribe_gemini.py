@@ -13,6 +13,7 @@ import pytest
 
 from besedy.lib.validation.schema import validate_canonical_schema
 from besedy.lib.workflow import gemini_transcript as gt
+from besedy.lib.workflow.common import WORKER_EXIT_ROWS_SKIPPED
 from besedy.lib.workflow.gemini_vocabulary import VocabularyFileError, load_vocabulary
 from besedy.workflows import transcribe_gemini as gemini_module
 from besedy.workflows.transcribe_gemini import (
@@ -363,8 +364,11 @@ def test_create_client_requires_the_api_key(monkeypatch: pytest.MonkeyPatch) -> 
         gemini_module.create_client()
 
 
-def _drive_main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, interaction) -> Path:
-    audio_path = _write_wav(tmp_path / f"{AUDIO_HASH}.wav")
+def _prepare_main(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, client: FakeClient, hashes: list[str]
+) -> Path:
+    """Point main() at one staged WAV per hash; return where the transcripts go."""
+    audio_paths = [str(_write_wav(tmp_path / f"{audio_hash}.wav")) for audio_hash in hashes]
     workflow = make_workflow_config(
         workflow_id="gemini-transcribe",
         workflow_label="gemini-transcribe",
@@ -374,14 +378,18 @@ def _drive_main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, interaction) ->
     monkeypatch.setattr(
         gemini_module, "select_transcription_workflow", lambda *_args, **_kwargs: workflow
     )
-    monkeypatch.setattr(gemini_module, "create_client", lambda: FakeClient([interaction]))
+    monkeypatch.setattr(gemini_module, "create_client", lambda: client)
     output_dir = tmp_path / "gemini-transcribe"
     monkeypatch.setattr(
-        sys, "argv", ["prog", "--audio", str(audio_path), "--output-dir", str(output_dir)]
+        sys, "argv", ["prog", "--audio", *audio_paths, "--output-dir", str(output_dir)]
     )
+    return output_dir / "gemini-transcribe-1@lang-cs"
 
+
+def _drive_main(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, interaction) -> Path:
+    bundle_root = _prepare_main(monkeypatch, tmp_path, FakeClient([interaction]), [AUDIO_HASH])
     assert gemini_module.main() == 0
-    return output_dir / "gemini-transcribe-1@lang-cs" / AUDIO_HASH / "transcript.json"
+    return bundle_root / AUDIO_HASH / "transcript.json"
 
 
 def test_main_publishes_a_valid_transcript_under_the_language_path(
@@ -431,11 +439,49 @@ def test_main_accepts_a_recording_without_speech(
     assert json.loads(out.read_text(encoding="utf-8"))["segments"] == []
 
 
-def test_main_rejects_text_without_word_timings(
+@pytest.mark.parametrize(
+    ("unusable", "message"),
+    [
+        (_interaction([], status="incomplete"), "ended as incomplete"),
+        (_interaction([], text="Dobrý den."), "without word timings"),
+    ],
+)
+def test_main_skips_a_recording_the_service_cannot_transcribe(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    unusable,
+    message: str,
+) -> None:
+    other_hash = "e" * 64
+    client = FakeClient([unusable, _interaction(WORDS)])
+    bundle_root = _prepare_main(monkeypatch, tmp_path, client, [AUDIO_HASH, other_hash])
+    # main() replaces the root handlers, caplog's included
+    monkeypatch.setattr(gemini_module.logging, "basicConfig", lambda **_kwargs: None)
+
+    assert gemini_module.main() == WORKER_EXIT_ROWS_SKIPPED
+
+    assert [path.name for path in bundle_root.iterdir()] == [other_hash]
+    assert message in caplog.text
+    assert f"Not transcribed: {AUDIO_HASH}" in caplog.text
+
+
+def test_main_stops_on_an_error_of_the_service(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with pytest.raises(GeminiTranscribeError, match="without word timings"):
-        _drive_main(monkeypatch, tmp_path, _interaction([], text="Dobrý den."))
+    client = FakeClient([])
+    sent: list[str] = []
+
+    def out_of_quota(**_kwargs):
+        sent.append("request")
+        raise RuntimeError("429 RESOURCE_EXHAUSTED")
+
+    client.interactions.create = out_of_quota
+    _prepare_main(monkeypatch, tmp_path, client, [AUDIO_HASH, "e" * 64])
+
+    with pytest.raises(RuntimeError, match="RESOURCE_EXHAUSTED"):
+        gemini_module.main()
+    assert len(sent) == 1
 
 
 def test_load_vocabulary_skips_comments_blanks_and_repeats(tmp_path: Path) -> None:

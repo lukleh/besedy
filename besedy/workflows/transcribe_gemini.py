@@ -29,6 +29,7 @@ from besedy.core.paths import (
 )
 from besedy.lib.data.atomic_io import atomic_write_text
 from besedy.lib.workflow import gemini_transcript as gt
+from besedy.lib.workflow.common import WORKER_EXIT_ROWS_SKIPPED
 from besedy.lib.workflow.config import select_transcription_workflow
 from besedy.lib.workflow.gemini_vocabulary import load_vocabulary, vocabulary_fingerprint
 from besedy.lib.workflow.language import (
@@ -319,6 +320,7 @@ def main() -> int:
 
     bundle_root = resolve_bundle_root(args.output_dir, model_name, language=language_setting)
     client = None  # made for the first recording that is sent: rebuilding needs no key
+    failed: list[str] = []
 
     for audio_path in audio_files:
         hash_component = require_valid_hash_stem(audio_path)
@@ -335,22 +337,29 @@ def main() -> int:
         if client is None:
             client = create_client()
         requested_at = datetime.now(UTC)
-        interaction = transcribe_file(
-            client,
-            audio_path,
-            model_name=model_name,
-            language_code=language_code,
-            vocabulary=vocabulary,
-        )
-        response = build_response(
-            audio_path,
-            model_name=model_name,
-            requested_at=requested_at,
-            interaction=interaction,
-            language=language,
-            language_code=language_code,
-            vocabulary=vocabulary,
-        )
+        try:
+            interaction = transcribe_file(
+                client,
+                audio_path,
+                model_name=model_name,
+                language_code=language_code,
+                vocabulary=vocabulary,
+            )
+            response = build_response(
+                audio_path,
+                model_name=model_name,
+                requested_at=requested_at,
+                interaction=interaction,
+                language=language,
+                language_code=language_code,
+                vocabulary=vocabulary,
+            )
+        except GeminiTranscribeError as exc:
+            # Only this recording failed. The client's own errors (key, quota,
+            # balance, network) would meet every recording, so they stop the run.
+            logging.error("Skipped: %s", exc)
+            failed.append(hash_component)
+            continue
         target_dir.mkdir(parents=True, exist_ok=True)
         # the answer is paid for: keep any earlier one, store the new one first
         gt.keep_previous(target_dir)
@@ -365,7 +374,10 @@ def main() -> int:
             len(payload["segments"]),
         )
 
-    logging.info("Processed %d file(s) into %s", len(audio_files), bundle_root)
+    logging.info("Processed %d file(s) into %s", len(audio_files) - len(failed), bundle_root)
+    if failed:
+        logging.error("Not transcribed: %s", ", ".join(failed))
+        return WORKER_EXIT_ROWS_SKIPPED
     return 0
 
 

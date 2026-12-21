@@ -13,7 +13,9 @@ sends each new staged recording to Gemini with the configured vocabulary. It
 stores the service's answer as `response.json` and the transcript built from
 it as `transcript.json` (see [Files of a recording](#files-of-a-recording)).
 An answer already stored is never requested again: a missing transcript is
-built from it.
+built from it. A recording the service could not finish is skipped, and with
+nothing stored for it, every later run sends it again; finish it with
+[`pieces`](#1-gaps).
 If that backend is the search backend
 (`RAG_BACKEND_KEY`), the same run updates the search index. Nothing else
 happens automatically: the transcript is not checked, corrected or cut.
