@@ -512,6 +512,7 @@
       "OTHER": "Something else",
       "EXCLUDE_FROM_TRAINING": "Keep out of training"
     },
+    "loadFailed": "Could not load the transcript check. Please try again.",
     "consentLoadFailed": "Could not check your consent to the use of corrections. Checking needs it.",
     "consentRetry": "Try again",
     "approve": "Submit",
