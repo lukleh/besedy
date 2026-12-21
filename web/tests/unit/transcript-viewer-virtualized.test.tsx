@@ -200,6 +200,16 @@ describe("virtualized transcript playback", () => {
       fireEvent.scroll(box);
       expect(onFollowChange).not.toHaveBeenCalled();
 
+      // Scrolled again before the first scroll's event: on to a new target,
+      // then to where the transcript already is.
+      for (const next of [400, 300]) {
+        virtual.scrollToFn!(300, { behavior: "auto" });
+        boxScrollTop = 300;
+        virtual.scrollToFn!(next, { behavior: "smooth" });
+        fireEvent.scroll(box);
+        expect(onFollowChange).not.toHaveBeenCalled();
+      }
+
       // The reader's scroll.
       boxScrollTop = 500;
       fireEvent.scroll(box);

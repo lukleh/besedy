@@ -186,7 +186,8 @@ function useReaderScroll(
         // Browsers can end a smooth scroll a pixel either side of the target
         // and round once more after arriving.
         const arrived = distance <= FOLLOW_SCROLL_TOLERANCE_PX;
-        if (now - followScroll.at < FOLLOW_SCROLL_STALL_MS && (arrived || distance < followScroll.distance)) {
+        // No closer yet: the event of a follow scroll this one replaced.
+        if (now - followScroll.at < FOLLOW_SCROLL_STALL_MS && (arrived || distance <= followScroll.distance)) {
           followScroll.distance = Math.min(distance, followScroll.distance);
           followScroll.at = now;
           return;
@@ -214,10 +215,9 @@ function useReaderScroll(
   return useCallback((target: Element, top: number) => {
     const clamped = Math.max(0, Math.min(top, target.scrollHeight - target.clientHeight));
     const distance = Math.abs(clamped - target.scrollTop);
-    // A scroll to where the transcript already is fires no events. A shorter one
-    // than the tolerance still does: the virtualizer ends on the exact pixel.
-    followScrollRef.current =
-      distance > 0 ? { target: clamped, distance, at: performance.now() } : null;
+    // Even one that goes nowhere: the event of the follow scroll before it may
+    // still be to come, and the virtualizer ends on the exact pixel.
+    followScrollRef.current = { target: clamped, distance, at: performance.now() };
   }, []);
 }
 
