@@ -601,7 +601,7 @@ export function useCatalogListController({
       resetColumnWidths: columnResize.resetColumnWidths,
       clearFilters: filters.clearFilters,
     },
-    desktopRagSearchProps: canUseRagSearch
+    desktopRagSearchProps: canUseRagSearch && isDesktop
       ? {
           ragQuery: rag.ragQuery,
           setRagQuery: rag.setRagQuery,
@@ -638,7 +638,7 @@ export function useCatalogListController({
     },
     mobileSearchOverlayProps: canUseRagSearch
       ? {
-          open: searchOverlayOpen,
+          open: !isDesktop && (searchOverlayOpen || rag.isRagMode),
           ragQuery: rag.ragQuery,
           ragSubmittedQuery: rag.ragSubmittedQuery,
           ragResults: rag.ragResults,

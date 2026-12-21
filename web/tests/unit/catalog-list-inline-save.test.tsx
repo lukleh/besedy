@@ -288,6 +288,7 @@ describe("useCatalogListController", () => {
     mocks.filterOptionsState.data = undefined;
     mocks.filterOptionsState.error = null;
     mocks.isDesktop = true;
+    mocks.ragSearchState.isRagMode = false;
     mocks.inlineEditState.hasUnsavedChanges = false;
     mocks.inlineEditState.isEditMode = false;
     mocks.inlineEditState.modifiedCount = 0;
@@ -389,6 +390,24 @@ describe("useCatalogListController", () => {
       title: "unsavedDialogTitle",
       description: "unsavedDialogDescription",
       variant: "destructive",
+    });
+  });
+
+  it("keeps active search results available when switching to the overlay", () => {
+    mocks.ragSearchState.isRagMode = true;
+    const { result, rerender } = renderHook(() =>
+      useCatalogListController({ catalogId: "catalog-1" })
+    );
+    expect(result.current).toMatchObject({
+      desktopRagSearchProps: { isRagMode: true },
+      mobileSearchOverlayProps: { open: false },
+    });
+
+    mocks.isDesktop = false;
+    rerender();
+    expect(result.current).toMatchObject({
+      desktopRagSearchProps: null,
+      mobileSearchOverlayProps: { open: true },
     });
   });
 

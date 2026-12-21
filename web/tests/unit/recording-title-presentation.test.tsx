@@ -25,7 +25,7 @@ function EditableRow() {
   return <>
     <button onClick={inlineEdit.toggleEditMode}>Edit metadata</button>
     <table><tbody><DesktopCatalogTableRow
-      entry={entry} inlineEdit={inlineEdit} columnResize={columnResize}
+      activeCatalogId="20260101_000000" entry={entry} inlineEdit={inlineEdit} columnResize={columnResize}
       columnVisibility={{ title: true, date: false, part: false, location: false,
         recorder: false, duration: false, artist: false, album: false,
         status: false, verified: false, duplicates: false, offline: false }}
@@ -38,14 +38,19 @@ function EditableRow() {
 describe('untitled recording presentation', () => {
   it('shows the filename in a mobile card', () => {
     render(<MobileCardView entries={[entry]} groupId="20260101_000000" />);
-    expect(screen.getByText(entry.filename!)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: entry.filename! })).toHaveAttribute(
+      'href', `/catalog/20260101_000000/recording/${entry.hash}`
+    );
     expect(screen.queryByText(entry.hash)).not.toBeInTheDocument();
   });
 
   it('shows the filename on desktop but starts the title editor empty', () => {
     render(<EditableRow />);
-    expect(screen.getByText(entry.filename!)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: entry.filename! })).toHaveAttribute(
+      'href', `/catalog/20260101_000000/recording/${entry.hash}`
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Edit metadata' }));
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText(entry.filename!));
     expect(screen.getByPlaceholderText(entry.filename!)).toHaveValue('');
   });

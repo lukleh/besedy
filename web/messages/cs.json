@@ -1697,7 +1697,8 @@
       "loadNextError": "Nepodařilo se načíst další události",
       "loadAllError": "Nepodařilo se načíst všechny události",
       "loading": "Načítání událostí...",
-      "loadError": "Nepodařilo se načíst události: {message}"
+      "loadError": "Události se nepodařilo načíst.",
+      "retry": "Zkusit znovu"
     },
     "detail": {
       "notFoundTitle": "Událost nenalezena",

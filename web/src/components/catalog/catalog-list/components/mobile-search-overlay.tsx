@@ -82,6 +82,7 @@ export function MobileSearchOverlay({
               )}
               <Input
                 autoFocus
+                enterKeyHint="search"
                 value={ragQuery}
                 onChange={(event) => setRagQuery(event.target.value)}
                 placeholder={t("ragSearch.placeholder")}
@@ -91,10 +92,20 @@ export function MobileSearchOverlay({
               />
             </div>
 
-            <Button type="submit" size="sm" disabled={ragLoading || !ragQuery.trim()}>
+            <Button
+              type="submit"
+              size="icon"
+              aria-label={t("ragSearch.submit")}
+              disabled={ragLoading || !ragQuery.trim()}
+            >
               {ragLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
             </Button>
           </form>
+          <div role="status" className="sr-only">
+            {ragLoading
+              ? t("ragSearch.loading")
+              : ragError || (ragSubmittedQuery && t("ragSearch.resultsCount", { count: ragResults.length }))}
+          </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 py-3 safe-bottom touch-pan-y [-webkit-overflow-scrolling:touch]">
             {!ragSubmittedQuery && !ragLoading && !ragError && ragResults.length === 0 ? (
