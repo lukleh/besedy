@@ -1,8 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createRef } from "react";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { AudioPlayer } from "@/components/player/audio-player";
+import { TranscriptContent } from "@/components/transcript/transcript-viewer-content";
+import { createPlaybackClock } from "@/lib/playback-clock";
 import type { AudioPlayerControls, AudioPlayerHandle, AudioPlayerProps } from "@/components/player/audio-player-types";
 import messages from "../../messages/en.json";
 
@@ -647,6 +650,32 @@ describe("AudioPlayer external controls", () => {
     expect(handle().isPlayRequested()).toBe(false);
     expect(button).toHaveAttribute("aria-label", "Play");
     expect(audio.pause).toHaveBeenCalledTimes(1);
+  });
+
+  it("pauses with Space after a click on a transcript timestamp", async () => {
+    const { audio, handle, metadata } = setup();
+    act(metadata);
+    await act(async () => handle().play());
+    const onSeek = vi.fn();
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <TranscriptContent
+          transcript={{ backend: "whisperx", segments: [{ start: 15, end: 20, text: "Good evening." }] }}
+          clock={createPlaybackClock(0)}
+          onSeek={onSeek}
+          showTimestamps
+        />
+      </NextIntlClientProvider>
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /00:00:15/ }));
+    await userEvent.keyboard(" ");
+    expect(onSeek.mock.calls).toEqual([[15]]);
+    expect(audio.pause).toHaveBeenCalledTimes(1);
+
+    // Enter still presses the focused timestamp.
+    await userEvent.keyboard("{Enter}");
+    expect(onSeek).toHaveBeenCalledTimes(2);
   });
 
   it("leaves Space on an opted-in button to its native action and keeps body Space playback shortcuts", async () => {

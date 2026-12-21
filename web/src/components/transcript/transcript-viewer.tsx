@@ -357,7 +357,7 @@ export function TranscriptViewer({
 
   return (
     <div className="@container/transcript space-y-4">
-      <div className="flex flex-wrap items-center gap-2" data-native-space>
+      <div className="flex flex-wrap items-center gap-2">
         {canSeeTranscriptVariants && (
           <>
             <span className="text-sm font-medium">{t("source")}:</span>
@@ -460,11 +460,11 @@ export function TranscriptViewer({
             <ResponsiveMenuTrigger asChild>
               <Button variant="outline" size="sm" className="gap-2">
                 <Eye className="h-4 w-4" />
-                <span className="sr-only @[420px]/transcript:not-sr-only">{t("view")}</span>
+                {t("view")}
                 {visibleLayerCount > 0 && (
                   <Badge
                     variant="secondary"
-                    className="h-5 min-w-5 rounded-full px-1.5 tabular-nums"
+                    className="hidden h-5 min-w-5 rounded-full px-1.5 tabular-nums @[420px]/transcript:inline-flex"
                   >
                     {visibleLayerCount}
                   </Badge>

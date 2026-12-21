@@ -90,6 +90,8 @@ describe("TranscriptViewer follow mode and layers", () => {
     const props = await contentProps();
     expect(props().follow).toBe(true);
     expect(followButton()).toHaveAttribute("aria-pressed", "true");
+    // Space keeps playing and pausing after a click here.
+    expect(followButton().closest("[data-native-space]")).toBeNull();
 
     fireEvent.click(followButton());
 

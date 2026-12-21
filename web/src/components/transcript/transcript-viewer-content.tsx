@@ -472,7 +472,6 @@ function SegmentTimestamp({
     <button
       type="button"
       className={`${style} cursor-pointer underline underline-offset-2 hover:bg-sky-100 focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-sky-800`}
-      data-native-space
       aria-label={t("seekTo", { time })}
       onClick={() => onSeek(start)}
     >

@@ -73,7 +73,6 @@ describe("Transcript timestamps", () => {
     }));
     render(<TranscriptContent transcript={{ ...transcript, segments }} onSeek={onSeek} showTimestamps />);
     const button = screen.getByRole("button", { name: "seekTo 00:00:02" });
-    expect(button).toHaveAttribute("data-native-space");
     fireEvent.click(button);
     expect(onSeek).toHaveBeenCalledWith(2);
   });
