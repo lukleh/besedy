@@ -248,8 +248,10 @@ export default function IngestContent() {
 
   const retrySubmitMutation = useMutation({
     mutationFn: (intakeId: string) => finalizeUpload(intakeId),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: INTAKES_QUERY_KEY });
+    // Also after an error: an earlier submit whose response was lost may have
+    // gone through, and then the row is no longer waiting for one.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: INTAKES_QUERY_KEY }),
+    onSuccess: () => {
       toast({ title: t("toasts.queued", { count: 1 }) });
     },
     onError: (error: Error) => {
