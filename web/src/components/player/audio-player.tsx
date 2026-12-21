@@ -692,7 +692,9 @@ export function AudioPlayer({
       const retry = retryStateRef.current;
       const time = pendingSeekRef.current?.time ??
         (retry.phase === 'idle' ? audio.currentTime : retry.savedPosition);
-      if (time < rangeStart || time >= rangeEnd) seekFromControls(rangeStart);
+      // The range can reach past the audio; once that has ended, the browser
+      // would restart the whole recording from 0:00.
+      if (time < rangeStart || time >= rangeEnd || audio.ended) seekFromControls(rangeStart);
       playbackEndRef.current = Math.min(end ?? rangeEnd, rangeEnd);
     } else if (end !== undefined) {
       playbackEndRef.current = resolvePlaybackEnd(end);
