@@ -32,7 +32,7 @@ describe("requireCatalogPageAccess", () => {
     mocks.getCatalogCapabilityMock.mockResolvedValue({
       catalogExists: true,
       hasAccess: true,
-      canAccessSettings: true,
+      canManageAccess: true,
     });
   });
 
@@ -78,7 +78,7 @@ describe("requireCatalogPageAccess", () => {
       capability: {
         catalogExists: true,
         hasAccess: true,
-        canAccessSettings: true,
+        canManageAccess: true,
       },
     });
     expect(mocks.getCatalogCapabilityMock).toHaveBeenCalledWith(

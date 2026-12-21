@@ -159,12 +159,6 @@ export function hasCatalogManagementAuthority(
   );
 }
 
-export function canAccessCatalogSettings(
-  context: CatalogPolicyContext
-): boolean {
-  return hasCatalogManagementAuthority(context);
-}
-
 export function canManageCatalogConfiguration(
   context: CatalogPolicyContext
 ): boolean {

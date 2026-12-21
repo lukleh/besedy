@@ -23,7 +23,12 @@ from besedy.lib.catalog.cleaner import (
     find_diarization_dirs,
     find_transcript_dirs,
 )
-from besedy.lib.catalog.manager import load_csv, resolve_hash_column, write_merged_csv
+from besedy.lib.catalog.manager import (
+    build_record_for_file,
+    load_csv,
+    resolve_hash_column,
+    write_merged_csv,
+)
 from besedy.lib.correction_guard import (
     ProtectedStagedAudio,
     is_protected,
@@ -309,6 +314,29 @@ def _rows_by_hash(csv_path: Path, wanted: set[str]) -> dict[str, list[dict[str, 
         if value in wanted:
             grouped.setdefault(value, []).append(row)
     return grouped
+
+
+def find_existing_duplicates(
+    generation: CatalogGeneration, hashes: Iterable[str]
+) -> dict[str, Path]:
+    """For each hash, a file the catalog's `_duplicates` CSV lists that still holds its audio.
+
+    `catalog add` files a moved source there, because its hash is already known.
+    Only a file whose audio is now another recording's is passed over; one that
+    cannot be decoded counts, so that a failed check never leads to a deletion.
+    """
+    duplicates_csv = generation.derived_csv("_duplicates")
+    if not duplicates_csv.is_file():
+        return {}
+    found: dict[str, Path] = {}
+    wanted = {value.strip().lower() for value in hashes}
+    for audio_hash, rows in _rows_by_hash(duplicates_csv, wanted).items():
+        for path in _existing_paths(rows, "Duplicate Path"):
+            record, _, _ = build_record_for_file(path)
+            if record is None or record.hash == audio_hash:
+                found[audio_hash] = path
+                break
+    return found
 
 
 def find_embedding_dirs(

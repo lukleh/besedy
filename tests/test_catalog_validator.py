@@ -18,7 +18,6 @@ from pathlib import Path
 
 import pytest
 
-from besedy.lib.catalog.manager import FileRecord
 from besedy.lib.catalog.validator import (
     CatalogEntry,
     DiarizationSet,
@@ -35,7 +34,6 @@ from besedy.lib.catalog.validator import (
     validate_catalog,
 )
 from besedy.lib.workflow.common import iter_audio_csv_rows, parse_duration_to_seconds
-from tests.helpers.catalog_csv import write_catalog_csv
 
 
 class TestParseDuration:
@@ -59,6 +57,12 @@ class TestParseDuration:
         """Test whitespace is stripped."""
         assert parse_duration_to_seconds("  01:30:00  ") == 5400.0
 
+    def test_required_duration_must_not_be_blank(self, tmp_path):
+        csv_path = tmp_path / "catalog.csv"
+        csv_path.write_text(f"Hash,Full Path,Duration\n{'a' * 64},/source/test.wav,\n")
+        with pytest.raises(ValueError, match="empty duration"):
+            list(iter_audio_csv_rows(csv_path, require_duration=True))
+
 
 class TestCatalogEntry:
     """Tests for CatalogEntry dataclass."""
@@ -69,14 +73,10 @@ class TestCatalogEntry:
             audio_hash="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             filename="test.wav",
             full_path="/path/to/test.wav",
-            duration_str="01:30:00",
-            duration_seconds=5400.0,
         )
         assert entry.audio_hash == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         assert entry.filename == "test.wav"
         assert entry.full_path == "/path/to/test.wav"
-        assert entry.duration_str == "01:30:00"
-        assert entry.duration_seconds == 5400.0
 
 
 class TestStagedFile:
@@ -140,12 +140,12 @@ class TestLoadCatalogCsv:
     """Tests for load_catalog_csv function."""
 
     def test_load_valid_csv(self, tmp_path):
-        """Test loading a valid catalog CSV."""
+        """The staged manifest has no Duration column, so none is needed."""
         csv_path = tmp_path / "catalog.csv"
         csv_path.write_text(
-            """Hash,Filename,Full Path,Duration
-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,test1.wav,/path/test1.wav,01:30:00
-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,test2.wav,/path/test2.wav,00:45:30
+            """Hash,Filename,Full Path
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,test1.wav,/path/test1.wav
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,test2.wav,/path/test2.wav
 """
         )
 
@@ -153,9 +153,7 @@ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,test2.wav,/path
         assert len(entries) == 2
         assert entries[0].audio_hash == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         assert entries[0].filename == "test1.wav"
-        assert entries[0].duration_seconds == 5400.0
         assert entries[1].audio_hash == "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-        assert entries[1].duration_seconds == 2730.0
 
     def test_skip_empty_hash(self, tmp_path):
         """Test that entries with empty hash are skipped."""
@@ -180,56 +178,6 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,test1.wav,/path
         entries = load_catalog_csv(csv_path)
         assert len(entries) == 0
 
-    def test_missing_duration_is_rejected(self, tmp_path):
-        csv_path = tmp_path / "catalog.csv"
-        csv_path.write_text("Hash,Filename\n" + "a" * 64 + ",test.wav\n")
-        with pytest.raises(ValueError, match="missing required 'Duration' column"):
-            load_catalog_csv(csv_path)
-
-    @pytest.mark.parametrize("duration", ["", "   "])
-    def test_writer_blank_duration_can_be_checked(self, tmp_path, duration):
-        source = tmp_path / "test.wav"
-        source.touch()
-        record = FileRecord(
-            hash="a" * 64,
-            filename=source.name,
-            full_path=source,
-            hash_file=source.with_suffix(".audiohash"),
-            exists=True,
-            size_bytes=0,
-            size_human="0 B",
-            status="EXISTS",
-            extension="wav",
-            duration=duration,
-        )
-        csv_path = tmp_path / "catalog.csv"
-        normalized_path = tmp_path / "catalog_normalized.csv"
-        write_catalog_csv([record], csv_path)
-        write_catalog_csv([], normalized_path)
-
-        [entry] = load_catalog_csv(csv_path)
-        assert entry.audio_hash == record.hash
-        assert entry.duration_str == ""
-        assert entry.duration_seconds == 0.0
-
-        result = validate_catalog(csv_path, normalized_path, tmp_path / "transcripts")
-        assert result.catalog_entries == 1
-        assert result.missing_normalized_hashes == [record.hash]
-        assert result.transcripts_missing == 1
-
-        with pytest.raises(ValueError, match="empty duration"):
-            list(iter_audio_csv_rows(csv_path, require_duration=True))
-
-    @pytest.mark.parametrize("duration", ["05:30", "330", "00:01:30.5", "invalid", "00:60:00"])
-    def test_catalog_rejects_noncurrent_duration(self, tmp_path, duration):
-        csv_path = tmp_path / "catalog.csv"
-        csv_path.write_text(
-            "Hash,Filename,Full Path,Duration\n"
-            + "a" * 64 + f",test.wav,/source/test.wav,{duration}\n"
-        )
-        with pytest.raises(ValueError, match="duration must be HH:MM:SS"):
-            load_catalog_csv(csv_path)
-
 
 class TestCheckStagedFiles:
     """Tests for check_staged_files function."""
@@ -245,8 +193,6 @@ class TestCheckStagedFiles:
                 audio_hash="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 filename="test.wav",
                 full_path=str(staged_file),
-                duration_str="01:00:00",
-                duration_seconds=3600.0,
             )
         ]
 
@@ -264,8 +210,6 @@ class TestCheckStagedFiles:
                 audio_hash="missing123",
                 filename="test.wav",
                 full_path=str(tmp_path / "nonexistent.wav"),
-                duration_str="01:00:00",
-                duration_seconds=3600.0,
             )
         ]
 
@@ -283,8 +227,6 @@ class TestCheckStagedFiles:
                 audio_hash="empty123",
                 filename="test.wav",
                 full_path="",
-                duration_str="01:00:00",
-                duration_seconds=3600.0,
             )
         ]
 

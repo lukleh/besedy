@@ -267,6 +267,11 @@ test.describe("Event Catalog", () => {
     const releaseButton = page.getByRole("button", { name: "Release" });
     await expect(releaseButton).toBeVisible({ timeout: 10000 });
     await releaseButton.click();
+    // The first release notifies listeners, so it asks first.
+    const confirmRelease = page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Release" });
+    await confirmRelease.click();
 
     await expect(
       page.getByText(
@@ -286,7 +291,8 @@ test.describe("Event Catalog", () => {
     });
 
     await page.getByRole("button", { name: "Release" }).click();
-    await expect(page.getByText("Event status updated")).toBeVisible({
+    await confirmRelease.click();
+    await expect(page.getByText("Event released")).toBeVisible({
       timeout: 10000,
     });
     await expect(page.getByRole("button", { name: "Unrelease" })).toBeVisible({

@@ -248,7 +248,7 @@ alignment model for the detected language. See
 | `catalog run-pipeline` | Process pending catalog entries through audio preparation, transcription, indexing, and derived outputs |
 | `catalog create <dir>` | Bootstrap a catalog by scanning a directory and computing hashes and metadata |
 | `catalog merge <a> <b>` | Merge two catalog CSVs |
-| `catalog clean` | Remove entries for missing source files and derivatives |
+| `catalog clean` | Remove entries for missing source files and derivatives; keeps recordings whose audio exists under a path in the duplicates report |
 | `catalog check` | Verify pipeline integrity |
 | `catalog loudness` | Run the loudness-analysis pipeline step directly for diagnosis or recovery |
 | `catalog stage-audio` | Run the 16 kHz mono staging step directly for diagnosis or recovery |

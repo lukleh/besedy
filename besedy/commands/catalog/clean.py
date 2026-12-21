@@ -26,6 +26,7 @@ from besedy.lib.catalog.remover import (
     CatalogGeneration,
     CatalogTimestampError,
     catalog_generation,
+    find_existing_duplicates,
     find_other_catalog_references_for,
     remove_hashes_from_csv,
     shared_derived_paths_for,
@@ -446,6 +447,8 @@ def register_parser(
         description="""\
 Finds catalog entries whose source files no longer exist (moved, deleted, or
 unmounted). Can also delete their staged audio, transcripts, and subtitle files.
+Entries whose audio still exists under a path in the catalog's _duplicates CSV
+(where `catalog add` lists a moved file) are kept and reported.
 
 Example:
   catalog clean                           # Dry-run: show what would be deleted
@@ -606,12 +609,27 @@ def _clean_missing_entries(
 
     # Detect missing files
     missing_entries, potential_mount_issue, suspect_parents = detect_missing_originals(entries)
+    duplicates = find_existing_duplicates(
+        generation, [audio_hash for audio_hash, _ in missing_entries]
+    )
+    kept_duplicates = {audio_hash: str(path) for audio_hash, path in duplicates.items()}
+    # The mount check above counts kept entries too: they also show an absent drive.
+    missing_entries = [entry for entry in missing_entries if entry[0].lower() not in duplicates]
+    if duplicates and output_format == "text":
+        print(
+            f"Kept: {len(duplicates)} entries whose Full Path is missing, "
+            "but whose audio exists under another path:"
+        )
+        for audio_hash, path in duplicates.items():
+            print(f"  {audio_hash[:12]}...  {path}")
+        print()
 
     if not missing_entries:
         if output_format == "json":
             clean_result = {
                 "status": "no_missing",
                 "catalog_entries": catalog_count,
+                "kept_duplicates": kept_duplicates,
                 "message": "No missing source audio files found",
             }
             if not combine_json:
@@ -683,6 +701,7 @@ def _clean_missing_entries(
                     "normalized_entries": normalized_count,
                     "missing_count": len(plan.targets),
                     "missing_hashes": [t.audio_hash for t in plan.targets],
+                    "kept_duplicates": kept_duplicates,
                     "staged_to_remove": plan.total_staged,
                     "transcript_dirs_to_remove": plan.total_transcript_dirs,
                     "diarization_dirs_to_remove": plan.total_diarization_dirs,
@@ -722,6 +741,7 @@ def _clean_missing_entries(
                     "hashes_removed": result.hashes_removed,
                     "hashes_failed": getattr(result, "hashes_failed", 0),
                     "failed_hashes": getattr(result, "failed_hashes", []),
+                    "kept_duplicates": kept_duplicates,
                     "staged_removed": result.staged_removed,
                     "staged_kept_for_correction": [
                         str(path) for path in result.staged_kept_for_correction

@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   backTargetUrl: null as string | null,
   routeOptions: undefined as { downloadsIsHome?: boolean; offline?: boolean } | undefined,
   catalogId: null as string | null,
-  access: null as { canManageAccess: boolean; canViewCorrectionOverview: boolean } | null,
+  access: null as { canAccessSettings: boolean; canViewCorrectionOverview: boolean } | null,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -97,7 +97,7 @@ describe("Header", () => {
 
   it("links to the correction overview for people who correct or publish", () => {
     mocks.catalogId = "c1";
-    mocks.access = { canManageAccess: false, canViewCorrectionOverview: true };
+    mocks.access = { canAccessSettings: false, canViewCorrectionOverview: true };
     render(<Header />);
 
     expect(screen.getByTestId("header-correction-overview")).toHaveAttribute(
@@ -106,9 +106,23 @@ describe("Header", () => {
     );
   });
 
+  it("links to Manage catalog for people who can open it", () => {
+    mocks.catalogId = "c1";
+    mocks.access = { canAccessSettings: true, canViewCorrectionOverview: false };
+    const { rerender } = render(<Header />);
+    expect(screen.getByRole("link", { name: "nav.catalogSettings" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("/catalog/c1/settings")
+    );
+
+    mocks.access = { canAccessSettings: false, canViewCorrectionOverview: false };
+    rerender(<Header />);
+    expect(screen.queryByRole("link", { name: "nav.catalogSettings" })).not.toBeInTheDocument();
+  });
+
   it("keeps the correction overview from everybody else", () => {
     mocks.catalogId = "c1";
-    mocks.access = { canManageAccess: true, canViewCorrectionOverview: false };
+    mocks.access = { canAccessSettings: true, canViewCorrectionOverview: false };
     render(<Header />);
 
     expect(screen.queryByTestId("header-correction-overview")).not.toBeInTheDocument();
