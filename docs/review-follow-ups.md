@@ -1,9 +1,10 @@
 # Review Follow-ups
 
-> Last updated: 2026-12-21
+> Last updated: 2026-12-22
 
 Deferred items from a full review of the code and the interface at `e0f74f4d`.
-Each entry records when the problem happens, what it costs and the smallest fix.
+Some come from later reviews of the pull requests that followed it. Each entry
+records when the problem happens, what it costs and the smallest fix.
 None of them blocks deployment. Check that an entry is still true before working
 on it, and remove it when it ships or when the reason to defer becomes permanent.
 
@@ -23,6 +24,14 @@ rest are small and best fixed when the next change touches the same code.
 - **Player shortcuts take Space and the arrow keys away from other controls on the page.** The player listens for keys on the whole page and leaves out only text fields, sliders and a few marked buttons. On the transcript check page, Space on a focused submit button starts the audio instead of submitting, and the arrow keys on a list change the volume. In the open guide the same keys control the audio behind the dialog instead of scrolling. Ignore keys that come from `select`, `summary` and dialogs, and set `data-native-space` once on the root of the check page. (`web/src/components/player/audio-player.tsx`, `web/src/components/correction/correction-surface.tsx`)
 
 - **A download that finishes can restart audio that the browser or system had paused.** This happens when the system pauses the audio by itself, for example because headphones were unplugged or a call came in, and the download of the same recording then completes. The player switches to the local copy and calls `play()`, so sound may start from the speaker although the listener saw it paused. Clear `playIntentRef` in `handlePause` when the audio element has no error, so that resuming after a network error still works. (`web/src/components/player/audio-player.tsx`)
+
+- **The chosen playback speed goes back to 1× at the next event and after a reload.** Someone who always listens at 1.25× has to set it again for each recording. Remember the last choice on the device, as text size already does. (`web/src/components/player/audio-player.tsx`)
+
+- **Playback diagnostics open from a button that looks like the one for downloads.** The connection indicator is a full-size button next to Download, but it opens a technical panel with English labels, also in the Czech interface. Its name for screen readers includes the buffered seconds, so it keeps changing during online playback. Show the indicator as plain status and open diagnostics from a small text button below the controls. If it stays a button, use only `t("diagnostics")` as its `aria-label`. (`web/src/components/player/buffer-indicator.tsx`)
+
+- **The compact player bar can miss its moment after a jump or a rotation.** If the page jumps from above the player to below it in one step, for example with find in page, the bar does not appear, and after the same jump back it stays. This was reproduced on a small test page, not in the app. The header height is also measured only once, so on a phone with a notch the bar can appear slightly early or late after rotation. Give the observer the root margin `-${top}px 0px 100000px`, set the bar with `!entry.isIntersecting`, and create the observer again when the header height changes. (`web/src/components/player/audio-player-chrome.tsx`)
+
+- **The player can show "playing" while it stands still at the end of a segment.** It happens when End is pressed within a few milliseconds of Space, which a person is unlikely to do, but it makes `correction.spec.ts` fail now and then. Chromium sometimes never finishes the seek, and the check for the segment end is cancelled when the listener effect runs again. Pause and play recover it. Start the check again at the end of that effect when an end is set and the audio is playing; this fix has not been tried. In the test, wait until `audio.seeking` is false before the second End, which passed 80 of 80 runs. (`web/src/components/player/audio-player.tsx`, `web/tests/e2e/correction.spec.ts`)
 
 ### Downloads and offline
 
@@ -60,6 +69,14 @@ rest are small and best fixed when the next change touches the same code.
 
 - **Two quick far jumps in opposite directions can still switch following off.** In Chromium at the pixel ratio of a phone, following stopped when playback jumped far forward and far back about 150 ms later, while the first scroll was still moving. It needs a long transcript without word timings, and "Sledovat" turns following on again. The cause is not known; look at how a follow scroll that is replaced in mid-animation is told apart from the reader's. (`web/src/components/transcript/transcript-viewer-content.tsx`)
 
+- **At higher speeds the highlighted word falls behind.** The timer for the next word assumes 1×. In a simulation words were marked up to about 85 ms late at 1.5× and 125 ms at 2×, where roughly 3 to 10 % of them were never marked. `wordFollowDelay` already takes a rate and the correction editor passes it, so let the playback clock expose the player's rate and pass it here too. (`web/src/components/transcript/transcript-viewer-content.tsx`, `web/src/lib/playback-clock.ts`)
+
+- **"Zpět na přehrávání" can hide under the compact player bar.** On a phone held sideways, when the top of the transcript box is behind the bar, the button that points up is covered. This follows from the layout and was not seen on a phone. Move the button down by the height of the bar while the bar is shown. (`web/src/components/transcript/transcript-viewer-content.tsx`)
+
+- **Words look clickable when they are not.** The words and segment texts get the pointer and hover colour even without a seek handler. Every current screen passes one, so nobody sees this today. Apply those classes only when `onSeek` is set. (`web/src/components/transcript/transcript-viewer-content.tsx`)
+
+- **The transcript source menu can run off the right edge on a very narrow phone.** Seen at 320 px in Czech for an account that can choose the source; at 390 px it fits. Let the source button shrink and shorten its text. (`web/src/components/transcript/transcript-viewer.tsx`)
+
 ### Catalog and search
 
 - **[medium]** **Going back from an event returns to the top of the catalog.** When the reader comes back, the list is replaced by a short loading message, so the scroll position is lost. Pages added with "Načíst další" or "Načíst vše" are kept only while the list is open, so they are probably gone as well; that part was only read in the code. The reader has to find their place again after every event. Remember the opened event in `sessionStorage` and scroll its row into view once the list is ready, starting with the first page only. (`web/src/components/catalog/event-list.tsx`)
@@ -73,6 +90,10 @@ rest are small and best fixed when the next change touches the same code.
 - **[medium]** **Year and place filters look active during a search but are not used.** After the reader chooses a year and searches, the heading still shows the filtered count and "Vymazat filtry", but the results come from the whole catalog. The filter controls disappear, so the reader cannot see what happened. The search route already accepts years and places in `metadataFilters`, so send the chosen ones. If search is meant to cover everything, hide the count and "Vymazat filtry" while results are shown. (`web/src/components/catalog/catalog-list/hooks/use-rag-search.ts`, `web/src/components/catalog/event-list.tsx`)
 
 - **With larger text, the button that clears the filter is mostly off the screen.** With text size "Velmi velký" on a phone, the row with "Filtry", the sort button and "Vymazat" does not wrap. Only a narrow strip of "Vymazat" is visible and the page does not scroll sideways. The filter can still be cleared inside the panel. Add `flex-wrap` to that row. (`web/src/components/catalog/event-list.tsx`)
+
+- **On a tablet, filter controls stay visible around the search results.** Between 768 and 815 px results show inline, but "Filtry", the date sort, the year and place chips and the "nothing found" text belong to the hidden list, so tapping them seems to do nothing. Hide them while a search is active, under the same condition as the cards. (`web/src/components/catalog/event-list.tsx`, `web/src/components/catalog/catalog-list/catalog-list.tsx`)
+
+- **The word "Poslechnuto" can push the date and place off a phone card.** With the largest text size on a 390 px phone "Uherské Hradiště" is cut off, and with a download mark the date is cut too. Measured on a copy of the card, not on a phone. Show only the check mark on cards; screen readers already get the word from its label. (`web/src/components/catalog/event-list-results.tsx`)
 
 ### Bookmarks
 
@@ -101,6 +122,10 @@ rest are small and best fixed when the next change touches the same code.
 - **Most fields on the recording edit page are not linked to their labels.** Only title and artist have connected labels. For album, recorder, part, place, notes and the alias field a screen reader reads the value or "blank", but not what the field is. The year, month and day boxes have only a placeholder. Link the existing labels with `id` and `htmlFor`, and give each date box its own `aria-label`. (`web/src/components/metadata/metadata-editor.tsx`)
 
 - **The person search in "Udělit přístup" does not say which person is highlighted.** The arrow keys move only a visual highlight, and the field is not linked to the list or to the current option. A screen reader user presses Enter without having heard the name, although the role and the confirmation still follow. In the shared combobox, give each option an id and set `aria-label`, `aria-controls` and `aria-activedescendant` on the input. (`web/src/components/ui/combobox.tsx`)
+
+- **Every time in a transcript is a separate Tab stop.** With 300 segments it took 303 presses of Tab to get past the transcript, and entering it can scroll to the top and turn following off. Make the list one Tab stop, on the time of the playing segment or the first visible one, with Up and Down moving between times. (`web/src/components/transcript/transcript-viewer-content.tsx`)
+
+- **A focused row in the recordings table is hard to see.** When the title column is hidden, the whole row takes the keyboard focus but has no focus style of its own, and the scrolling table can cut off the browser's outline. Add an inset focus ring to that row. (`web/src/components/catalog/catalog-list/components/desktop-catalog-table-row.tsx`)
 
 ### Playback files on the server
 
@@ -140,6 +165,8 @@ rest are small and best fixed when the next change touches the same code.
 
 - **A link to a segment can cancel a tap on Back.** The check page removes `?segment=` from the address with `replaceState(null, …)`. Next then restores the current page and drops a navigation that is still loading. This was seen on the recording page, which did the same; on the check page it was only read in the code. The recording page now passes `window.history.state`, but here `null` is deliberate, because it also updates `useSearchParams`. Check what depends on that before changing it. (`web/src/components/correction/correction-surface.tsx`)
 
+- **Messages about a note that failed to send are not always right.** After "Vzít rozhodnutí zpět" the text still says "Rozhodnutí je uložené", which sounds like the opposite. When the retry fails too, the person sees the raw browser error. A screen reader hears the first failure twice, from the pop-up and from the page. Use a neutral text such as "Uloženo. Poznámku se ale nepodařilo odeslat.", pass `afterDecision` on a retry, and drop the alert role from the text on the page. (`web/src/components/correction/correction-surface.tsx`, `web/messages/cs.json`, `web/messages/en.json`)
+
 ### Screen size
 
 - **[medium]** **A small laptop with the browser zoomed in is told to use a computer.** The check needs a window of at least 1024 by 500 CSS pixels, and zooming in makes the window count as smaller, for example 125 % on a 1280x720 screen. The editor is then replaced by "Kontrola přepisu potřebuje větší obrazovku", with no mention of zoom or window size. After zooming back, the page starts on the first waiting segment and forgets what was already listened to. Let screens with a mouse through by adding `(hover: hover) and (pointer: fine)` as an alternative in the media query; phones and portrait tablets stay excluded, as ADR 0006 intends. (`web/src/components/correction/use-landscape-workspace.ts`)
@@ -150,7 +177,7 @@ rest are small and best fixed when the next change touches the same code.
 
 ### Keyboard and screen readers
 
-- **The main text editor has no name for screen readers, and the list does not announce which segment is open.** Every time a segment is selected, focus moves to a text field without a label, on a page that has a second text field for the note. In the list, the open segment is marked only by its background colour. A person using a screen reader cannot easily tell which field or segment they are in. Add an `aria-label` to the editor and `aria-current` to the selected list button. (`web/src/components/correction/correction-surface.tsx`)
+- **The list of segments does not announce which one is open.** The open segment is marked only by its background colour, so a person using a screen reader cannot easily tell where they are. Add `aria-current` to the selected list button. (`web/src/components/correction/correction-surface.tsx`)
 
 - **A focused badge of a present colleague can turn into another person's badge.** The badges above the progress bar are nested so that a newcomer later in the recording takes over the button that had keyboard focus. Pressing Enter then jumps to the newcomer's segment instead of the expected one. This is the known issue #540. Take the badges out of the Tab order with `tabIndex={-1}`, as the bar below them already does; the segment list remains the keyboard route. (`web/src/components/correction/correction-strip.tsx`)
 
@@ -366,7 +393,9 @@ rest are small and best fixed when the next change touches the same code.
 
 - **The visual check configuration uses account names that no longer exist.** It still signs in as `viewer` and `editor`, which were renamed with the current catalog roles, so it cannot start. Use the seeded names from `web/prisma/test-data.ts`. (`.claude/visual-qa.json`)
 
-- **Two web unit tests can fail by chance.** `artwork-lightbox-image.test.tsx` once left a dialog focus timer behind that ended a passing run with an uncaught error, and a language-switch case in `download-manager.test.ts` once ran into its 5 s limit on a busy machine. Both passed every repeat. Close the dialog and flush the timers at the end of the first, and give the second more time if it happens again. (`web/tests/unit/artwork-lightbox-image.test.tsx`, `web/tests/unit/download-manager.test.ts`)
+- **Three web unit tests can fail by chance.** A language-switch case in `download-manager.test.ts` and the invitation case in `admin-users-content.test.tsx` ran into their 5 s limit in CI. The second one normally needs 2.4 to 4.4 s, because it loads the users table inside the test. `artwork-lightbox-image.test.tsx` once left a dialog focus timer behind that ended a passing run with an uncaught error. All passed when repeated. Load the table before the test starts, give the language-switch case more time, and close the dialog and flush the timers at the end of the last one. (`web/tests/unit/admin-users-content.test.tsx`, `web/tests/unit/download-manager.test.ts`, `web/tests/unit/artwork-lightbox-image.test.tsx`)
+
+- **No test covers a saved correction whose note and reload both fail.** The editor must keep showing the saved text then. This was checked once in a browser, but the unit test approves unchanged text, so it would not notice the old text coming back. Add a case with an edited text. (`web/tests/unit/correction-surface.test.tsx`)
 
 ### Logs
 
