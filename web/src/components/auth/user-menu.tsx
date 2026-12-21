@@ -33,17 +33,17 @@ import { InstallMenuItem } from "@/components/user-menu/install-menu-item";
  */
 function MobileOnlyCatalogSettings({
   effectiveGroupId,
-  canManageAccess,
+  canAccessSettings,
 }: {
   effectiveGroupId: string | null;
-  canManageAccess: boolean;
+  canAccessSettings: boolean;
 }) {
   const t = useTranslations();
   const { renderMode } = useResponsiveMenu();
   const catalogSettingsHref = useReturnHref(`/catalog/${effectiveGroupId}/settings`);
 
   // Only show on mobile
-  if (renderMode !== "mobile" || !effectiveGroupId || !canManageAccess) {
+  if (renderMode !== "mobile" || !effectiveGroupId || !canAccessSettings) {
     return null;
   }
 
@@ -160,7 +160,7 @@ export function UserMenu() {
         {/* Catalog Settings - mobile only */}
         <MobileOnlyCatalogSettings
           effectiveGroupId={effectiveCatalogId}
-          canManageAccess={catalogAccess?.canManageAccess ?? false}
+          canAccessSettings={catalogAccess?.canAccessSettings ?? false}
         />
 
         {/* Admin section */}

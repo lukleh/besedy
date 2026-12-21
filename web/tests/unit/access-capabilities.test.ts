@@ -123,7 +123,6 @@ describe("access capabilities", () => {
       canBatchEditMetadata: false,
       canManageLookups: false,
       canManageAccess: false,
-      canAccessSettings: false,
       canManageCatalogConfiguration: false,
       // read_transcripts and search_transcripts both come with the reader bundle.
       canUseRagSearch: true,
@@ -159,7 +158,6 @@ describe("access capabilities", () => {
       catalogGrant: grantForRole("host"),
       isCatalogAdmin: false,
       canManageAccess: true,
-      canAccessSettings: true,
       canManageCatalogConfiguration: false,
       // Host is reader-plus-manage_access; the editorial permissions belong
       // to the curator instead.
@@ -207,7 +205,6 @@ describe("access capabilities", () => {
       canManageEventSources: true,
       // The editorial role does not manage who else has access.
       canManageAccess: false,
-      canAccessSettings: false,
     });
     expect(prisma.catalogAccess.findFirst).not.toHaveBeenCalled();
   });
@@ -229,7 +226,6 @@ describe("access capabilities", () => {
       catalogGrant: null,
       isCatalogAdmin: true,
       canManageAccess: true,
-      canAccessSettings: true,
       canManageCatalogConfiguration: true,
     });
   });
@@ -254,7 +250,6 @@ describe("access capabilities", () => {
       canEditMetadata: false,
       canBatchEditMetadata: false,
       canManageAccess: false,
-      canAccessSettings: false,
       canManageCatalogConfiguration: false,
       canUseRagSearch: false,
     });

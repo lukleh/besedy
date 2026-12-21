@@ -1,0 +1,106 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import messages from "../../messages/en.json";
+import { EventEditor } from "@/components/catalog/event-editor";
+import { fetchJson } from "@/lib/api/fetch-json";
+
+const toast = vi.hoisted(() => vi.fn());
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
+vi.mock("@/components/catalog/unassigned-recordings-table", () => ({
+  UnassignedRecordingsTable: () => null,
+}));
+vi.mock("@/lib/api/fetch-json", () => ({ fetchJson: vi.fn() }));
+
+const EVENT_PATH = "/api/catalogs/c1/events/7";
+
+/** Requests that change the event, as [method, body]. */
+function changes() {
+  return vi
+    .mocked(fetchJson)
+    .mock.calls.filter(([url, init]) => url === EVENT_PATH && init?.method)
+    .map(([, init]) => [init!.method, init!.body && JSON.parse(String(init!.body))]);
+}
+
+async function openEditor(state: { released: boolean; releaseNotifies: boolean }) {
+  vi.mocked(fetchJson).mockImplementation(async (url) => {
+    if (url === EVENT_PATH) {
+      return {
+        id: 7,
+        workflowGroupId: "c1",
+        title: "Evening talk",
+        location: { id: 1, name: "Praha" },
+        dateYear: 2024,
+        dateMonth: null,
+        dateDay: null,
+        sessionIndex: 1,
+        sessionOrdinal: 1,
+        sessionCount: 1,
+        description: null,
+        canRelease: true,
+        recordings: [],
+        ...state,
+      };
+    }
+    return String(url).includes("unassigned") ? { entries: [], pagination: { total: 0 } } : [];
+  });
+  render(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <EventEditor catalogId="c1" eventId={7} />
+      </QueryClientProvider>
+    </NextIntlClientProvider>
+  );
+  await screen.findByRole("heading", { name: "Evening talk" });
+}
+
+const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const clickInDialog = (name: string) =>
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name }));
+
+describe("EventEditor", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("deletes only after the question is confirmed", async () => {
+    await openEditor({ released: true, releaseNotifies: false });
+
+    click("Delete");
+    clickInDialog("Cancel");
+    expect(changes()).toEqual([]);
+
+    click("Delete");
+    clickInDialog("Delete");
+    await waitFor(() => expect(changes()).toEqual([["DELETE", undefined]]));
+  });
+
+  it("asks before the first release and says it was released", async () => {
+    await openEditor({ released: false, releaseNotifies: true });
+
+    click("Release");
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(
+      "Listeners will see it and be notified."
+    );
+    expect(changes()).toEqual([]);
+
+    clickInDialog("Release");
+    await waitFor(() => expect(changes()).toEqual([["PATCH", { released: true }]]));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ title: "Event released" }));
+  });
+
+  it.each([
+    ["Release", { released: false, releaseNotifies: false }, "Event released"],
+    ["Unrelease", { released: true, releaseNotifies: false }, "Event unreleased"],
+  ])("does not ask again on %s of an already announced event", async (button, state, message) => {
+    await openEditor(state);
+
+    click(button);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(changes()).toEqual([["PATCH", { released: !state.released }]]));
+    await waitFor(() => expect(toast).toHaveBeenCalledWith({ title: message }));
+  });
+});
