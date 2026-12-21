@@ -91,7 +91,7 @@
     "next": "^16.4.6",
     "next-intl": "^4.13.4",
     "next-themes": "^0.4.6",
-    "papaparse": "^5.5.4",
+    "papaparse": "^5.7.2",
     "pg": "^8.22.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
@@ -148,7 +148,7 @@
     "deepmerge-ts": "8.0.2",
     "effect": "3.22.5",
     "find-my-way": "9.7.0",
-    "mysql2": "3.24.2",
+    "mysql2": "3.27.0",
     "postcss": "8.5.23",
     "sharp": "$sharp",
     "valibot": "1.4.2"
