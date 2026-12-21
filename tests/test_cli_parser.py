@@ -452,8 +452,6 @@ class TestFindDuplicatesCommand:
         args = parser.parse_args(["find-duplicates"])
         assert args.command == "find-duplicates"
         assert args.directory is None
-        assert args.delete is False
-        assert args.dry_run is False
 
     def test_accepts_directory_arg(self, parser):
         """Find-duplicates accepts directory positional argument."""
@@ -464,17 +462,6 @@ class TestFindDuplicatesCommand:
         """Find-duplicates accepts --catalog option."""
         args = parser.parse_args(["find-duplicates", "--catalog", "my.csv"])
         assert args.catalog == Path("my.csv")
-
-    def test_delete_flag(self, parser):
-        """Find-duplicates accepts --delete flag."""
-        args = parser.parse_args(["find-duplicates", "--delete"])
-        assert args.delete is True
-
-    def test_dry_run_flag(self, parser):
-        """Find-duplicates accepts --dry-run flag."""
-        args = parser.parse_args(["find-duplicates", "--delete", "--dry-run"])
-        assert args.dry_run is True
-        assert args.delete is True
 
     def test_output_option(self, parser):
         """Find-duplicates accepts --output option."""

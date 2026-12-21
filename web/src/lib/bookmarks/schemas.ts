@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PLAY_PARAM } from "@/lib/navigation/back-to";
 
 /** Longest comment a listener can attach to a bookmark. */
 export const BOOKMARK_COMMENT_MAX_LENGTH = 2000;
@@ -114,5 +115,5 @@ export function buildBookmarkRecordingPath(recording: BookmarkRecording): string
 
 /** That page, starting playback at the bookmark. */
 export function buildBookmarkHref(recording: BookmarkRecording, positionSec: number): string {
-  return `${buildBookmarkRecordingPath(recording)}?seek=${Math.floor(positionSec)}`;
+  return `${buildBookmarkRecordingPath(recording)}?seek=${Math.floor(positionSec)}&${PLAY_PARAM}=1`;
 }

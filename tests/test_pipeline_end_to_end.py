@@ -225,7 +225,7 @@ def _rows(path: Path) -> list[dict[str, str]]:
 
 
 def test_catalog_create_then_run_pipeline_produces_what_the_web_reads(
-    pipeline_env, require_ffmpeg
+    pipeline_env, require_ffmpeg, capsys
 ) -> None:  # type: ignore[no-untyped-def]
     tmp_path, text_root, _audio_root, backends = pipeline_env
     sources = tmp_path / "sources"
@@ -280,6 +280,10 @@ def test_catalog_create_then_run_pipeline_produces_what_the_web_reads(
         assert speakers.is_file()
 
     assert backends.calls == ["faster-whisper", "pyannote", "pyannote", "cluster-speakers"]
+
+    # The integrity check reads what the pipeline wrote and finds it complete.
+    assert catalog_cli.main(["check", "--csv", str(catalog_csv)]) == 0
+    assert "Pipeline incomplete" not in capsys.readouterr().out
 
 
 def test_pipeline_remeasures_incomplete_loudness_before_transcription(

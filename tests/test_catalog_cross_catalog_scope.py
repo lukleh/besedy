@@ -20,7 +20,7 @@ from besedy.commands.catalog import pipeline
 from besedy.commands.catalog import stage as stage_command
 from besedy.commands.catalog.clean import handle_clean
 from besedy.commands.catalog.csv_utils import resolve_catalog_csv
-from besedy.lib.catalog import remover
+from besedy.lib.catalog import manager, remover
 
 OLD = "20260101_120000"
 NEW = "20260301_120000"
@@ -141,6 +141,29 @@ def _clean_args(csv_path: Path | None, **overrides) -> argparse.Namespace:  # ty
 # --- clean ----------------------------------------------------------------------
 
 
+def _list_moved_source(
+    layout: Layout, monkeypatch: pytest.MonkeyPatch, audio_hash: str | None
+) -> Path:
+    """Rename GONE's folder, as `catalog add` records it; the file hashes to ``audio_hash``."""
+    original = layout.media / "before" / "talk.mp3"
+    moved = _touch(layout.media / "after" / "talk.mp3")
+    _write_csv(
+        layout.old.catalog,
+        ["Hash", "Full Path"],
+        [
+            {"Hash": GONE, "Full Path": str(original)},
+            {"Hash": KEEP, "Full Path": str(layout.source(KEEP))},
+        ],
+    )
+    _write_csv(
+        layout.old.csv("_duplicates"),
+        ["Hash", "Original Path", "Duplicate Path"],
+        [{"Hash": GONE, "Original Path": str(original), "Duplicate Path": str(moved)}],
+    )
+    monkeypatch.setattr(manager, "audio_content_sha256sum", lambda _path: audio_hash)
+    return moved
+
+
 def test_clean_on_an_older_catalog_leaves_the_latest_catalog_alone(
     layout: Layout, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -205,6 +228,73 @@ def test_clean_keeps_a_staged_file_another_catalog_still_lists(
 
     assert shared.is_file()
     assert GONE not in _hashes(layout.old.csv("_loudness_normalized"))
+
+
+@pytest.mark.parametrize("audio_hash", [GONE, None], ids=["same audio", "undecodable"])
+@pytest.mark.parametrize("output_format", ["json", "text"])
+def test_clean_keeps_a_recording_whose_source_was_moved(
+    layout: Layout,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    audio_hash: str | None,
+    output_format: str,
+) -> None:
+    """`catalog add` lists the moved file as a duplicate of the path that is gone."""
+    moved = _list_moved_source(layout, monkeypatch, audio_hash)
+    before = {suffix: layout.old.csv(suffix).read_bytes() for suffix in SUFFIXES}
+
+    # Without --force: a moved folder is not an unmounted drive.
+    args = _clean_args(layout.old.catalog, force=False, format=output_format)
+    assert handle_clean(args) == 0
+    output = capsys.readouterr().out
+
+    if output_format == "json":
+        result = json.loads(output)["result"]
+        assert result["status"] == "no_missing"
+        assert result["kept_duplicates"] == {GONE: str(moved)}
+    else:
+        assert str(moved) in output
+    assert layout.old.staged[GONE].is_file()
+    assert layout.old.transcript_dirs[GONE].is_dir()
+    assert {suffix: layout.old.csv(suffix).read_bytes() for suffix in SUFFIXES} == before
+
+
+@pytest.mark.parametrize("reused", [False, True], ids=["also gone", "holds other audio"])
+def test_clean_removes_a_recording_whose_duplicate_no_longer_holds_its_audio(
+    layout: Layout,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    reused: bool,
+) -> None:
+    moved = _list_moved_source(layout, monkeypatch, NEW_ONLY)
+    if not reused:
+        moved.unlink()
+
+    assert handle_clean(_clean_args(layout.old.catalog)) == 0
+    result = json.loads(capsys.readouterr().out)["result"]
+
+    assert result["hashes_removed"] == 1
+    assert result["kept_duplicates"] == {}
+    assert not layout.old.transcript_dirs[GONE].exists()
+
+
+def test_clean_counts_kept_recordings_as_signs_of_an_unmounted_drive(
+    layout: Layout, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GONE has a copy elsewhere, NEW_ONLY is only on the absent drive, KEEP was deleted."""
+    _list_moved_source(layout, monkeypatch, GONE)
+    with layout.old.catalog.open("a", encoding="utf-8") as handle:
+        handle.write(f"{NEW_ONLY},{layout.media / 'before' / 'other.mp3'}\n")
+    layout.source(KEEP).unlink()
+    before = layout.old.catalog.read_bytes()
+
+    assert handle_clean(_clean_args(layout.old.catalog, force=False)) == 1
+    result = json.loads(capsys.readouterr().out)["result"]
+
+    assert result["error"] == "potential_mount_issue"
+    assert layout.old.staged[KEEP].is_file()
+    assert layout.old.transcript_dirs[KEEP].is_dir()
+    assert layout.old.catalog.read_bytes() == before
 
 
 def test_clean_rejects_a_normalized_manifest_from_another_catalog(
