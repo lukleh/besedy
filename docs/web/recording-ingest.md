@@ -449,8 +449,9 @@ attempt's result and syncs the catalog.
 - `run-pipeline` processes every pending row of the catalog, so an ingest can
   also finish work left over from manual runs. This is intentional. An older
   row that cannot be processed (missing source, undecodable file, unreadable
-  transcript) is skipped and makes `run-pipeline` exit 2; it does not fail
-  later uploads. Its step output names the row; fix or `catalog remove` it.
+  transcript, a recording Gemini cannot transcribe) is skipped and makes
+  `run-pipeline` exit 2; it does not fail later uploads. Its step output names
+  the row; fix or `catalog remove` it.
 - Production preflight adds: `UPLOADS_DIR`, `UPLOADS_GID` and
   `BESEDY_PATH_MAPPINGS` in the web env file; a group-owned mode-`2770` uploads
   root; `uploads_dir` in the host toml; the `PREFECT_INGEST_*` entries in
