@@ -27,6 +27,7 @@ import { recordingDateParts } from "@/lib/date-utils";
 import type { CatalogEntryWithPermissions } from "@/types/catalog";
 import { recordingEntryQueryOptions } from "@/hooks/use-recording-entry";
 import { CorrectionConsentCard, useContributorConsent } from "./correction-consent-card";
+import { CorrectionLoadError } from "./correction-load-error";
 import { CorrectionSurface } from "./correction-surface";
 import { useLandscapeWorkspace } from "./use-landscape-workspace";
 import {
@@ -358,6 +359,9 @@ export function CorrectionWorkspace({
       </header>
 
       {stateQuery.isLoading && <Skeleton className="h-64 w-full" />}
+      {stateQuery.isError && !state && (
+        <CorrectionLoadError message={t("loadFailed")} onRetry={() => void stateQuery.refetch()} />
+      )}
 
       {state && !state.workspace && !state.canStart && (
         <div className="rounded-lg border bg-muted/50 p-6">

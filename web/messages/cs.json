@@ -512,6 +512,7 @@
       "OTHER": "Něco jiného",
       "EXCLUDE_FROM_TRAINING": "Nepoužít k trénování"
     },
+    "loadFailed": "Kontrolu přepisu se nepodařilo načíst. Zkuste to znovu.",
     "consentLoadFailed": "Nepodařilo se ověřit souhlas s použitím oprav. Bez něj nelze opravovat.",
     "consentRetry": "Zkusit znovu",
     "approve": "Odeslat",
