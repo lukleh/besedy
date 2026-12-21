@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useSession } from '@/contexts/session-context';
 import { useLocale, useTranslations } from 'next-intl';
 import {
   AlertCircle,
@@ -55,9 +56,9 @@ function durationSeconds(durationHms: string | null): number | null {
 }
 
 /** Listening progress saved on this device for a downloaded recording. */
-function localPlaybackSummary(record: DownloadRecord) {
-  const completed = isPlaybackCompleted(record.hash);
-  const positionSec = getSavedPlaybackPosition(record.hash) ?? 0;
+function localPlaybackSummary(record: DownloadRecord, owner: string | null) {
+  const completed = isPlaybackCompleted(owner, record.hash);
+  const positionSec = getSavedPlaybackPosition(owner, record.hash) ?? 0;
   if (!completed && positionSec <= 0) return null;
   return summarizePlaybackProgress(
     {
@@ -273,6 +274,7 @@ interface DownloadCardProps {
 }
 
 function DownloadCard({ record, isActive, locale, href }: DownloadCardProps) {
+  const { session } = useSession();
   const t = useTranslations('downloads');
   const event = record.event;
   const recording = record.recording;
@@ -289,7 +291,7 @@ function DownloadCard({ record, isActive, locale, href }: DownloadCardProps) {
         : formatPartialDate(dateYear, dateMonth, dateDay, locale) ||
           String(dateYear);
   const playback =
-    record.status === 'complete' ? localPlaybackSummary(record) : null;
+    record.status === 'complete' ? localPlaybackSummary(record, session?.user?.id ?? record.userId) : null;
 
   const title = event
     ? [formattedDate, event.locationName].filter(Boolean).join(' · ') ||

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } from "vitest";
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { render, act, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { AudioPlayer } from "@/components/player/audio-player";
@@ -73,6 +73,7 @@ function playerElement(options: RenderPlayerOptions = {}) {
       <AudioPlayer
         src={src}
         recordingHash={recordingHash}
+        progressOwnerId="u1"
         seekTo={seekTo}
         seekKey={seekKey}
         playbackEnd={playbackEnd}
@@ -1764,7 +1765,7 @@ describe("AudioPlayer lifecycle resume", () => {
 
     await act(async () => {});
 
-    localStorage.setItem(`besedy-playback-${hash}`, "47");
+    localStorage.setItem(`besedy-playback-position:u1:${hash}`, "47");
     mockReadyState(audio, 1);
     Object.defineProperty(audio, "duration", { value: 100, configurable: true });
     mockPaused(audio, true);
@@ -1794,7 +1795,7 @@ describe("AudioPlayer lifecycle resume", () => {
 
     await act(async () => {});
 
-    localStorage.setItem(`besedy-playback-${hash}`, "47");
+    localStorage.setItem(`besedy-playback-position:u1:${hash}`, "47");
     mockReadyState(audio, 1);
     Object.defineProperty(audio, "duration", { value: 100, configurable: true });
     mockPaused(audio, true);
@@ -1912,7 +1913,8 @@ describe("AudioPlayer sleep timer", () => {
   type Timer = NonNullable<ReturnType<typeof useSleepTimer>>;
 
   function SleepTimerProbe({ timerRef }: { timerRef: { current: Timer | null } }) {
-    timerRef.current = useSleepTimer();
+    const timer = useSleepTimer();
+    useEffect(() => { timerRef.current = timer; }, [timer, timerRef]);
     return null;
   }
 

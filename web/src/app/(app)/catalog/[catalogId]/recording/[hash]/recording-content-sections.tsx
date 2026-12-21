@@ -78,6 +78,7 @@ interface RecordingAudioSectionProps {
   onPlayingChange: (playing: boolean) => void;
   onSeek: (time: number) => void;
   playerRef: Ref<AudioPlayerHandle>;
+  progressOwnerId: string | null;
   permissions: RecordingPermissions;
   recording: CatalogEntryResponse;
   seekRequest?: RecordingSeekRequest;
@@ -253,6 +254,7 @@ export function RecordingAudioSection({
   onPlayingChange,
   onSeek,
   playerRef,
+  progressOwnerId,
   permissions,
   recording,
   seekRequest,
@@ -267,6 +269,7 @@ export function RecordingAudioSection({
 
       <AudioPlayer
         ref={playerRef}
+        progressOwnerId={progressOwnerId}
         src={audioUrl}
         recordingHash={hash}
         catalogId={catalogId}

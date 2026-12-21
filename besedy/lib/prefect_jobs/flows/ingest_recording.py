@@ -38,6 +38,7 @@ from besedy.core.paths import (
     resolve_uploads_root,
     sanitize_component,
 )
+from besedy.lib.audio.archive_outputs import archive_outputs_present
 from besedy.lib.catalog.manager import (
     audio_content_sha256sum,
     collect_hashes,
@@ -162,6 +163,17 @@ def catalog_hashes(catalog_csv: Path) -> set[str]:
     columns, rows = load_csv(catalog_csv, encoding="utf-8")
     hash_column = resolve_hash_column(columns, catalog_csv)
     return {value.lower() for value in collect_hashes(rows, hash_column=hash_column)}
+
+
+def catalog_sources(catalog_csv: Path, audio_hash: str) -> list[Path]:
+    """Read every primary row for one decoded recording under the ingest lock."""
+    columns, rows = load_csv(catalog_csv, encoding="utf-8")
+    hash_column = resolve_hash_column(columns, catalog_csv)
+    return [
+        Path((row.get("Full Path") or "").strip()).expanduser()
+        for row in rows
+        if (row.get(hash_column) or "").strip().lower() == audio_hash
+    ]
 
 
 def accepted_filename(original_filename: str, source: Path) -> str:
@@ -417,13 +429,16 @@ def run_pipeline(catalog_csv: str, intake_id: str, audio_hash: str) -> None:
 def upload_missing_outputs(catalog_csv: Path, audio_hash: str) -> list[str]:
     """Describe what run-pipeline did not produce for the upload; empty if nothing.
 
-    The archived manifest (``<catalog>_loudness_archived.csv``) lists only the
-    rows archive actually encoded, so a row there is the upload's playback copy.
+    A stale manifest row can outlive a missing playback file after a failed repair.
     """
     missing = [str(path) for path in missing_pipeline_transcripts(catalog_csv, audio_hash)]
     archived_csv = catalog_csv.with_name(f"{catalog_csv.stem}_loudness_archived.csv")
-    if not archived_csv.is_file() or audio_hash.lower() not in catalog_hashes(archived_csv):
-        missing.append(f"the archived copy (no row in {archived_csv.name})")
+    rows = load_csv(archived_csv, encoding="utf-8")[1] if archived_csv.is_file() else []
+    if not any(
+        row.get("Hash", "").lower() == audio_hash.lower() and archive_outputs_present(row)
+        for row in rows
+    ):
+        missing.append(f"the archived copy (missing or invalid in {archived_csv.name})")
     return missing
 
 
@@ -489,8 +504,17 @@ def ingest_recording_flow(
                 # an existing duplicate. Preserve it in failure reports so a
                 # partial catalog add can be cleaned up safely.
                 audio_hash = decoded_hash
-                accept_file(source, str(paths.accepted_dir), original_filename, audio_hash)
+                accepted = accept_file(
+                    source, str(paths.accepted_dir), original_filename, audio_hash
+                )
                 catalog_add(str(paths.accepted_dir), str(paths.catalog_csv), paths.intake_id)
+                # catalog add can succeed without inserting a primary row,
+                # for example when a separate CLI scan wins during decoding.
+                if catalog_sources(paths.catalog_csv, audio_hash) != [Path(accepted).resolve()]:
+                    raise IngestFlowError(
+                        "Catalog add did not register the accepted upload as its primary source.",
+                        error_code="catalog_add_failed",
+                    )
                 run_pipeline(str(paths.catalog_csv), paths.intake_id, audio_hash)
                 outcome = {
                     "status": IngestCompletionStatus.SUCCEEDED.value,

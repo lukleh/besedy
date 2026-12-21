@@ -67,6 +67,7 @@ export function AudioPlayer({
   ref,
   src,
   recordingHash,
+  progressOwnerId = null,
   catalogId,
   downloadEventId,
   onTimeUpdate,
@@ -210,7 +211,7 @@ export function AudioPlayer({
     // for the whole recording may belong to an unrelated passage.
     const savedPosition = rangeStart !== undefined && rangeEnd !== undefined
       ? Math.max(rangeStart, Math.min(rangeEnd, lastTimeRef.current))
-      : getSavedPlaybackPosition(hash);
+      : getSavedPlaybackPosition(progressOwnerId, hash);
     if (!savedPosition || savedPosition <= 0) {
       return;
     }
@@ -233,7 +234,7 @@ export function AudioPlayer({
       'Queued saved position after resume',
       `To ${savedPosition.toFixed(1)}s`,
     );
-  }, [hash, rangeStart, rangeEnd, onTimeUpdate, logDebugEvent, setCurrentTime]);
+  }, [hash, progressOwnerId, rangeStart, rangeEnd, onTimeUpdate, logDebugEvent, setCurrentTime]);
 
   useEffect(() => {
     const handlePageShow = () => {

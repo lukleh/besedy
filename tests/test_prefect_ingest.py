@@ -98,7 +98,7 @@ class FakePrefectClient:
         return SimpleNamespace(status="ACCEPT")
 
 
-def _write_catalog(path: Path, hashes: list[str]) -> None:
+def _write_catalog(path: Path, hashes: list[str], *, root: Path = Path("/media")) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
@@ -108,8 +108,8 @@ def _write_catalog(path: Path, hashes: list[str]) -> None:
                 [
                     value,
                     "pcm-s16le-16000hz-mono-sha256-v1",
-                    f"/media/{value[:8]}.mp3",
-                    "/media",
+                    str(root / f"{value[:8]}.mp3"),
+                    str(root),
                     "2026-01-01T00:00:00Z",
                 ]
             )
@@ -409,6 +409,15 @@ def test_progress_reporter_turns_off_without_client_configuration(monkeypatch) -
 # --- flow ---------------------------------------------------------------------
 
 
+def _record_primary(paths: ingest_module.IngestPaths, audio_hash: str) -> None:
+    (source,) = paths.accepted_dir.glob("*.mp3")
+    with paths.catalog_csv.open("a", newline="", encoding="utf-8") as handle:
+        csv.writer(handle).writerow([
+            audio_hash, "pcm-s16le-16000hz-mono-sha256-v1",
+            str(source.resolve()), str(paths.accepted_dir), "2026-01-01T00:00:00Z",
+        ])
+
+
 def _run_flow(  # type: ignore[no-untyped-def]
     monkeypatch,
     paths: ingest_module.IngestPaths,
@@ -416,6 +425,7 @@ def _run_flow(  # type: ignore[no-untyped-def]
     audio_hash: str,
     progress=None,
     pipeline_exit: int = 0,
+    on_add=_record_primary,
 ):
     cli_calls: list[list[str]] = []
     reports: list[tuple[str, dict[str, object]]] = []
@@ -423,6 +433,8 @@ def _run_flow(  # type: ignore[no-untyped-def]
 
     def fake_cli(args, *, stage, **_k):  # type: ignore[no-untyped-def]
         cli_calls.append([stage, *args])
+        if stage == "catalog_add":
+            on_add(paths, audio_hash)
         if stage == "run_pipeline" and pipeline_exit:
             raise ingest_module.IngestFlowError(
                 f"run_pipeline exited with code {pipeline_exit}.",
@@ -504,6 +516,21 @@ def test_duplicate_failure_never_marks_the_existing_hash_as_owned(
     ]
 
 
+@pytest.mark.parametrize("other_writer_won", [True, False])
+def test_ingest_requires_own_primary_after_successful_add(
+    tmp_path, monkeypatch, other_writer_won
+):
+    paths = _layout(tmp_path, hashes=[])
+
+    def simulate_add(paths, audio_hash):
+        if other_writer_won:
+            _write_catalog(paths.catalog_csv, [audio_hash], root=tmp_path / "other")
+
+    monkeypatch.setattr(ingest_module, "run_pipeline", lambda *args: pytest.fail("wrong source"))
+    with pytest.raises(ingest_module.IngestFlowError, match="primary source"):
+        _run_flow(monkeypatch, paths, audio_hash=NEW_HASH, on_add=simulate_add)
+
+
 def test_flow_accepts_new_recording_and_runs_cli(monkeypatch, tmp_path: Path) -> None:
     paths = _layout(tmp_path, hashes=[KNOWN_HASH])
 
@@ -532,7 +559,21 @@ def test_flow_accepts_new_recording_and_runs_cli(monkeypatch, tmp_path: Path) ->
 
 def _write_archived(paths: ingest_module.IngestPaths, hashes: list[str]) -> None:
     archived = paths.catalog_csv.with_name(f"{paths.catalog_csv.stem}_loudness_archived.csv")
-    _write_catalog(archived, hashes)
+    with archived.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["Hash", "Format", "Compressed Path", "Compressed Size (bytes)"])
+        for digest in hashes:
+            path = archived.with_name(f"{digest}.webm")
+            size = path.write_bytes(b"\x1aE\xdf\xa3fixture")
+            writer.writerow([digest, "opus", str(path), size])
+
+
+def test_upload_requires_playback_file_even_with_archive_row(monkeypatch, tmp_path):
+    paths = _layout(tmp_path, hashes=[KNOWN_HASH])
+    _write_archived(paths, [NEW_HASH])
+    paths.catalog_csv.with_name(f"{NEW_HASH}.webm").unlink()
+    monkeypatch.setattr(ingest_module, "missing_pipeline_transcripts", lambda *_a: [])
+    assert ingest_module.upload_missing_outputs(paths.catalog_csv, NEW_HASH)
 
 
 def test_flow_succeeds_when_only_other_rows_were_skipped(monkeypatch, tmp_path: Path) -> None:
@@ -671,7 +712,12 @@ def test_flow_carries_outcome_when_final_report_cannot_be_delivered(
     paths = _layout(tmp_path, hashes=[])
     monkeypatch.setattr(ingest_module, "resolve_ingest_paths", lambda *_a, **_k: paths)
     monkeypatch.setattr(ingest_module, "audio_content_sha256sum", lambda _path: NEW_HASH)
-    monkeypatch.setattr(ingest_module, "run_catalog_cli", lambda *a, **k: None)
+
+    def fake_cli(args, *, stage, **kwargs):
+        if stage == "catalog_add":
+            _record_primary(paths, NEW_HASH)
+
+    monkeypatch.setattr(ingest_module, "run_catalog_cli", fake_cli)
 
     def unreachable(*, intake_id, report):  # type: ignore[no-untyped-def]
         raise IngestClientError("web down", status_code=502)
@@ -785,6 +831,55 @@ def test_service_submits_removal_on_the_ingest_pool(tmp_path: Path) -> None:
     }
 
 
+def _owned_removal_layout(tmp_path: Path) -> ingest_module.IngestPaths:
+    paths = _layout(tmp_path, hashes=[])
+    _write_catalog(paths.catalog_csv, [NEW_HASH], root=paths.accepted_dir)
+    return paths
+
+
+def test_removing_failed_intake_cannot_delete_successful_retry(monkeypatch, tmp_path: Path) -> None:
+    from besedy.lib.prefect_jobs.flows import remove_recording as remove_module
+
+    paths = _layout(tmp_path, hashes=[])
+    retry = paths.accepted_dir.parent / "another-intake"
+    retry.mkdir(parents=True)
+    source = retry / f"{NEW_HASH[:8]}.mp3"
+    source.write_bytes(b"retry")
+    sidecar = Path(f"{source}.audiohash")
+    sidecar.write_text(NEW_HASH)
+    _write_catalog(paths.catalog_csv, [NEW_HASH], root=retry)
+    original = paths.catalog_csv.read_bytes()
+    reports: list[dict[str, object]] = []
+    monkeypatch.setattr(remove_module, "resolve_ingest_paths", lambda *_a: paths)
+    monkeypatch.setattr(
+        remove_module, "run_catalog_cli", lambda *_a, **_k: pytest.fail("unsafe removal")
+    )
+    monkeypatch.setattr(
+        ingest_module,
+        "build_besedy_ingest_client_from_env",
+        lambda: SimpleNamespace(
+            report_completion=lambda *, intake_id, report: reports.append(report.to_payload())
+        ),
+    )
+    with pytest.raises(remove_module.IngestFlowError, match="does not belong"):
+        remove_module.remove_recording_flow(
+            catalog_id=CATALOG_ID, intake_id=INTAKE_ID, audio_hash=NEW_HASH
+        )
+    assert [(r["status"], r["errorCode"]) for r in reports] == [
+        ("FAILED", "removal_owner_mismatch")
+    ]
+    assert paths.catalog_csv.read_bytes() == original
+    assert source.read_bytes() == b"retry"
+    assert sidecar.read_text() == NEW_HASH
+
+
+def test_removal_retry_after_primary_row_already_deleted(monkeypatch, tmp_path: Path) -> None:
+    paths = _layout(tmp_path, hashes=[])
+    result, _, reports = _run_removal_flow(monkeypatch, paths)
+    assert result["status"] == "REMOVED"
+    assert reports == [result]
+
+
 def _run_removal_flow(  # type: ignore[no-untyped-def]
     monkeypatch, paths, *, refresh_error: str | None = None, refresh_return_code: int | None = None
 ):
@@ -823,7 +918,7 @@ def _run_removal_flow(  # type: ignore[no-untyped-def]
 def test_removal_flow_runs_remove_then_pipeline_and_reports_removed(
     monkeypatch, tmp_path: Path
 ) -> None:
-    paths = _layout(tmp_path, hashes=[NEW_HASH])
+    paths = _owned_removal_layout(tmp_path)
     paths.accepted_dir.mkdir(parents=True)
     (paths.accepted_dir / "talk.mp3").write_bytes(b"x")
 
@@ -858,7 +953,7 @@ def test_removal_flow_runs_remove_then_pipeline_and_reports_removed(
 def test_removal_flow_reports_removed_with_warning_when_refresh_fails(
     monkeypatch, tmp_path: Path
 ) -> None:
-    paths = _layout(tmp_path, hashes=[NEW_HASH])
+    paths = _owned_removal_layout(tmp_path)
 
     result, _cli_calls, reports = _run_removal_flow(
         monkeypatch, paths, refresh_error="run_pipeline exited with code 1"
@@ -873,7 +968,7 @@ def test_removal_flow_reports_removed_with_warning_when_refresh_fails(
 def test_removal_flow_does_not_warn_when_the_refresh_only_skipped_other_rows(
     monkeypatch, tmp_path: Path
 ) -> None:
-    paths = _layout(tmp_path, hashes=[NEW_HASH])
+    paths = _owned_removal_layout(tmp_path)
 
     result, _cli_calls, reports = _run_removal_flow(
         monkeypatch,
@@ -888,7 +983,7 @@ def test_removal_flow_does_not_warn_when_the_refresh_only_skipped_other_rows(
 
 
 def test_removal_flow_truncates_refresh_warning(monkeypatch, tmp_path: Path) -> None:
-    paths = _layout(tmp_path, hashes=[NEW_HASH])
+    paths = _owned_removal_layout(tmp_path)
 
     result, _cli_calls, reports = _run_removal_flow(
         monkeypatch,
@@ -906,7 +1001,7 @@ def test_removal_flow_reports_failure_when_remove_command_fails(
 ) -> None:
     from besedy.lib.prefect_jobs.flows import remove_recording as remove_module
 
-    paths = _layout(tmp_path, hashes=[NEW_HASH])
+    paths = _owned_removal_layout(tmp_path)
     reports: list[dict[str, object]] = []
 
     def failing_cli(args, *, stage, **_k):  # type: ignore[no-untyped-def]

@@ -40,7 +40,7 @@ def test_production_recipes_do_not_require_removed_scanner_secret() -> None:
 def test_web_only_production_deploys_do_not_start_or_recreate_dependencies() -> None:
     justfile = JUSTFILE.read_text(encoding="utf-8")
 
-    assert "{{ prod_compose }} up -d --no-deps --no-build --remove-orphans web" in justfile
+    assert "{{ prod_compose }} up -d --no-deps --no-build --remove-orphans --wait web" in justfile
     assert "{{ prod_compose }} up -d --no-recreate --remove-orphans" in justfile
 
 
@@ -425,3 +425,46 @@ def test_rollback_restarts_the_exact_jobs_image() -> None:
     justfile = JUSTFILE.read_text(encoding="utf-8")
 
     assert 'BESEDY_JOBS_IMAGE="besedy-jobs:$commit" just jobs-prod-start' in justfile
+
+
+def test_web_health_gates_deploy_logging_and_rollback_jobs() -> None:
+    recipes = JUSTFILE.read_text(encoding="utf-8")
+    apply = recipes.split("\nprod-apply:", 1)[1].split("\nprod-deploy:", 1)[0]
+    rollback = recipes.split("\n_prod-rollback commit backup:", 1)[1]
+    assert apply.index("--wait web") < apply.index("INSERT INTO web_deploy_log")
+    assert rollback.index("--wait web") < rollback.index("just jobs-prod-start")
+
+
+def test_rollback_stops_before_restore_when_a_job_races_shutdown(tmp_path, monkeypatch):
+    just = shutil.which("just")
+    assert just
+    shutil.copy(JUSTFILE, tmp_path)
+    (tmp_path / "web").mkdir()
+    (tmp_path / "scripts").mkdir()
+    calls = tmp_path / "calls"
+    monkeypatch.setenv("CALLS", str(calls))
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    for command, body in {
+        "just": f"""
+            case "$1" in
+                _prod-quiesce) exec "{just}" "$@" ;;
+                jobs-prod-check-idle) [ "$(grep -c jobs-prod-check-idle "$CALLS")" = 1 ] ;;
+            esac
+        """,
+        "docker": "exit 0",
+        "scripts/run_web_compose.sh": 'case "$*" in *"ps "*) printf web ;; esac',
+        "scripts/run_jobs_compose.sh": 'case "$*" in *"ps "*) printf jobs-api ;; esac',
+    }.items():
+        path = tmp_path / command
+        path.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >>"$CALLS"\n' + body + "\n")
+        path.chmod(0o755)
+    commit = "1" * 40
+    backup = "deploy/besedy_deploy_test.sql.gz"
+    monkeypatch.setenv("CONFIRM_PROD_ROLLBACK", f"{commit}:{backup}")
+    result = subprocess.run([just, "_prod-rollback", commit, backup], cwd=tmp_path)
+    log = calls.read_text()
+    assert result.returncode != 0
+    assert log.count("jobs-prod-check-idle") == 2
+    assert log.index("stop jobs-api") < log.rindex("jobs-prod-check-idle")
+    assert "start jobs-api" in log and "start web" in log
+    assert "prod-backup" not in log and "prod-restore" not in log
