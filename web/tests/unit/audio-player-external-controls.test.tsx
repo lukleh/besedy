@@ -251,6 +251,21 @@ describe("AudioPlayer custom segment controls", () => {
     expect(audio.currentTime).toBe(20);
   });
 
+  it("restarts a segment stored past the end of the audio once the audio has ended", async () => {
+    const { audio, handle, metadata } = setup({ seekTo: 118, playbackRange: { start: 118, end: 120.5 } });
+    act(metadata);
+    act(() => {
+      audio.currentTime = 120;
+      Object.defineProperty(audio, "ended", { configurable: true, value: true });
+      audio.dispatchEvent(new Event("ended"));
+    });
+
+    await act(async () => handle().play(120.5));
+
+    expect(audio.currentTime).toBe(118);
+    expect(audio.play).toHaveBeenCalledOnce();
+  });
+
   it("keeps lock-screen seek and play actions within the segment", async () => {
     const { handlers, restore } = mockMediaSession();
     try {

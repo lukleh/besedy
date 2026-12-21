@@ -10,16 +10,21 @@ import { DOWNLOADS_PATH } from "@/lib/offline/cache-names";
  */
 export const BACK_TO_PARAM = "backTo";
 
+/** Starts playback at the link's `seek` position, for links that say they play. */
+export const PLAY_PARAM = "play";
+
 /**
  * Parameters that act once when a page opens: the recording's start position
  * and search passage, the read-only notice, the admin Add
- * user dialog. Returning to the page must not replay them, so the origin
- * leaves them out. Parameters that describe the page (tab, filters) stay.
+ * user dialog. Returning to the page, or resuming the installed app on it,
+ * must not replay them, so the origin leaves them out. Parameters that
+ * describe the page (tab, filters) stay.
  */
 const ONE_SHOT_PARAMS = [
   BACK_TO_PARAM,
   "seek",
   "end",
+  PLAY_PARAM,
   "fromSearch",
   "readOnly",
   "action",

@@ -302,6 +302,26 @@ describe("uploadRecording", () => {
     expect(requests.some((entry) => entry.endsWith("/finalize"))).toBe(false);
   });
 
+  it.each([
+    ["the connection is lost", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["the server fails", async () => jsonResponse({ error: "boom" }, 500)],
+  ])("keeps a fully received upload when %s during finalize", async (_case, finalize) => {
+    const file = new File(["abc"], "talk.mp3", { type: "audio/mpeg" });
+
+    fetchMock.mockImplementation(async (url: string | URL) =>
+      String(url).endsWith("/finalize")
+        ? finalize()
+        : jsonResponse({ intakeId: INTAKE_ID, chunkSizeBytes: 10 }, 201)
+    );
+    chunkHandler = (xhr, index) => xhr.respond(chunkAccepted(index, 3));
+
+    await expect(uploadRecording({ catalogId: "20260201_120000", file })).rejects.toThrow();
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      "/api/admin/ingest/uploads",
+      `/api/admin/ingest/uploads/${INTAKE_ID}/finalize`,
+    ]);
+  });
+
   it("rejects a chunk response that does not match the schema", async () => {
     const file = new File(["abc"], "talk.mp3", { type: "audio/mpeg" });
 

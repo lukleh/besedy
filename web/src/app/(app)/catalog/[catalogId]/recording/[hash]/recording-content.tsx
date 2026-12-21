@@ -92,6 +92,7 @@ export default function RecordingContent({
     clock,
     handleAudioEnded,
     handleDurationChange,
+    handlePlayFrom,
     handlePlayingChange,
     handlePlayerSeek,
     handleSeek,
@@ -232,7 +233,7 @@ export default function RecordingContent({
             <RecordingBookmarks
               bookmarks={bookmarks}
               draft={bookmarkDraft}
-              onSeek={handleSeek}
+              onSeek={handlePlayFrom}
               transcriptLines={transcriptLines}
             />
           ) : null
