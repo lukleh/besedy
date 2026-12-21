@@ -1373,6 +1373,71 @@ describe("CorrectionSurface", () => {
     expect(history).toHaveTextContent("historyKind.DISAPPROVE");
   });
 
+  it("leaves word movement and selection to both text fields", async () => {
+    serveDraftSpans();
+    renderSurface(null);
+    await screen.findByDisplayValue("machine 0");
+    for (const name of ["spanTextLabel", "noteLabel"]) {
+      const field = screen.getByRole("textbox", { name });
+      for (const code of ["ArrowLeft", "ArrowRight"]) {
+        for (const shiftKey of [true, false]) {
+          expect(fireEvent.keyDown(field, { code, altKey: true, shiftKey })).toBe(true);
+        }
+      }
+    }
+    expect(fireEvent.keyDown(document, { code: "ArrowRight", altKey: true })).toBe(false);
+  });
+
+  it("validates notes before any submission, including Ctrl+Enter", async () => {
+    serveDraftSpans();
+    renderSurface(null);
+    const editor = await screen.findByDisplayValue("machine 0");
+    await listenThrough(0);
+    const note = await noteBox();
+    fireEvent.change(note, { target: { value: "x".repeat(4001) } });
+    expect(note).toHaveAccessibleDescription("noteTooLong");
+    for (const action of ["approve", "disapprove", "send-note"]) {
+      expect(screen.getByTestId("correction-" + action)).toBeDisabled();
+    }
+    fireEvent.keyDown(editor, { key: "Enter", ctrlKey: true });
+    expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ description: "noteTooLong" }));
+    fireEvent.change(note, { target: { value: "x".repeat(4000) } });
+    expect(screen.getByTestId("correction-approve")).toBeEnabled();
+  });
+
+  it("stays on a saved decision and retries only its failed note against the settled revision", async () => {
+    const posts: string[] = [];
+    fetchJsonMock.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (init?.method === "POST") {
+        posts.push(url.split("/").at(-1)!);
+        if (url.endsWith("/comments")) {
+          if (posts.length === 2) throw new Error("offline");
+          return { id: "comment-1" };
+        }
+        return { spanId: "span-0", revisionId: "rev-0-2", text: "machine 0", state: "done", approverIds: ["user-9", "user-1"], disapproverIds: [], replayed: false };
+      }
+      if (url.endsWith("/strip")) return { workspaceId: WORKSPACE.id, spans: [] };
+      if (url.includes("/spans?offset=0")) return page(0, 2, 2);
+      if (url.endsWith("/presence")) return { workspaceId: WORKSPACE.id, people: [] };
+      return { spanId: "span-0", history: [] };
+    });
+    renderSurface(null);
+    await screen.findByDisplayValue("machine 0");
+    await userEvent.type(await noteBox(), "check spelling");
+    await listenThrough(0);
+    await userEvent.click(screen.getByTestId("correction-approve"));
+    expect(await screen.findByText("decisionSavedNoteFailed")).toBeInTheDocument();
+    const retry = screen.getByRole("button", { name: "retryNote" });
+    await waitFor(() => expect(retry).toBeEnabled());
+    expect(screen.getByDisplayValue("machine 0")).toBeInTheDocument();
+    await userEvent.click(retry);
+    await waitFor(() => expect(screen.queryByText("decisionSavedNoteFailed")).not.toBeInTheDocument());
+    expect(posts).toEqual(["span-0", "comments", "comments"]);
+    const lastPost = fetchJsonMock.mock.calls.filter(([, init]) => init?.method === "POST").at(-1);
+    expect(JSON.parse(String(lastPost?.[1]?.body))).toEqual({ revisionId: "rev-0-2", body: "check spelling" });
+  });
+
   // A note written beside the text is not left behind by the main button.
   // The decision goes first: a refused one leaves the note a draft, and a
   // stored one gives the note the revision it settled.
