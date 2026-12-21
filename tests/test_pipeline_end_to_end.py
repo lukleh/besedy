@@ -31,12 +31,12 @@ from besedy.core.paths import (
     resolve_transcripts_parent,
 )
 from besedy.lib.audio import normalize as normalize_module
-from besedy.lib.prefect_jobs.flows.ingest_recording import upload_missing_outputs
 from besedy.lib.runtime import backend_runtime
 from besedy.lib.workflow import runner as runner_module
 from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED
 from besedy.lib.workflow.config import get_transcription_workflows, select_transcription_workflow
 from besedy.lib.workflow.paths import (
+    missing_pipeline_transcripts,
     path_builder,
     sanitize_model_identifier,
     setup_diarization_output_dir,
@@ -322,7 +322,7 @@ def test_pipeline_remeasures_incomplete_loudness_before_transcription(
     assert (audio_root / f"audio_staged_{timestamp}" / f"{incomplete['Hash']}.wav").is_file()
 
 
-def test_a_recording_gemini_cannot_finish_does_not_fail_a_later_upload(
+def test_a_recording_gemini_cannot_finish_does_not_fail_an_upload(
     pipeline_env, require_ffmpeg, monkeypatch
 ) -> None:  # type: ignore[no-untyped-def]
     tmp_path, text_root, _audio_root, backends = pipeline_env
@@ -345,18 +345,17 @@ language = "cs"
 
     sources = tmp_path / "sources"
     sources.mkdir()
-    create_tone_wav(sources / "stuck.wav", frequency=440.0, duration_seconds=3.0)
+    for name, frequency in (("one", 440.0), ("two", 660.0)):
+        create_tone_wav(sources / f"{name}.wav", frequency=frequency, duration_seconds=3.0)
     assert catalog_cli.main(["create", str(sources)]) == 0
     (catalog_csv,) = sorted((text_root / "catalogs").glob("audio_catalog_2*_*[0-9].csv"))
-    (stuck,) = [row["Hash"] for row in _rows(catalog_csv)]
-    create_tone_wav(sources / "upload.wav", frequency=660.0, duration_seconds=3.0)
-    assert catalog_cli.main(["add", str(sources), "--csv", str(catalog_csv)]) == 0
-    (upload,) = {row["Hash"] for row in _rows(catalog_csv)} - {stuck}
+    hashes = {row["Hash"] for row in _rows(catalog_csv)}
     sent: list[str] = []
 
     def transcribe_file(_client, audio_path, **_kwargs):  # type: ignore[no-untyped-def]
+        # Staging is parallel, so either can come first; the first one is stuck.
         sent.append(audio_path.stem)
-        if audio_path.stem == stuck:
+        if audio_path.stem == sent[0]:
             raise gemini_module.GeminiTranscribeError(f"{audio_path.name}: ended as incomplete")
         return SimpleNamespace(id="interaction", steps=[], output_text="")
 
@@ -365,10 +364,14 @@ language = "cs"
     run_pipeline = ["run-pipeline", "--csv", str(catalog_csv), "--skip-rag-colbert-index"]
 
     assert catalog_cli.main(run_pipeline) == EXIT_ROWS_SKIPPED
-    assert sent == [stuck, upload]
-    assert upload_missing_outputs(catalog_csv, upload) == []
-    (missing,) = upload_missing_outputs(catalog_csv, stuck)
-    assert missing.endswith(f"{stuck}/transcript.json")
+    assert len(sent) == 2 and set(sent) == hashes
+    stuck, upload = sent
+    # What the ingest of an upload checks after this exit code.
+    assert missing_pipeline_transcripts(catalog_csv, upload) == []
+    (missing,) = missing_pipeline_transcripts(catalog_csv, stuck)
+    assert missing.parent.name == stuck
+    archived_csv = catalog_csv.with_name(f"{catalog_csv.stem}_loudness_archived.csv")
+    assert {row["Hash"] for row in _rows(archived_csv)} == hashes
     # The steps after transcription ran too.
     assert backends.calls[-1] == "cluster-speakers"
 
