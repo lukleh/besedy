@@ -408,7 +408,7 @@ never interpolates input into a shell (argv lists only).
 
 | Status | Meaning |
 | --- | --- |
-| `UPLOADING` | chunks still arriving; `DELETE /api/admin/ingest/uploads/:id` aborts |
+| `UPLOADING` | chunks still arriving, or all received and not submitted yet; `DELETE /api/admin/ingest/uploads/:id` aborts |
 | `QUEUED` | job created in Prefect, worker has not started |
 | `RUNNING` | flow running (`prefectStateName` shows the Prefect state) |
 | `SUCCEEDED` | catalog updated and projection re-synced; `audioHash` links to the recording |
@@ -429,11 +429,13 @@ failed - click **Sync catalog**), `event_exists` / `event_not_created` (ingest
 succeeded but no event was assigned; see "Event on upload"),
 `metadata_not_saved` (ingest succeeded but the recorder was not saved).
 
-If the jobs API is unreachable or misconfigured at finalize, the row stays
-`UPLOADING` with the file kept and the page shows **Retry submit**. If the
-worker cannot deliver its final report (web down during the retry window), it
-stores the structured outcome in a Prefect artifact and fails the run. The next
-admin poll reads the matching flow attempt's result and syncs the catalog.
+If finalize fails after all chunks arrived (connection lost, web restart, jobs
+API unreachable or misconfigured), the row stays `UPLOADING` with the upload
+kept and the page shows **Retry submit**. The browser aborts an upload only
+when a chunk fails. If the worker cannot deliver its final report (web down
+during the retry window), it stores the structured outcome in a Prefect
+artifact and fails the run. The next admin poll reads the matching flow
+attempt's result and syncs the catalog.
 
 ## Operations
 
