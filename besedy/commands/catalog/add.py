@@ -276,6 +276,8 @@ def handle_add(args: argparse.Namespace) -> int:
         for record in result.new_records:
             existing_hashes.add(record.hash)
             hash_to_original_path[record.hash] = str(record.full_path)
+        # Nested scan roots visit the same file more than once.
+        existing_duplicate_paths.update(str(r.full_path) for r in result.duplicate_records)
 
     if total_files_processed == 0:
         print("No files discovered to add.")

@@ -14,6 +14,7 @@ import pytest
 
 from besedy.commands.catalog import add as add_command
 from besedy.commands.catalog import create as create_command
+from besedy.commands.catalog import file_processing
 from besedy.commands.catalog.file_processing import AddFilesResult
 from besedy.lib.catalog.manager import (
     AUDIO_HASH_ALGORITHM,
@@ -330,6 +331,59 @@ class TestCrossRootDuplicateHandling:
 
         assert is_duplicate is True
         assert hash_to_original_path.get(hash2) == path1
+
+    def test_nested_scan_roots_write_a_duplicate_once(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A copy under both /rec and /rec/new gives one duplicates row."""
+        root = tmp_path / "rec"
+        nested = root / "new"
+        nested.mkdir(parents=True)
+        original = root / "talk.wav"
+        copy = nested / "talk-copy.wav"
+        for path in (original, copy):
+            path.write_bytes(b"x")
+        monkeypatch.setattr(
+            file_processing,
+            "build_record_for_file",
+            lambda path, scan_root: (
+                FileRecord(
+                    hash="a" * 64,
+                    filename=path.name,
+                    full_path=path,
+                    hash_file=Path(f"{path}.audiohash"),
+                    exists=True,
+                    size_bytes=1,
+                    size_human="1 B",
+                    status="EXISTS",
+                    extension="wav",
+                    scan_root=scan_root,
+                ),
+                None,
+                None,
+            ),
+        )
+        catalog = tmp_path / "audio_catalog_20260101_120000.csv"
+        row = make_catalog_row("a" * 64, str(original), str(root))
+        write_test_catalog(catalog, [{**row, "Hash Algorithm": AUDIO_HASH_ALGORITHM}])
+
+        args = argparse.Namespace(
+            csv=catalog,
+            encoding="utf-8",
+            paths=[root, nested],
+            skip_enrich=True,
+            no_audio_filter=True,
+            dry_run=False,
+            no_symlink=True,
+            ffprobe_binary="ffprobe",
+            ffprobe_timeout=10,
+            verbose=False,
+        )
+        assert add_command.handle_add(args) == 0
+
+        duplicates_csv = catalog.with_name(f"{catalog.stem}_duplicates.csv")
+        with duplicates_csv.open(encoding="utf-8", newline="") as handle:
+            assert [r["Duplicate Path"] for r in csv.DictReader(handle)] == [str(copy)]
 
 
 class TestScanRootStoredResolved:
