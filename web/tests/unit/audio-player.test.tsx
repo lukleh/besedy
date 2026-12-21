@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } 
 import { StrictMode, useEffect } from "react";
 import { render, act, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
+import english from "../../messages/en.json";
 import { AudioPlayer } from "@/components/player/audio-player";
 import { SleepTimerProvider, useSleepTimer } from "@/contexts/sleep-timer-context";
 
@@ -26,6 +27,7 @@ vi.mock("@/contexts/service-worker-context", () => ({
 
 const messages = {
   player: {
+    ...english.player,
     play: "Play",
     pause: "Pause",
     skipBack: "Skip back",
@@ -843,13 +845,25 @@ describe("AudioPlayer retry logic", () => {
     expect(playMock).toHaveBeenCalledTimes(1);
   });
 
+  it("changes speed without seeking and retains it across a source switch", () => {
+    const { audio, getByRole, rerender } = renderPlayer();
+    const speed = getByRole("combobox", { name: "Playback speed" });
+    audio.currentTime = 12;
+    fireEvent.change(speed, { target: { value: "1.5" } });
+    fireEvent.keyDown(speed, { code: "ArrowLeft" });
+    expect(audio.currentTime).toBe(12);
+    expect(audio.playbackRate).toBe(1.5);
+    rerender(playerElement({ src: "/local.mp3" }));
+    expect(audio.defaultPlaybackRate).toBe(1.5);
+    expect(audio.playbackRate).toBe(1.5);
+  });
+
   it("opens the debug log with the initial source's transport", () => {
     const { getAllByRole, getByText } = renderPlayer({
       src: "/api/catalogs/c/recordings/abc/audio?source=listening&local=1",
     });
 
-    // The chrome renders one toggle per layout (phone and desktop).
-    fireEvent.click(getAllByRole("button", { name: "Toggle debug info" })[0]);
+    fireEvent.click(getAllByRole("button", { name: /Playback diagnostics/ })[0]);
 
     expect(getByText("Source: worker-cache")).toBeInTheDocument();
   });

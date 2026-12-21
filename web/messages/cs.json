@@ -212,6 +212,11 @@
     "deleteDescription": "Záložka i s poznámkou bude smazána. Tuto akci nelze vrátit."
   },
   "player": {
+    "diagnostics": "Diagnostika přehrávání",
+    "cached": "Uloženo offline",
+    "connectionError": "Chyba připojení",
+    "bufferLoading": "Načítání… načteno {seconds} s",
+    "buffered": "Načteno {seconds} s",
     "play": "Přehrát",
     "pause": "Pozastavit",
     "skipBack": "Přeskočit zpět 10s",

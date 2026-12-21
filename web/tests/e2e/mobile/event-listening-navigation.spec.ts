@@ -45,6 +45,26 @@ async function requireBoundingBox(
 }
 
 test.describe('Mobile event listening flow', () => {
+  test('landscape controls keep the chosen speed while reading', async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    await loginAs(page, 'reader');
+    await page.goto(URLS.recording(FIRST_RECORDING.hash));
+    await expect(page.locator('[data-segment-index]').first()).toBeVisible();
+
+    const speed = page.getByRole('combobox', { name: 'Playback speed' });
+    await speed.selectOption('1.5');
+    await expect(page.locator('audio')).toHaveJSProperty('playbackRate', 1.5);
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    const compact = page.locator('[data-compact-player]');
+    await expect(compact.getByTestId('audio-play-button')).toBeInViewport();
+    await compact.getByTestId('audio-skip-forward').click();
+    await expect.poll(() => page.locator('audio').evaluate((audio: HTMLAudioElement) => audio.currentTime))
+      .toBeGreaterThanOrEqual(10);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(compact).toHaveCount(0);
+    await expect(speed).toHaveValue('1.5');
+  });
+
   test('player controls stay separated at narrow mobile widths', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 844 });
     await loginAs(page, 'listener');
@@ -57,8 +77,9 @@ test.describe('Mobile event listening flow', () => {
     const volume = page
       .getByRole('button', { name: /mute/i })
       .filter({ visible: true });
+    const diagnostics = page.getByRole('button', { name: /playback diagnostics/i });
     const cache = page
-      .getByRole('button', { name: /cache|offline/i })
+      .getByTestId('download-button')
       .filter({ visible: true });
     const progressSlider = page.locator("[data-slot='slider']").first();
     const progressThumb = progressSlider.locator("[data-slot='slider-thumb']");
@@ -90,12 +111,22 @@ test.describe('Mobile event listening flow', () => {
         11,
       );
       expect(rectanglesOverlap(forwardRect, volumeRect)).toBe(false);
-      expect(
-        Math.abs(
-          forwardRect.x + forwardRect.width / 2 -
-            (volumeRect.x + volumeRect.width / 2),
-        ),
-      ).toBeLessThanOrEqual(1);
+      // Five secondary actions share this row. Centre the bookmark below
+      // play and check the whole row, including the diagnostics hit target.
+      const bookmarkRect = await requireBoundingBox(
+        page.getByTestId('audio-bookmark').filter({ visible: true }), width,
+      );
+      const timerRect = await requireBoundingBox(
+        page.getByTestId('sleep-timer-button').filter({ visible: true }), width,
+      );
+      const row = [cacheRect, await requireBoundingBox(diagnostics, width), bookmarkRect, volumeRect, timerRect];
+      expect(Math.abs(playRect.x + playRect.width / 2 - (bookmarkRect.x + bookmarkRect.width / 2)))
+        .toBeLessThanOrEqual(1);
+      expect(cacheRect.x).toBeGreaterThanOrEqual(0);
+      expect(timerRect.x + timerRect.width).toBeLessThanOrEqual(width);
+      for (let i = 1; i < row.length; i++) {
+        expect(row[i].x).toBeGreaterThanOrEqual(row[i - 1].x + row[i - 1].width);
+      }
       expect(cacheRect.width).toBeGreaterThanOrEqual(48);
       expect(cacheRect.height).toBeGreaterThanOrEqual(48);
       expect(sliderRect.height).toBeGreaterThanOrEqual(44);

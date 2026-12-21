@@ -1,8 +1,11 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { WifiOff, Wifi, HardDrive } from "lucide-react";
 
 interface BufferIndicatorProps {
+  onToggleDebug: () => void;
+  showDebug: boolean;
   /** Seconds of audio buffered ahead of playback position */
   bufferAhead: number;
   /** Peak buffer reached - used as 100% reference */
@@ -24,12 +27,15 @@ interface BufferIndicatorProps {
  * - Shows spinner when loading, error icon on failure
  */
 export function BufferIndicator({
+  onToggleDebug,
+  showDebug,
   bufferAhead,
   peakBuffer,
   networkState,
   isReconnecting,
   isCached = false,
 }: BufferIndicatorProps) {
+  const t = useTranslations("player");
   // When cached, always full. Otherwise calculate progress relative to peak.
   // Use peakBuffer as 100% reference - ring empties as buffer is consumed
   const progress = isCached ? 1 : peakBuffer > 0 ? Math.min(bufferAhead / peakBuffer, 1) : 0;
@@ -61,20 +67,21 @@ export function BufferIndicator({
     return <Wifi className="h-4 w-4 text-muted-foreground/50" />;
   };
 
-  const title = isCached
-    ? "Cached offline"
+  const status = isCached
+    ? t("cached")
     : hasError
-      ? "Connection error"
-      : isLoading
-        ? `Loading... ${bufferAhead.toFixed(0)}s buffered`
-        : `${bufferAhead.toFixed(0)}s buffered`;
+      ? t("connectionError")
+      : t(isLoading ? "bufferLoading" : "buffered", { seconds: Math.round(bufferAhead) });
 
   return (
-    <div
-      className="relative flex items-center justify-center"
-      style={{ width: size, height: size }}
-      title={title}
-      aria-label={title}
+    <button
+      type="button"
+      data-native-space
+      onClick={onToggleDebug}
+      aria-expanded={showDebug}
+      className="relative flex size-11 items-center justify-center rounded-full hover:bg-muted"
+      title={t("diagnostics")}
+      aria-label={`${t("diagnostics")} · ${status}`}
     >
       {/* Background circle */}
       <svg
@@ -110,6 +117,6 @@ export function BufferIndicator({
 
       {/* Center content */}
       <div className="relative z-10">{renderContent()}</div>
-    </div>
+    </button>
   );
 }

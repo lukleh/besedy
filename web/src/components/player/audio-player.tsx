@@ -89,6 +89,7 @@ export function AudioPlayer({
   renderControls,
 }: AudioPlayerProps) {
   const audioRef = useRef<HTMLAudioElement>(null);
+  const [listenerRate, setListenerRate] = useState(1);
   const [isPlaying, setIsPlaying] = useState(false);
   const rangeStart = playbackRange?.start;
   const rangeEnd = playbackRange?.end;
@@ -131,10 +132,10 @@ export function AudioPlayer({
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
-    const rate = playbackRate && playbackRate > 0 ? playbackRate : 1;
+    const rate = playbackRate === undefined ? listenerRate : playbackRate > 0 ? playbackRate : 1;
     audio.defaultPlaybackRate = rate;
     audio.playbackRate = rate;
-  }, [playbackRate, src]);
+  }, [listenerRate, playbackRate, src]);
 
   const prevSrcRef = useRef(src); // Track previous src for change detection
   const prevRecordingHashRef = useRef(recordingHash);
@@ -788,6 +789,7 @@ export function AudioPlayer({
       if (
         e.defaultPrevented ||
         target.tagName === 'INPUT' ||
+        target.tagName === 'SELECT' ||
         target.tagName === 'TEXTAREA' ||
         target.isContentEditable ||
         target.closest('[role="slider"]')
@@ -892,6 +894,8 @@ export function AudioPlayer({
         onSeek={handleSeek}
         onSkipBackward={skipBackward}
         onSkipForward={skipForward}
+        listenerRate={listenerRate}
+        onRateChange={playbackRate === undefined ? setListenerRate : undefined}
         onToggleDebug={() => setShowDebug((current) => !current)}
         onToggleMute={toggleMute}
         onTogglePlay={togglePlay}
