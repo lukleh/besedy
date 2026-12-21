@@ -178,8 +178,9 @@ for the transcript and deletes the upload. See
 - **Failures.** A recording the service cannot finish is logged and skipped;
   the others are still transcribed and the command exits 2. It has no
   transcript, so every later run sends it again until it is finished with
-  [`gemini-finish pieces`](gemini-finish.md#1-gaps) or removed. An error of the
-  service itself (key, quota, balance, network) stops the run.
+  [`gemini-finish pieces`](gemini-finish.md#1-gaps) or removed. A key, quota,
+  balance or network error stops the run, also when the service reports it only
+  after it accepted the recording.
 - **Key.** Export `GEMINI_API_KEY` in the shell that runs the pipeline. Without
   it the workflow reports the backend as unavailable.
 - **Config.** An entry takes `model` (`gemini-transcribe-1`), `language` and

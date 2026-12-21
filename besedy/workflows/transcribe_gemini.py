@@ -49,9 +49,26 @@ POLL_SECONDS = 15.0
 # minute; an hour means it is stuck.
 TRANSCRIBE_TIMEOUT_SECONDS = 60 * 60.0
 
+# Codes in a failed interaction's ``errors`` that concern the key, the quota or
+# the balance, not the recording. A background interaction reports them there
+# instead of as an HTTP error, under either the gRPC or the API's own name.
+ACCOUNT_ERROR_CODES = frozenset(
+    {
+        "authentication",
+        "failed_precondition",  # billing is disabled
+        "payment_required",
+        "permission_denied",
+        "quota_exceeded",
+        "rate_limit_exceeded",
+        "resource_exhausted",
+        "too_many_requests",
+        "unauthenticated",
+    }
+)
+
 
 class GeminiTranscribeError(RuntimeError):
-    """The service did not return a usable transcript."""
+    """The service did not return a usable transcript of one recording."""
 
 
 def parse_args() -> argparse.Namespace:
@@ -282,9 +299,14 @@ def transcribe_file(
             logging.warning("Could not delete uploaded file %s: %s", uploaded.name, exc)
 
     if interaction.status != "completed":
-        raise GeminiTranscribeError(
-            f"{audio_path.name}: interaction {interaction.id} ended as {interaction.status}"
-        )
+        errors = interaction.errors or []
+        message = f"{audio_path.name}: interaction {interaction.id} ended as {interaction.status}"
+        message += "".join(f"; {error.code}: {error.message}" for error in errors)
+        if interaction.status == "budget_exceeded" or any(
+            (error.code or "").lower() in ACCOUNT_ERROR_CODES for error in errors
+        ):
+            raise RuntimeError(message)  # every other recording would fail the same way
+        raise GeminiTranscribeError(message)
     return interaction
 
 
@@ -355,8 +377,8 @@ def main() -> int:
                 vocabulary=vocabulary,
             )
         except GeminiTranscribeError as exc:
-            # Only this recording failed. The client's own errors (key, quota,
-            # balance, network) would meet every recording, so they stop the run.
+            # Only this recording failed. Any other error (key, quota, balance,
+            # network) would meet every recording, so it stops the run.
             logging.error("Skipped: %s", exc)
             failed.append(hash_component)
             continue

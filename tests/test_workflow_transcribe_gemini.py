@@ -52,10 +52,13 @@ def _annotation(text: str, start: float, end: float, language_code: str | None =
     )
 
 
-def _interaction(annotations, *, status: str = "completed", text: str = "text"):
+def _interaction(
+    annotations, *, status: str = "completed", text: str = "text", error_code: str | None = None
+):
     return SimpleNamespace(
         id="interaction-1",
         status=status,
+        errors=[SimpleNamespace(code=error_code, message="details")] if error_code else None,
         output_text=text,
         usage=SimpleNamespace(total_input_tokens=250, total_output_tokens=12, total_tokens=262),
         steps=[
@@ -443,6 +446,7 @@ def test_main_accepts_a_recording_without_speech(
     ("unusable", "message"),
     [
         (_interaction([], status="incomplete"), "ended as incomplete"),
+        (_interaction([], status="failed", error_code="INTERNAL"), "failed; INTERNAL: details"),
         (_interaction([], text="Dobrý den."), "without word timings"),
     ],
 )
@@ -482,6 +486,21 @@ def test_main_stops_on_an_error_of_the_service(
     with pytest.raises(RuntimeError, match="RESOURCE_EXHAUSTED"):
         gemini_module.main()
     assert len(sent) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "error_code"),
+    [("failed", "RESOURCE_EXHAUSTED"), ("failed", "quota_exceeded"), ("budget_exceeded", None)],
+)
+def test_main_stops_when_an_interaction_ends_on_an_account_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str, error_code: str | None
+) -> None:
+    client = FakeClient([_interaction([], status=status, error_code=error_code)])
+    _prepare_main(monkeypatch, tmp_path, client, [AUDIO_HASH, "e" * 64])
+
+    with pytest.raises(RuntimeError, match=error_code or status):
+        gemini_module.main()
+    assert len(client.created) == 1
 
 
 def test_load_vocabulary_skips_comments_blanks_and_repeats(tmp_path: Path) -> None:
