@@ -217,6 +217,75 @@ describe("useRecordingPlayback", () => {
     });
   });
 
+  it("keeps the saved position when a linked passage is only looked at", async () => {
+    localStorage.setItem(STORAGE_KEY, "81");
+    mocks.searchParams = new URLSearchParams({ seek: "10" });
+    const { result, unmount } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    await act(async () => {});
+    act(() => {
+      // The player applies the link's position.
+      result.current.setCurrentTime(10);
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    unmount();
+
+    expect(localStorage.getItem(STORAGE_KEY)).toBe("81");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["plays", "12", (view: ReturnType<typeof useRecordingPlayback>) => {
+      view.handlePlayingChange(true);
+      view.setCurrentTime(12);
+    }],
+    ["seeks", "40", (view: ReturnType<typeof useRecordingPlayback>) => view.handlePlayerSeek(40)],
+  ])("saves the position once the listener %s from a link", async (_action, saved, listen) => {
+    localStorage.setItem(STORAGE_KEY, "81");
+    mocks.searchParams = new URLSearchParams({ seek: "10" });
+    const { result } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    await act(async () => {});
+    act(() => {
+      result.current.setCurrentTime(10);
+      listen(result.current);
+    });
+
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(saved);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops an applied link from the address without restoring the saved position over it", async () => {
+    localStorage.setItem(STORAGE_KEY, "81");
+    window.history.replaceState(null, "", "/catalog/c1/event/3?seek=10&end=20&play=1&backTo=%2Fbookmarks#t");
+    mocks.searchParams = new URLSearchParams(window.location.search);
+    const { result, rerender } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    // Kept until the player is there, so a reload before that still opens the link.
+    expect(window.location.search).toContain("seek=10");
+
+    act(() => result.current.setCurrentTime(10));
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      "/catalog/c1/event/3?backTo=%2Fbookmarks#t"
+    );
+    mocks.searchParams = new URLSearchParams(window.location.search);
+    rerender();
+    await act(async () => {});
+
+    expect(result.current.seekRequest).toMatchObject({ time: 10, end: 20 });
+    expect(fetch).not.toHaveBeenCalled();
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("asks the player to play only for bookmarks", () => {
+    mocks.searchParams = new URLSearchParams({ seek: "10", play: "1" });
+    const { result } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    expect(result.current.seekRequest).toMatchObject({ time: 10, autoPlay: true });
+
+    act(() => result.current.handleSeek(20));
+    expect(result.current.seekRequest?.autoPlay).toBeUndefined();
+
+    act(() => result.current.handlePlayFrom(30));
+    expect(result.current.seekRequest).toMatchObject({ time: 30, autoPlay: true });
+  });
+
   it("restores a saved position synchronously under React Strict Mode", async () => {
     // StrictMode's setup -> cleanup -> setup would drop a deferred-microtask
     // restore, so restoring the saved position must be synchronous.
@@ -789,6 +858,20 @@ describe("useRecordingPlayback", () => {
     await act(async () => fail(new TypeError("offline")));
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(mocks.queuePlaybackProgress).not.toHaveBeenCalled();
+  });
+
+  it("queues later positions once a failed save is queued", async () => {
+    const { result } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    await act(async () => {});
+    vi.mocked(fetch).mockClear().mockRejectedValueOnce(new TypeError("offline"));
+    await act(async () => result.current.handleSeek(80));
+    await act(async () => result.current.handleSeek(20));
+
+    // The queue is flushed later; its one row has to hold the latest position.
+    expect(mocks.queuePlaybackProgress).toHaveBeenLastCalledWith(
+      expect.objectContaining({ positionSec: 20 })
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("starts a keepalive when the same position is still saving on pause", async () => {
