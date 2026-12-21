@@ -356,8 +356,8 @@ export function TranscriptViewer({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="@container/transcript space-y-4">
+      <div className="flex flex-wrap items-center gap-2" data-native-space>
         {canSeeTranscriptVariants && (
           <>
             <span className="text-sm font-medium">{t("source")}:</span>
@@ -455,12 +455,12 @@ export function TranscriptViewer({
             {t("sourcesPlural", { count: available.backends.length })}
           </Badge>
         )}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           <ResponsiveMenu>
             <ResponsiveMenuTrigger asChild>
               <Button variant="outline" size="sm" className="gap-2">
                 <Eye className="h-4 w-4" />
-                {t("view")}
+                <span className="sr-only @[420px]/transcript:not-sr-only">{t("view")}</span>
                 {visibleLayerCount > 0 && (
                   <Badge
                     variant="secondary"
@@ -469,7 +469,7 @@ export function TranscriptViewer({
                     {visibleLayerCount}
                   </Badge>
                 )}
-                <ChevronDown className="h-4 w-4 opacity-50" />
+                <ChevronDown className="hidden h-4 w-4 opacity-50 @[420px]/transcript:block" />
               </Button>
             </ResponsiveMenuTrigger>
             <ResponsiveMenuContent title={t("view")} showCloseButton={false}>
@@ -537,7 +537,7 @@ export function TranscriptViewer({
         <TranscriptContent
           transcript={transcript}
           clock={clock}
-          onSeek={handleSeek}
+          onSeek={onSeek ? handleSeek : undefined}
           follow={following}
           onFollowChange={setFollowing}
           diarization={speakersVisible ? diarization : undefined}

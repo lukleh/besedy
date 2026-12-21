@@ -109,6 +109,8 @@ describe("virtualized transcript playback", () => {
     vi.mocked(formatTimestamp).mockClear();
     view.rerender(<TranscriptContent transcript={transcript} clock={createPlaybackClock(0)} onSeek={latest} showTimestamps />);
     expect(formatTimestamp).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("[00:00:01]"));
+    expect(latest).toHaveBeenCalledWith(1);
     fireEvent.click(screen.getByText("segment 2"));
     expect(first).not.toHaveBeenCalled();
     expect(latest).toHaveBeenCalledWith(2);
