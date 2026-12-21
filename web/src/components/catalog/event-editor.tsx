@@ -13,6 +13,17 @@ import { buildRecordingPagePath } from "@/lib/api/recording-urls";
 import { withBackTo } from "@/lib/navigation/back-to";
 import { formatPartialDate } from "@/lib/date-format";
 import { useToast } from "@/hooks/use-toast";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -73,6 +84,8 @@ interface EventDetailResponse {
   canManageArtwork?: boolean;
   canManageSources?: boolean;
   canRelease?: boolean;
+  /** The next release is the first one, which notifies listeners. */
+  releaseNotifies?: boolean;
   recordings: EventRecording[];
 }
 
@@ -96,6 +109,7 @@ export function EventEditor({ catalogId, eventId }: EventDetailProps) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
+  const [releaseConfirmOpen, setReleaseConfirmOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editTitle, setEditTitle] = useState("");
   const [editLocationId, setEditLocationId] = useState("");
@@ -198,9 +212,9 @@ export function EventEditor({ catalogId, eventId }: EventDetailProps) {
         body: JSON.stringify({ released }),
       });
     },
-    onSuccess: () => {
+    onSuccess: (_data, released) => {
       refreshEvent();
-      toast({ title: t("toastEventStatusUpdated") });
+      toast({ title: released ? t("toastEventReleased") : t("toastEventUnreleased") });
     },
     onError: (err: Error) => {
       toast({ title: t("toastUpdateFailed"), description: err.message, variant: "destructive" });
@@ -403,20 +417,41 @@ export function EventEditor({ catalogId, eventId }: EventDetailProps) {
           {canRelease && (
             <Button
               variant="outline"
-              onClick={() => toggleReleaseMutation.mutate(!data.released)}
+              onClick={() => {
+                if (!data.released && data.releaseNotifies) {
+                  setReleaseConfirmOpen(true);
+                } else {
+                  toggleReleaseMutation.mutate(!data.released);
+                }
+              }}
               disabled={isBusy}
             >
               {data.released ? t("unrelease") : t("release")}
             </Button>
           )}
-          <Button
-            variant="destructive"
-            onClick={() => deleteMutation.mutate()}
-            disabled={isBusy}
-          >
-            <Trash2 className="h-4 w-4 mr-1" />
-            {t("delete")}
-          </Button>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button variant="destructive" disabled={isBusy}>
+                <Trash2 className="h-4 w-4 mr-1" />
+                {t("delete")}
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t("confirmDeleteTitle")}</AlertDialogTitle>
+                <AlertDialogDescription>{t("confirmDeleteDescription")}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={() => deleteMutation.mutate()}
+                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                >
+                  {t("delete")}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
       </div>
 
@@ -538,6 +573,21 @@ export function EventEditor({ catalogId, eventId }: EventDetailProps) {
           })}
         </div>
       </div>
+
+      <AlertDialog open={releaseConfirmOpen} onOpenChange={setReleaseConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("confirmReleaseTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("confirmReleaseDescription")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => toggleReleaseMutation.mutate(true)}>
+              {t("release")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent>
