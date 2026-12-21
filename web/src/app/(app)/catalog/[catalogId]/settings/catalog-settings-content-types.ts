@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { AccessStatus, CatalogRole } from "@/generated/prisma/enums";
+import type { CatalogSettingsCards } from "@/lib/catalog/settings-cards";
 import {
   GRANTABLE_EXTRA_PERMISSIONS,
   type GrantableExtraPermission,
@@ -212,22 +213,6 @@ export const CATALOG_ROLE_COLORS: Record<CatalogRole, string> = {
 };
 
 export const CATALOG_ROLE_VALUES = Object.values(CatalogRole);
-
-/**
- * Which cards of the settings page the actor may see.
- *
- * Decided by the server page from the catalog capability, because the page is
- * no longer one permission: a host manages access without seeing the catalog's
- * configuration, and somebody granted an export sees neither.
- */
-export interface CatalogSettingsCards {
-  transcriptExports: boolean;
-  correctionGuide: boolean;
-  configuration: boolean;
-  eventHealth: boolean;
-  access: boolean;
-  lookups: boolean;
-}
 
 export interface CatalogSettingsContentProps {
   catalogId: string;
