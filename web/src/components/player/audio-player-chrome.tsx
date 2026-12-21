@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import {
   BookmarkPlus,
   Loader2,
@@ -60,8 +60,6 @@ interface AudioPlayerChromeProps {
   onSeek: (value: number[]) => void;
   onSkipBackward: () => void;
   onSkipForward: () => void;
-  listenerRate: number;
-  onRateChange?: (rate: number) => void;
   onToggleDebug: () => void;
   onToggleMute: () => void;
   onTogglePlay: () => void;
@@ -88,8 +86,6 @@ export function AudioPlayerChrome({
   onSeek,
   onSkipBackward,
   onSkipForward,
-  listenerRate,
-  onRateChange,
   onToggleDebug,
   onToggleMute,
   onTogglePlay,
@@ -157,14 +153,7 @@ export function AudioPlayerChrome({
 
   return (
     <>
-      <PlayerTimeline
-        clock={clock}
-        duration={duration}
-        markers={markers}
-        onSeek={onSeek}
-        listenerRate={listenerRate}
-        onRateChange={onRateChange}
-      />
+      <PlayerTimeline clock={clock} duration={duration} markers={markers} onSeek={onSeek} />
 
       <div className="flex flex-col items-center gap-2 sm:gap-0">
         <div className="relative flex w-full items-center justify-center gap-2 sm:gap-4">
@@ -307,18 +296,13 @@ function PlayerTimeline({
   duration,
   markers,
   onSeek,
-  listenerRate,
-  onRateChange,
 }: {
   clock: PlaybackClock;
   duration: number;
   markers?: readonly number[];
   onSeek: (value: number[]) => void;
-  listenerRate: number;
-  onRateChange?: (rate: number) => void;
 }) {
   const t = useTranslations("player");
-  const locale = useLocale();
   const step = progressStep(duration);
   const toStep = useCallback((time: number) => toProgressStep(time, step), [step]);
   const currentTime = usePlaybackTime(clock, toStep);
@@ -332,7 +316,7 @@ function PlayerTimeline({
   const shownTime = scrubTime ?? currentTime;
 
   return (
-    <div className="relative mb-2">
+    <div className="relative mb-4">
       <Slider
         // Until the duration is known the thumb stays at the start, but a
         // drag still has to register as a change for it to commit a seek.
@@ -372,21 +356,8 @@ function PlayerTimeline({
             style={{ left: `${(Math.min(position, duration) / duration) * 100}%` }}
           />
         ))}
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
+      <div className="mt-1 flex justify-between text-xs text-muted-foreground">
         <span>{formatAudioTime(shownTime)}</span>
-        {onRateChange && (
-          <select
-            className="h-9 cursor-pointer rounded-md border bg-background px-2 text-sm font-medium text-foreground"
-            aria-label={t("speed")}
-            title={t("speed")}
-            value={listenerRate}
-            onChange={(event) => onRateChange(Number(event.target.value))}
-          >
-            {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((rate) => (
-              <option key={rate} value={rate}>{rate.toLocaleString(locale)}×</option>
-            ))}
-          </select>
-        )}
         <span>{formatAudioTime(duration)}</span>
       </div>
     </div>

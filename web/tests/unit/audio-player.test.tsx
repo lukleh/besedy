@@ -845,19 +845,6 @@ describe("AudioPlayer retry logic", () => {
     expect(playMock).toHaveBeenCalledTimes(1);
   });
 
-  it("changes speed without seeking and retains it across a source switch", () => {
-    const { audio, getByRole, rerender } = renderPlayer();
-    const speed = getByRole("combobox", { name: "Playback speed" });
-    audio.currentTime = 12;
-    fireEvent.change(speed, { target: { value: "1.5" } });
-    fireEvent.keyDown(speed, { code: "ArrowLeft" });
-    expect(audio.currentTime).toBe(12);
-    expect(audio.playbackRate).toBe(1.5);
-    rerender(playerElement({ src: "/local.mp3" }));
-    expect(audio.defaultPlaybackRate).toBe(1.5);
-    expect(audio.playbackRate).toBe(1.5);
-  });
-
   it("opens the debug log with the initial source's transport", () => {
     const { getAllByRole, getByText } = renderPlayer({
       src: "/api/catalogs/c/recordings/abc/audio?source=listening&local=1",

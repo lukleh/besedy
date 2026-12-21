@@ -45,15 +45,12 @@ async function requireBoundingBox(
 }
 
 test.describe('Mobile event listening flow', () => {
-  test('landscape controls keep the chosen speed while reading', async ({ page }) => {
+  test('landscape controls stay within reach while reading', async ({ page }) => {
     await page.setViewportSize({ width: 844, height: 390 });
     await loginAs(page, 'reader');
     await page.goto(URLS.recording(FIRST_RECORDING.hash));
     await expect(page.locator('[data-segment-index]').first()).toBeVisible();
 
-    const speed = page.getByRole('combobox', { name: 'Playback speed' });
-    await speed.selectOption('1.5');
-    await expect(page.locator('audio')).toHaveJSProperty('playbackRate', 1.5);
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
     const compact = page.locator('[data-compact-player]');
     await expect(compact.getByTestId('audio-play-button')).toBeInViewport();
@@ -62,7 +59,6 @@ test.describe('Mobile event listening flow', () => {
       .toBeGreaterThanOrEqual(10);
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(compact).toHaveCount(0);
-    await expect(speed).toHaveValue('1.5');
   });
 
   test('player controls stay separated at narrow mobile widths', async ({ page }) => {
