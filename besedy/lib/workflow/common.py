@@ -10,9 +10,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # Exit code of a step that ran but skipped some rows (a missing source, an
-# undecodable file, an unreadable transcript). 1 means the step itself failed.
+# undecodable file, an unreadable transcript, a recording the remote service
+# could not transcribe). 1 means the step itself failed.
 # run-pipeline continues past it, so one bad row cannot block every other row.
 EXIT_ROWS_SKIPPED = 2
+
+# Exit code of a backend worker that went through every recording but could not
+# transcribe some. Not 2: argparse exits with 2 on a usage error, which is a failure.
+WORKER_EXIT_ROWS_SKIPPED = 3
 
 
 @dataclass(frozen=True)
