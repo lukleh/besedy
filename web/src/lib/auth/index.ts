@@ -161,39 +161,46 @@ export const auth = betterAuth({
     nextCookies(), // Must be last - handles cookie setting in server actions
   ],
 
-  // User configuration with custom fields
+  // Custom user fields. Only the server sets them, so each needs `input: false`.
   user: {
     additionalFields: {
       status: {
         type: "string",
         required: false,
+        input: false,
         defaultValue: "PENDING",
       },
       isSuperadmin: {
         type: "boolean",
         required: false,
+        input: false,
         defaultValue: false,
       },
       isAdmin: {
         type: "boolean",
         required: false,
+        input: false,
         defaultValue: false,
       },
       invitedById: {
         type: "string",
         required: false,
+        input: false,
       },
       invitedAt: {
         type: "date",
         required: false,
+        input: false,
       },
       activatedAt: {
         type: "date",
         required: false,
+        input: false,
       },
       lastLoginAt: {
         type: "date",
         required: false,
+        input: false,
       },
     },
   },
