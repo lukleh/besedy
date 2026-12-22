@@ -419,16 +419,17 @@ never interpolates input into a shell (argv lists only).
 | `REMOVED` | recording removed from this catalog and its catalog-owned derived data deleted (row kept for the audit trail) |
 
 Error codes: `submit_unconfirmed` (on an `UPLOADING` row: the submit was
-attempted but not confirmed, so a run may exist), `submit_failed` (the jobs API rejected the submit with a 4xx;
-file removed), `undecodable_audio`, `intake_missing`, `intake_invalid`,
-`catalog_missing`, `accepted_exists`, `catalog_add_failed`,
-`run_pipeline_failed`, `ingest_failed` (unexpected), `worker_failed` /
-`worker_cancelled` (terminal Prefect state without a completion report),
-`job_missing`, `completion_missing` (Prefect finished but no report arrived; the
-catalog was re-synced), `sync_failed` (ingest succeeded but the projection sync
-failed - click **Sync catalog**), `event_exists` / `event_not_created` (ingest
-succeeded but no event was assigned; see "Event on upload"),
-`metadata_not_saved` (ingest succeeded but the recorder was not saved).
+attempted but not confirmed, so a run may exist), `submit_failed` (the jobs API
+rejected the first submit with a 4xx; file removed), `undecodable_audio`,
+`intake_missing`, `intake_invalid`, `catalog_missing`, `accepted_exists`,
+`catalog_add_failed`, `run_pipeline_failed`, `ingest_failed` (unexpected),
+`worker_failed` / `worker_cancelled` (terminal Prefect state without a
+completion report), `job_missing`, `completion_missing` (Prefect finished but
+no report arrived; the catalog was re-synced), `sync_failed` (ingest succeeded
+but the projection sync failed - click **Sync catalog**), `event_exists` /
+`event_not_created` (ingest succeeded but no event was assigned; see "Event on
+upload"), `metadata_not_saved` (ingest succeeded but the recorder was not
+saved).
 
 If finalize fails after all chunks arrived (connection lost, web restart, jobs
 API unreachable or misconfigured), the row stays `UPLOADING` with the upload

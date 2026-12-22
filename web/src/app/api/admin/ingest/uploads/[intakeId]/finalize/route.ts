@@ -98,11 +98,12 @@ async function assembleUpload(intake: {
  * POST /api/admin/ingest/uploads/:intakeId/finalize
  * Verifies the upload is complete and submits the ingest job to the jobs API.
  *
- * Only a definite rejection by the jobs API (4xx) discards the upload. Any
+ * Only a definite rejection of the first submit (4xx) discards the upload. Any
  * other failure (jobs API unreachable, misconfigured, or an unparseable
  * response after the run may already exist) keeps the file and the UPLOADING
  * row so the submit can be retried, and a worker that did pick up the run can
- * still complete it. Such a row is marked and can no longer be discarded.
+ * still complete it. Such a row is marked and can no longer be discarded, not
+ * even when a retry is rejected: that says nothing about the earlier submit.
  */
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
@@ -134,7 +135,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     // A run from an earlier, unconfirmed submit may already have taken the file.
-    if (intake.errorCode !== SUBMIT_UNCONFIRMED) {
+    const isRetry = intake.errorCode === SUBMIT_UNCONFIRMED;
+    if (!isRetry) {
       try {
         await assembleUpload(intake);
       } catch (error) {
@@ -149,16 +151,16 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       if (!onDisk || BigInt(onDisk.size) !== intake.expectedSizeBytes) {
         return badRequest('Uploaded file size does not match the declared size');
       }
-    }
 
-    // Marked before the request goes out: from here on a run may exist even if
-    // its response is lost, so the upload must not be discarded any more.
-    const marked = await prisma.recordingIntake.updateMany({
-      where: { id: intake.id, status: 'UPLOADING' },
-      data: { errorCode: SUBMIT_UNCONFIRMED },
-    });
-    if (marked.count === 0) {
-      return conflict('Upload has already been submitted or discarded');
+      // Marked before the request goes out: from here on a run may exist even
+      // if its response is lost, so the upload must not be discarded any more.
+      const marked = await prisma.recordingIntake.updateMany({
+        where: { id: intake.id, status: 'UPLOADING', errorCode: null },
+        data: { errorCode: SUBMIT_UNCONFIRMED },
+      });
+      if (marked.count === 0) {
+        return conflict('Upload has already been submitted or discarded');
+      }
     }
 
     let jobId: string;
@@ -182,6 +184,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       console.error('Failed to submit ingest job:', error);
 
       const rejected =
+        !isRetry &&
         error instanceof JobsApiError &&
         error.status >= 400 &&
         error.status < 500;

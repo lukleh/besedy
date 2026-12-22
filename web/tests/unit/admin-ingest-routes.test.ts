@@ -732,15 +732,26 @@ describe('admin ingest routes', () => {
     expect(discarded.status).toBe(409);
     expect((await fs.stat(path.join(dir, 'source.mp3'))).size).toBe(10);
 
-    // That run has moved the file by the time the admin submits again, which
-    // gets the same run back.
-    await fs.rm(dir, { recursive: true });
-    fetchJobsApi.mockResolvedValue({ id: JOB_ID });
+    // That run has moved the file by the time the admin submits again.
+    await fs.rm(path.join(dir, 'source.mp3'));
     prisma.recordingIntake.findUniqueOrThrow.mockImplementation(async () => ({ ...row }));
-    const retried = await finalizeUpload(
+    const retry = () => finalizeUpload(
       jsonRequest(`/api/admin/ingest/uploads/${INTAKE_ID}/finalize`, {}),
       { params: Promise.resolve({ intakeId: INTAKE_ID }) },
     );
+
+    // A rejected retry says nothing about the first submit.
+    const { JobsApiError } = await import('@/lib/jobs-api/server');
+    fetchJobsApi.mockRejectedValueOnce(new JobsApiError('unauthorized', 401, null));
+    const rejected = await retry();
+    expect(rejected.status).toBe(502);
+    expect(await rejected.json()).toMatchObject({ retryable: true });
+    expect(prisma.recordingIntake.update).not.toHaveBeenCalled();
+    expect(row).toMatchObject({ status: 'UPLOADING', errorCode: 'submit_unconfirmed' });
+    await expect(fs.stat(dir)).resolves.toBeDefined();
+
+    fetchJobsApi.mockResolvedValue({ id: JOB_ID });
+    const retried = await retry();
 
     expect(retried.status).toBe(200);
     expect(row).toMatchObject({ status: 'QUEUED', jobId: JOB_ID, errorCode: null });
