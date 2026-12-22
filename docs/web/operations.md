@@ -538,12 +538,14 @@ only previously running services and stops before backup or restore.
 Otherwise it creates another retained backup of the failed state, validates and
 restores the selected archive into a fresh database, then starts the exact
 previous web/jobs images and re-registers that jobs deployment. Pause the host
-daily snapshot job first so its dump does not run during the restore. A missing image, active job, bad
-archive, or mismatched confirmation stops before the database is replaced.
+daily snapshot job first so its dump does not run during the restore, and check
+that no daily run is active or waiting for the snapshot lock. A missing image,
+active job, bad archive, or mismatched confirmation stops before the database is
+replaced.
 
 For a database-only restore, stop web, the jobs API, and the worker, and pause
-the host daily snapshot job first, then repeat the exact archive path in the
-confirmation:
+the host daily snapshot job first (including a run waiting for the snapshot
+lock), then repeat the exact archive path in the confirmation:
 
 ```bash
 backup=deploy/besedy_deploy_<commit>_<timestamp>.sql.gz
@@ -988,6 +990,10 @@ Example host crontab entries for the Besedy extra snapshot root:
 20 15 1 * * SNAPSHOT_ENV_FILE="/path/to/private/extra.env" bash /path/to/besedy/web/scripts/rsnapshot-backup.sh monthly
 30 15 1 1 * SNAPSHOT_ENV_FILE="/path/to/private/extra.env" bash /path/to/besedy/web/scripts/rsnapshot-backup.sh yearly
 ```
+
+The runs share one lock, so each waits for the earlier ones instead of
+overlapping. A run that is still waiting after 12 hours sends an alert and exits
+nonzero; see [the backup setup instructions](../../web/setup/backup/README.md#daily-database-backup).
 
 ### Backup Verification
 

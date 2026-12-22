@@ -1,3 +1,4 @@
+import { MAX_COMMENT_LENGTH } from "@/lib/correction/comment-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { validateParams, validateRequestBody } from "@/lib/api/validation";
@@ -19,7 +20,7 @@ const RouteParamsSchema = z.object({
 const CommentSchema = z
   .object({
     revisionId: z.string().uuid(),
-    body: z.string().min(1).max(4000),
+    body: z.string().min(1).max(MAX_COMMENT_LENGTH),
   })
   .strict();
 

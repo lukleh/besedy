@@ -127,7 +127,7 @@ describe("listUserBookmarks", () => {
       eventId: 7,
     });
     expect(buildBookmarkHref(eventBookmark.recording, 10.9)).toBe(
-      `/catalog/${CATALOG}/event/7?seek=10`,
+      `/catalog/${CATALOG}/event/7?seek=10&play=1`,
     );
     expect(mocks.eventRecordingFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -148,7 +148,7 @@ describe("listUserBookmarks", () => {
       eventId: null,
     });
     expect(buildBookmarkHref(plainBookmark.recording, 20)).toBe(
-      `/catalog/${CATALOG}/recording/${PLAIN_HASH}?seek=20`,
+      `/catalog/${CATALOG}/recording/${PLAIN_HASH}?seek=20&play=1`,
     );
   });
 

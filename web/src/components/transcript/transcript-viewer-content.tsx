@@ -186,7 +186,8 @@ function useReaderScroll(
         // Browsers can end a smooth scroll a pixel either side of the target
         // and round once more after arriving.
         const arrived = distance <= FOLLOW_SCROLL_TOLERANCE_PX;
-        if (now - followScroll.at < FOLLOW_SCROLL_STALL_MS && (arrived || distance < followScroll.distance)) {
+        // No closer yet: the event of a follow scroll this one replaced.
+        if (now - followScroll.at < FOLLOW_SCROLL_STALL_MS && (arrived || distance <= followScroll.distance)) {
           followScroll.distance = Math.min(distance, followScroll.distance);
           followScroll.at = now;
           return;
@@ -214,11 +215,9 @@ function useReaderScroll(
   return useCallback((target: Element, top: number) => {
     const clamped = Math.max(0, Math.min(top, target.scrollHeight - target.clientHeight));
     const distance = Math.abs(clamped - target.scrollTop);
-    // A scroll to where the transcript already is fires no events.
-    followScrollRef.current =
-      distance > FOLLOW_SCROLL_TOLERANCE_PX
-        ? { target: clamped, distance, at: performance.now() }
-        : null;
+    // Even one that goes nowhere: the event of the follow scroll before it may
+    // still be to come, and the virtualizer ends on the exact pixel.
+    followScrollRef.current = { target: clamped, distance, at: performance.now() };
   }, []);
 }
 
@@ -446,12 +445,37 @@ function FollowFrame({
   children: ReactNode;
 }) {
   return (
-    <div className="relative">
+    <div className="relative text-left">
       {children}
       {offscreenPlayhead && (
         <BackToPlaybackButton direction={offscreenPlayhead} onClick={onResumeFollowing} />
       )}
     </div>
+  );
+}
+
+function SegmentTimestamp({
+  start,
+  onSeek,
+  inline = false,
+}: {
+  start: number;
+  onSeek?: (time: number) => void;
+  inline?: boolean;
+}) {
+  const t = useTranslations("transcript");
+  const time = formatTimestamp(start);
+  const style = `shrink-0 rounded bg-sky-50 px-1.5 py-0.5 font-mono text-sm text-sky-700 dark:bg-sky-900 dark:text-sky-300 ${inline ? "mr-2" : ""}`;
+  if (!onSeek) return <span className={style}>[{time}]</span>;
+  return (
+    <button
+      type="button"
+      className={`${style} cursor-pointer underline underline-offset-2 hover:bg-sky-100 focus-visible:ring-2 focus-visible:ring-ring dark:hover:bg-sky-800`}
+      aria-label={t("seekTo", { time })}
+      onClick={() => onSeek(start)}
+    >
+      [{time}]
+    </button>
   );
 }
 
@@ -465,7 +489,7 @@ interface TranscriptListProps {
   speakerLabels: (string | null)[];
   speakerLabelClasses: (string | null)[];
   showTimestamps: boolean;
-  onSeek: (time: number) => void;
+  onSeek?: (time: number) => void;
 }
 
 export function TranscriptContent({
@@ -520,7 +544,7 @@ export function TranscriptContent({
     speakerLabels,
     speakerLabelClasses,
     showTimestamps,
-    onSeek: seek,
+    onSeek: onSeek ? seek : undefined,
   };
   // Switching between the two remounts the list, so each one's subscriptions
   // and listeners start fresh.
@@ -657,7 +681,7 @@ interface TranscriptSegmentRowProps {
   speakerLabelClass: string | null;
   showTimestamps: boolean;
   showWords: boolean;
-  onSeek: (time: number) => void;
+  onSeek?: (time: number) => void;
 }
 
 const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
@@ -769,9 +793,7 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
           </span>
         )}
         {showTimestamps && (
-          <span className="text-sm font-mono bg-sky-50 text-sky-700 dark:bg-sky-900 dark:text-sky-300 px-1.5 py-0.5 rounded mr-2">
-            [{formatTimestamp(segment.start)}]
-          </span>
+          <SegmentTimestamp start={segment.start} onSeek={onSeek} inline />
         )}
         {segment.words.map((word, wordIdx) => (
           <span key={`${segmentIdx}-${wordIdx}`}>
@@ -781,12 +803,12 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
               // only paint, without fading: a heavier font would reflow the
               // row and a fade would redraw it on every frame. The ring marks
               // the word for readers who cannot tell the shades apart.
-              className={`cursor-pointer rounded px-0.5 ${
+              className={`cursor-pointer rounded ${
                 highlighted
                   ? "bg-primary/10 data-[playing]:bg-primary/30 data-[playing]:ring-1 data-[playing]:ring-primary/60"
                   : "transition-colors hover:bg-muted/50"
               }`}
-              onClick={() => onSeek(word.start)}
+              onClick={() => onSeek?.(word.start)}
             >
               {word.word}
             </span>{" "}
@@ -806,9 +828,7 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
         </span>
       )}
       {showTimestamps && (
-        <span className="text-sm font-mono bg-sky-50 text-sky-700 dark:bg-sky-900 dark:text-sky-300 px-1.5 py-0.5 rounded mr-2">
-          [{formatTimestamp(segment.start)}]
-        </span>
+        <SegmentTimestamp start={segment.start} onSeek={onSeek} inline />
       )}
       <span
         ref={textRef}
@@ -817,7 +837,7 @@ const TranscriptSegmentRow = memo(function TranscriptSegmentRow({
             ? "bg-primary/20 rounded px-1"
             : "hover:bg-muted rounded px-1"
         }`}
-        onClick={() => onSeek(segment.start)}
+        onClick={() => onSeek?.(segment.start)}
       >
         {segment.text}
       </span>
@@ -978,7 +998,7 @@ interface VirtualizedASRRowProps {
   speaker: string | null;
   speakerLabelClass: string | null;
   showTimestamps: boolean;
-  onSeek: (time: number) => void;
+  onSeek?: (time: number) => void;
 }
 
 const VirtualizedASRRow = memo(function VirtualizedASRRow({
@@ -1017,15 +1037,13 @@ const VirtualizedASRRow = memo(function VirtualizedASRRow({
         </span>
       )}
       {showTimestamps && (
-        <span className="text-sm font-mono bg-sky-50 text-sky-700 dark:bg-sky-900 dark:text-sky-300 px-1.5 py-0.5 rounded flex-shrink-0">
-          [{formatTimestamp(segment.start)}]
-        </span>
+        <SegmentTimestamp start={segment.start} onSeek={onSeek} />
       )}
       <span
         className={`cursor-pointer transition-colors break-words ${
           isActive && follow ? "bg-primary/20 rounded px-1" : "hover:bg-muted rounded px-1"
         }`}
-        onClick={() => onSeek(segment.start)}
+        onClick={() => onSeek?.(segment.start)}
       >
         {segment.text}
       </span>

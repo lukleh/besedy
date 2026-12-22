@@ -109,6 +109,8 @@ describe("virtualized transcript playback", () => {
     vi.mocked(formatTimestamp).mockClear();
     view.rerender(<TranscriptContent transcript={transcript} clock={createPlaybackClock(0)} onSeek={latest} showTimestamps />);
     expect(formatTimestamp).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("[00:00:01]"));
+    expect(latest).toHaveBeenCalledWith(1);
     fireEvent.click(screen.getByText("segment 2"));
     expect(first).not.toHaveBeenCalled();
     expect(latest).toHaveBeenCalledWith(2);
@@ -184,6 +186,12 @@ describe("virtualized transcript playback", () => {
 
       // The follow scroll on mount was announced by the virtualizer's scrollToFn.
       expect(virtual.scrollToIndex).toHaveBeenCalledWith(20, { align: "center", behavior: "smooth" });
+      boxScrollTop = 20 * 48 - 1;
+      fireEvent.scroll(box);
+      expect(onFollowChange).not.toHaveBeenCalled();
+
+      // Once settled, the virtualizer makes up the last pixel.
+      virtual.scrollToFn!(20 * 48, { behavior: "auto" });
       boxScrollTop = 20 * 48;
       fireEvent.scroll(box);
       expect(onFollowChange).not.toHaveBeenCalled();
@@ -193,6 +201,16 @@ describe("virtualized transcript playback", () => {
       boxScrollTop = 20 * 48 + 48;
       fireEvent.scroll(box);
       expect(onFollowChange).not.toHaveBeenCalled();
+
+      // Scrolled again before the first scroll's event: on to a new target,
+      // then to where the transcript already is.
+      for (const next of [400, 300]) {
+        virtual.scrollToFn!(300, { behavior: "auto" });
+        boxScrollTop = 300;
+        virtual.scrollToFn!(next, { behavior: "smooth" });
+        fireEvent.scroll(box);
+        expect(onFollowChange).not.toHaveBeenCalled();
+      }
 
       // The reader's scroll.
       boxScrollTop = 500;

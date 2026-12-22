@@ -72,15 +72,15 @@ def register_parser(
     """Register the 'find-duplicates' subparser."""
     parser = subparsers.add_parser(
         "find-duplicates",
-        help="Find files with identical audio content for deduplication",
+        help="Report files with identical audio content",
         description="""\
-Identifies files that share the same SHA-256 hash, meaning they have
-byte-identical content. Useful for cleaning up copies and reclaiming storage.
+Reports files that share the same audio hash: the same decoded 16 kHz mono
+audio, not necessarily the same file. Format, quality and size can differ, so
+compare the files before removing any of them. Nothing is deleted.
 
 Example:
-  catalog find-duplicates                    # Find duplicates, output CSV
-  catalog find-duplicates --delete --dry-run # Preview what would be deleted
-  catalog find-duplicates --delete           # Actually delete duplicates
+  catalog find-duplicates                  # Scan the common parent of all catalog files
+  catalog find-duplicates /data/recordings # Scan one directory
 """,
         formatter_class=formatter_class,
     )
@@ -89,7 +89,7 @@ Example:
         type=Path,
         nargs="?",
         default=None,
-        help="Directory to scan. If omitted, derives from catalog file paths.",
+        help="Directory to scan. Default: the common parent directory of all catalog files.",
     )
     parser.add_argument(
         "--catalog",
@@ -101,16 +101,6 @@ Example:
         "--output",
         type=Path,
         help="Output CSV file path. Default: duplicates_<timestamp>.csv.",
-    )
-    parser.add_argument(
-        "--delete",
-        action="store_true",
-        help="Delete duplicate files instead of just listing them. Also removes associated sidecar files (.hash, etc.).",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="With --delete: preview what would be removed without actually deleting. Safe way to verify before deletion.",
     )
     parser.add_argument(
         "--format",
@@ -200,16 +190,16 @@ def handle_find_duplicates(args: argparse.Namespace) -> int:
     if output_format == "text":
         console.print("\nParsing hashes...")
     hash_to_paths: dict[str, list[Path]] = defaultdict(list)
-    path_to_sha256_files: dict[Path, list[Path]] = defaultdict(list)
     errors = 0
 
     for sha256_file in sha256_files:
         result = parse_hash_sidecar_file(sha256_file)
         if result:
             file_hash, media_path = result
+            # Catalog paths are stored resolved.
+            media_path = media_path.resolve()
             if media_path not in hash_to_paths[file_hash]:
                 hash_to_paths[file_hash].append(media_path)
-            path_to_sha256_files[media_path].append(sha256_file)
         else:
             errors += 1
 
@@ -218,24 +208,18 @@ def handle_find_duplicates(args: argparse.Namespace) -> int:
         if errors:
             console.print(f"  Parse errors: {errors}")
 
-    # Count duplicate sidecar files
-    dup_sidecar_count = sum(
-        len(files) - 1 for files in path_to_sha256_files.values() if len(files) > 1
-    )
-    if dup_sidecar_count and output_format == "text":
-        console.print(f"  Duplicate sidecar files (same media path): {dup_sidecar_count}")
-
-    # Find duplicates (hashes with multiple paths)
-    duplicates = {h: paths for h, paths in hash_to_paths.items() if len(paths) > 1}
+    # Find duplicates (hashes with multiple paths), the catalogued file first
+    duplicates = {
+        h: sorted(paths, key=lambda p: (str(p) != catalog.get(h, ""), len(str(p))))
+        for h, paths in hash_to_paths.items()
+        if len(paths) > 1
+    }
     unique_count = len(hash_to_paths)
     duplicate_groups = len(duplicates)
     duplicate_files = sum(len(paths) - 1 for paths in duplicates.values())
 
     # Calculate potential space savings
-    total_savings = 0
-    for file_hash, paths in duplicates.items():
-        size = get_file_size(paths[0])
-        total_savings += size * (len(paths) - 1)
+    total_savings = sum(get_file_size(p) for paths in duplicates.values() for p in paths[1:])
 
     if output_format == "text":
         console.print("\n[bold]=== Results ===[/bold]")
@@ -262,166 +246,81 @@ def handle_find_duplicates(args: argparse.Namespace) -> int:
             )
         return 0
 
-    if args.delete:
-        # Delete mode
-        dry_run = getattr(args, "dry_run", False)
-        if output_format == "text":
-            if dry_run:
-                console.print(
-                    "\n[bold yellow]=== DRY RUN (no files will be deleted) ===[/bold yellow]"
-                )
-            else:
-                console.print("\n[bold red]=== DELETE MODE ===[/bold red]")
-        deleted_count = 0
-        deleted_size = 0
-        delete_errors = []
-
-        for file_hash, paths in sorted(duplicates.items()):
-            sorted_paths = sorted(
-                paths,
-                key=lambda p: (str(p) != catalog.get(file_hash, ""), len(str(p))),
-            )
-            original_path = sorted_paths[0]
-
-            for path in sorted_paths[1:]:
-                try:
-                    size = get_file_size(path)
-                    if path.exists():
-                        if dry_run:
-                            deleted_size += size
-                            deleted_count += 1
-                            if output_format == "text":
-                                console.print(f"  Would delete: {path}")
-                        else:
-                            path.unlink()
-                            deleted_size += size
-                            deleted_count += 1
-                            if output_format == "text":
-                                console.print(f"  Deleted: {path}")
-                except OSError as e:
-                    delete_errors.append(f"Failed to delete {path}: {e}")
-
-                for sha256_file in path_to_sha256_files.get(path, []):
-                    try:
-                        if sha256_file.exists():
-                            if dry_run:
-                                if output_format == "text":
-                                    console.print(f"  Would delete: {sha256_file}")
-                            else:
-                                sha256_file.unlink()
-                                if output_format == "text":
-                                    console.print(f"  Deleted: {sha256_file}")
-                    except OSError as e:
-                        delete_errors.append(f"Failed to delete {sha256_file}: {e}")
-
-        if output_format == "text":
-            console.print("\n[bold]=== Summary ===[/bold]")
-            if dry_run:
-                console.print(f"Files that would be deleted: {deleted_count}")
-                console.print(f"Space that would be reclaimed: {format_size(deleted_size)}")
-            else:
-                console.print(f"Files deleted: {deleted_count}")
-                console.print(f"Space reclaimed: {format_size(deleted_size)}")
-            if delete_errors:
-                console.print(f"\n[red]Errors ({len(delete_errors)}):[/red]")
-                for err in delete_errors:
-                    console.print(f"  {err}")
-        elif output_format == "json":
-            status = "success" if not delete_errors else "error"
-            print_json_result(
-                name=command_name,
-                status=status,
-                result={
-                    "status": "success",
-                    "mode": "dry_run" if dry_run else "delete",
-                    "files_deleted": deleted_count,
-                    "space_reclaimed_bytes": deleted_size,
-                    "space_reclaimed_human": format_size(deleted_size),
-                    "errors": delete_errors,
-                },
-            )
-
-        return 1 if delete_errors else 0
+    # Write the CSV report
+    if args.output:
+        output_path = Path(args.output)
     else:
-        # Report mode - generate CSV
-        if args.output:
-            output_path = Path(args.output)
-        else:
-            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            output_path = Path(f"duplicates_{timestamp}.csv")
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        output_path = Path(f"duplicates_{timestamp}.csv")
 
-        if output_format == "text":
-            console.print(f"\nWriting report to: {output_path}")
+    if output_format == "text":
+        console.print(f"\nWriting report to: {output_path}")
 
-        csv_rows = []
-        with open(output_path, "w", newline="", encoding="utf-8") as f:
-            writer = csv.writer(f)
-            writer.writerow(
-                [
-                    "Hash",
-                    "GroupNum",
-                    "DuplicatePath",
-                    "DuplicateFilename",
-                    "FileSize",
-                    "SizeHuman",
-                    "InCatalog",
-                    "OriginalPath",
+    csv_rows = []
+    with open(output_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(
+            [
+                "Hash",
+                "GroupNum",
+                "DuplicatePath",
+                "DuplicateFilename",
+                "FileSize",
+                "SizeHuman",
+                "InCatalog",
+                "OriginalPath",
+            ]
+        )
+
+        group_num = 0
+        for file_hash, paths in sorted(duplicates.items()):
+            group_num += 1
+            original_path = paths[0]
+
+            for path in paths[1:]:
+                size = get_file_size(path)
+                in_catalog = catalog.get(file_hash, "") == str(path)
+                row = [
+                    file_hash,
+                    group_num,
+                    str(path),
+                    path.name,
+                    size,
+                    format_size(size),
+                    "yes" if in_catalog else "no",
+                    str(original_path),
                 ]
-            )
-
-            group_num = 0
-            for file_hash, paths in sorted(duplicates.items()):
-                group_num += 1
-                sorted_paths = sorted(
-                    paths,
-                    key=lambda p: (str(p) != catalog.get(file_hash, ""), len(str(p))),
+                writer.writerow(row)
+                csv_rows.append(
+                    {
+                        "hash": file_hash,
+                        "group_num": group_num,
+                        "duplicate_path": str(path),
+                        "duplicate_filename": path.name,
+                        "file_size": size,
+                        "size_human": format_size(size),
+                        "in_catalog": in_catalog,
+                        "original_path": str(original_path),
+                    }
                 )
-                original_path = sorted_paths[0]
 
-                for path in sorted_paths[1:]:
-                    size = get_file_size(path)
-                    in_catalog = catalog.get(file_hash, "") == str(path)
-                    row = [
-                        file_hash,
-                        group_num,
-                        str(path),
-                        path.name,
-                        size,
-                        format_size(size),
-                        "yes" if in_catalog else "no",
-                        str(original_path),
-                    ]
-                    writer.writerow(row)
-                    csv_rows.append(
-                        {
-                            "hash": file_hash,
-                            "group_num": group_num,
-                            "duplicate_path": str(path),
-                            "duplicate_filename": path.name,
-                            "file_size": size,
-                            "size_human": format_size(size),
-                            "in_catalog": in_catalog,
-                            "original_path": str(original_path),
-                        }
-                    )
+    if output_format == "text":
+        console.print(f"\n[green]Done![/green] Report written to: {output_path}")
+    elif output_format == "json":
+        print_json_result(
+            name=command_name,
+            status="success",
+            result={
+                "status": "success",
+                "mode": "report",
+                "output_file": str(output_path),
+                "unique_hashes": unique_count,
+                "duplicate_groups": duplicate_groups,
+                "duplicate_files": duplicate_files,
+                "potential_savings_bytes": total_savings,
+                "potential_savings_human": format_size(total_savings),
+                "duplicates": csv_rows,
+            },
+        )
 
-        if output_format == "text":
-            console.print(f"\n[green]Done![/green] Report written to: {output_path}")
-        elif output_format == "json":
-            print_json_result(
-                name=command_name,
-                status="success",
-                result={
-                    "status": "success",
-                    "mode": "report",
-                    "output_file": str(output_path),
-                    "unique_hashes": unique_count,
-                    "duplicate_groups": duplicate_groups,
-                    "duplicate_files": duplicate_files,
-                    "potential_savings_bytes": total_savings,
-                    "potential_savings_human": format_size(total_savings),
-                    "duplicates": csv_rows,
-                },
-            )
-
-        return 0
+    return 0
