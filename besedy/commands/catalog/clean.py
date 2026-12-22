@@ -27,6 +27,7 @@ from besedy.lib.catalog.remover import (
     CatalogTimestampError,
     catalog_generation,
     find_existing_duplicates,
+    find_offline_duplicates,
     find_other_catalog_references_for,
     remove_hashes_from_csv,
     shared_derived_paths_for,
@@ -448,7 +449,8 @@ def register_parser(
 Finds catalog entries whose source files no longer exist (moved, deleted, or
 unmounted). Can also delete their staged audio, transcripts, and subtitle files.
 Entries whose audio still exists under a path in the catalog's _duplicates CSV
-(where `catalog add` lists a moved file) are kept and reported.
+(where `catalog add` lists a moved file) are kept and reported, and so are
+entries whose listed path is in a folder that is missing, unless --force is given.
 
 Example:
   catalog clean                           # Dry-run: show what would be deleted
@@ -624,12 +626,30 @@ def _clean_missing_entries(
             print(f"  {audio_hash[:12]}...  {path}")
         print()
 
+    # A moved source whose new folder is missing as well may only be offline.
+    offline = (
+        {}
+        if force
+        else find_offline_duplicates(generation, [audio_hash for audio_hash, _ in missing_entries])
+    )
+    kept_offline = {audio_hash: str(path) for audio_hash, path in offline.items()}
+    missing_entries = [entry for entry in missing_entries if entry[0].lower() not in offline]
+    if offline and output_format == "text":
+        print(
+            f"Kept: {len(offline)} entries whose audio was moved to a folder that is missing now. "
+            "Mount its drive, or use --force to remove them:"
+        )
+        for audio_hash, path in offline.items():
+            print(f"  {audio_hash[:12]}...  {path}")
+        print()
+
     if not missing_entries:
         if output_format == "json":
             clean_result = {
                 "status": "no_missing",
                 "catalog_entries": catalog_count,
                 "kept_duplicates": kept_duplicates,
+                "kept_offline": kept_offline,
                 "message": "No missing source audio files found",
             }
             if not combine_json:
@@ -648,7 +668,9 @@ def _clean_missing_entries(
                         "error": "potential_mount_issue",
                         "missing_count": len(missing_entries),
                         "suspect_parent_dirs": suspect_parents,
-                        "message": "Use --force to proceed anyway",
+                        "kept_offline": kept_offline,
+                        "message": "Use --force to proceed anyway"
+                        + ("; it also removes the kept_offline entries" if kept_offline else ""),
                     },
                 )
             else:
@@ -702,6 +724,7 @@ def _clean_missing_entries(
                     "missing_count": len(plan.targets),
                     "missing_hashes": [t.audio_hash for t in plan.targets],
                     "kept_duplicates": kept_duplicates,
+                    "kept_offline": kept_offline,
                     "staged_to_remove": plan.total_staged,
                     "transcript_dirs_to_remove": plan.total_transcript_dirs,
                     "diarization_dirs_to_remove": plan.total_diarization_dirs,
@@ -742,6 +765,7 @@ def _clean_missing_entries(
                     "hashes_failed": getattr(result, "hashes_failed", 0),
                     "failed_hashes": getattr(result, "failed_hashes", []),
                     "kept_duplicates": kept_duplicates,
+                    "kept_offline": kept_offline,
                     "staged_removed": result.staged_removed,
                     "staged_kept_for_correction": [
                         str(path) for path in result.staged_kept_for_correction

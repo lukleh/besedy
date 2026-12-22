@@ -18,7 +18,8 @@ interface RouteParams {
 
 /**
  * DELETE /api/admin/ingest/uploads/:intakeId
- * Aborts an upload that has not been finalized yet.
+ * Aborts an upload that was never submitted. Once a submit was attempted a run
+ * may be using the file, even if finalize could not confirm it.
  */
 export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
@@ -34,12 +35,19 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     const intake = await prisma.recordingIntake.findUnique({ where: { id: intakeId } });
     if (!intake) return notFound("intake");
     await assertArchiveCatalogId(intake.workflowGroupId);
-    if (intake.status !== "UPLOADING") {
+
+    // The deleted row stays locked until the files are gone, so a finalize at
+    // the same moment either marks the row first or finds none.
+    const aborted = await prisma.$transaction(async (tx) => {
+      const { count } = await tx.recordingIntake.deleteMany({
+        where: { id: intake.id, status: "UPLOADING", errorCode: null },
+      });
+      if (count > 0) await removeIntakeDir(intake.workflowGroupId, intake.id);
+      return count > 0;
+    });
+    if (!aborted) {
       return conflict("Only uploads that have not been submitted can be aborted");
     }
-
-    await removeIntakeDir(intake.workflowGroupId, intake.id);
-    await prisma.recordingIntake.delete({ where: { id: intake.id } });
 
     return new NextResponse(null, { status: 204 });
   } catch (error) {

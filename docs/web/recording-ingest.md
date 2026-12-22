@@ -408,7 +408,7 @@ never interpolates input into a shell (argv lists only).
 
 | Status | Meaning |
 | --- | --- |
-| `UPLOADING` | chunks still arriving, or all received and not submitted yet; `DELETE /api/admin/ingest/uploads/:id` aborts |
+| `UPLOADING` | chunks still arriving, or all received and not submitted yet; `DELETE /api/admin/ingest/uploads/:id` aborts until a submit is attempted |
 | `QUEUED` | job created in Prefect, worker has not started |
 | `RUNNING` | flow running (`prefectStateName` shows the Prefect state) |
 | `SUCCEEDED` | catalog updated and projection re-synced; `audioHash` links to the recording |
@@ -418,20 +418,25 @@ never interpolates input into a shell (argv lists only).
 | `REMOVING` | removal flow running on the host worker |
 | `REMOVED` | recording removed from this catalog and its catalog-owned derived data deleted (row kept for the audit trail) |
 
-Error codes: `submit_failed` (the jobs API rejected the submit with a 4xx;
-file removed), `undecodable_audio`, `intake_missing`, `intake_invalid`,
-`catalog_missing`, `accepted_exists`, `catalog_add_failed`,
-`run_pipeline_failed`, `ingest_failed` (unexpected), `worker_failed` /
-`worker_cancelled` (terminal Prefect state without a completion report),
-`job_missing`, `completion_missing` (Prefect finished but no report arrived; the
-catalog was re-synced), `sync_failed` (ingest succeeded but the projection sync
-failed - click **Sync catalog**), `event_exists` / `event_not_created` (ingest
-succeeded but no event was assigned; see "Event on upload"),
-`metadata_not_saved` (ingest succeeded but the recorder was not saved).
+Error codes: `submit_unconfirmed` (on an `UPLOADING` row: the submit was
+attempted but not confirmed, so a run may exist), `submit_failed` (the jobs API
+rejected the first submit with a 4xx; file removed), `undecodable_audio`,
+`intake_missing`, `intake_invalid`, `catalog_missing`, `accepted_exists`,
+`catalog_add_failed`, `run_pipeline_failed`, `ingest_failed` (unexpected),
+`worker_failed` / `worker_cancelled` (terminal Prefect state without a
+completion report), `job_missing`, `completion_missing` (Prefect finished but
+no report arrived; the catalog was re-synced), `sync_failed` (ingest succeeded
+but the projection sync failed - click **Sync catalog**), `event_exists` /
+`event_not_created` (ingest succeeded but no event was assigned; see "Event on
+upload"), `metadata_not_saved` (ingest succeeded but the recorder was not
+saved).
 
 If finalize fails after all chunks arrived (connection lost, web restart, jobs
 API unreachable or misconfigured), the row stays `UPLOADING` with the upload
-kept and the page shows **Retry submit**. The browser aborts an upload only
+kept and the page shows **Retry submit**. If the submit was already attempted,
+the row is marked `submit_unconfirmed` and can no longer be discarded, because
+the worker may be using the file; submitting again never starts a second run.
+The browser aborts an upload only
 when a chunk fails. If the worker cannot deliver its final report (web down
 during the retry window), it stores the structured outcome in a Prefect
 artifact and fails the run. The next admin poll reads the matching flow

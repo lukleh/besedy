@@ -693,6 +693,7 @@
       },
       "errors": {
         "duplicate": "Již v katalogu (stejné audio)",
+        "submit_unconfirmed": "Není jisté, zda se zpracování spustilo. Klikněte na „Znovu odeslat“.",
         "submit_failed": "Úlohu se nepodařilo předat službě zpracování",
         "undecodable_audio": "ffmpeg nedokázal soubor dekódovat",
         "intake_missing": "Nahraný soubor nebyl na serveru nalezen",
@@ -1756,7 +1757,7 @@
       "confirmReleaseTitle": "Vydat tuto událost?",
       "confirmReleaseDescription": "Posluchači ji uvidí a dostanou oznámení.",
       "confirmDeleteTitle": "Smazat tuto událost?",
-      "confirmDeleteDescription": "Událost i její obálka budou trvale smazány. Nahrávky zůstanou v katalogu.",
+      "confirmDeleteDescription": "Událost se trvale smaže i s obálkou a zdroji. Nahrávky zůstanou v katalogu.",
       "toastUpdateFailed": "Aktualizace selhala",
       "toastEventUpdated": "Událost aktualizována",
       "toastEventDeleted": "Událost smazána",

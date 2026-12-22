@@ -341,6 +341,24 @@ describe("RecordingContent", () => {
     );
   });
 
+  it("reports when the page takes the player down after a failed refetch", () => {
+    const handlePlayerUnmount = vi.fn();
+    useRecordingPlaybackMock.mockReturnValue({
+      clock: createPlaybackClock(),
+      handlePlayerUnmount,
+      seekRequest: undefined,
+    });
+    const page = <RecordingContent params={{ catalogId: CATALOG_ID, hash: HASH }} />;
+    const { rerender } = render(page);
+    expect(handlePlayerUnmount).not.toHaveBeenCalled();
+
+    useRecordingEntryMock.mockReturnValue({ isError: true, error: new TypeError("offline") });
+    rerender(<RecordingContent params={{ catalogId: CATALOG_ID, hash: HASH }} />);
+
+    expect(screen.queryByTestId("audio-player")).toBeNull();
+    expect(handlePlayerUnmount).toHaveBeenCalledTimes(1);
+  });
+
   it("has no bookmarks in the session-free offline shell", () => {
     useSessionMock.mockReturnValue({ session: null });
 

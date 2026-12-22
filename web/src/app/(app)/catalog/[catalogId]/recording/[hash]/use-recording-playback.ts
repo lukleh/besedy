@@ -104,6 +104,9 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
   // Looking at a linked passage is not listening to it. Until the listener
   // plays or seeks, their saved position stays.
   const linkUnplayedRef = useRef(link !== null);
+  // Where a linked passage still has to stop. As in the player, a seek or
+  // reaching it ends that.
+  const linkEndRef = useRef(link?.end);
   const positionRestoredRef = useRef(false);
   const currentTimeRef = useRef(0);
   const isPlayingRef = useRef(false);
@@ -473,6 +476,9 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
     }
     clock.set(time);
     currentTimeRef.current = time;
+    if (linkEndRef.current !== undefined && time >= linkEndRef.current) {
+      linkEndRef.current = undefined;
+    }
     // Persist periodically during long uninterrupted playback. Pause, hide,
     // navigation and completion are handled separately below.
     if (!isPlayingRef.current || time <= 0) return;
@@ -554,6 +560,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
   const noteSeek = useCallback((time: number) => {
     playbackSeekedRef.current = true;
     linkUnplayedRef.current = false;
+    linkEndRef.current = undefined;
     currentTimeRef.current = time;
     persistCurrentPlaybackPosition({ positionSec: time });
   }, [persistCurrentPlaybackPosition]);
@@ -577,12 +584,26 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
     clock.set(time);
   }, [clock, noteSeek]);
 
+  // The page takes the player down when it cannot load the recording and
+  // brings a new one back later. That one must continue where the listener
+  // was, not carry out the last request a second time and start playing.
+  const handlePlayerUnmount = useCallback(() => {
+    // Its pause event is not heard any more.
+    isPlayingRef.current = false;
+    clock.setPlaying(false);
+    setIsPlaying(false);
+    const time = currentTimeRef.current;
+    if (time <= 0 && !playbackSeekedRef.current) return;
+    setSeekRequest({ time, end: linkEndRef.current, key: Date.now() });
+  }, [clock]);
+
   return {
     clock,
     handleAudioEnded,
     handleDurationChange,
     handlePlayFrom,
     handlePlayerSeek,
+    handlePlayerUnmount,
     handlePlayingChange,
     handleSeek,
     playerRef,

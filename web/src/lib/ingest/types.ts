@@ -32,6 +32,12 @@ export function getAllowedIngestExtension(filename: string): string | null {
   return INGEST_ALLOWED_EXTENSIONS.has(extension) ? extension : null;
 }
 
+/**
+ * Error code of an `UPLOADING` row whose submit was attempted but not
+ * confirmed: a run may exist. Submitting again is safe, discarding is not.
+ */
+export const SUBMIT_UNCONFIRMED = "submit_unconfirmed";
+
 /** Statuses the worker can still advance; only these are worth polling for. */
 export const ACTIVE_INTAKE_STATUSES: readonly RecordingIntakeStatus[] = [
   "QUEUED",

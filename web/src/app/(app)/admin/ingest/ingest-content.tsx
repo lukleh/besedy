@@ -108,6 +108,16 @@ function parseUploadEvent(
   };
 }
 
+/** The server has the whole file, but the upload was never submitted. */
+function isAwaitingSubmit(intake: RecordingIntakeDto): boolean {
+  return intake.status === "UPLOADING" && intake.receivedBytes === intake.sizeBytes;
+}
+
+/** Not once a submit was attempted: the worker may be using the file. */
+function isDiscardable(intake: RecordingIntakeDto): boolean {
+  return isAwaitingSubmit(intake) && !intake.errorCode;
+}
+
 function isFileDrag(event: { dataTransfer: DataTransfer | null }): boolean {
   return event.dataTransfer?.types.includes("Files") ?? false;
 }
@@ -264,19 +274,27 @@ export default function IngestContent() {
   });
 
   const removeMutation = useMutation({
-    mutationFn: (intakeId: string) =>
-      fetchJson(`/api/admin/ingest/${encodeURIComponent(intakeId)}/remove`, {
+    mutationFn: async (intake: RecordingIntakeDto) => {
+      const id = encodeURIComponent(intake.id);
+      if (isDiscardable(intake)) {
+        await fetchJson(`/api/admin/ingest/uploads/${id}`, { method: "DELETE" });
+        return "REMOVED";
+      }
+      const result = await fetchJson(`/api/admin/ingest/${id}/remove`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: "{}",
         schema: finalizeUploadResponseSchema,
-      }),
-    onSuccess: async (result) => {
+      });
+      return result.intake.status;
+    },
+    // Also after an error: the row may have been submitted or removed elsewhere.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: INTAKES_QUERY_KEY }),
+    onSuccess: (status) => {
       setRemoveTarget(null);
-      await queryClient.invalidateQueries({ queryKey: INTAKES_QUERY_KEY });
       toast({
         title:
-          result.intake.status === "REMOVED"
+          status === "REMOVED"
             ? t("toasts.removed")
             : t("toasts.removalQueued"),
       });
@@ -745,34 +763,37 @@ export default function IngestContent() {
                               )}
                             </div>
                           )}
-                          {intake.status === "UPLOADING" &&
-                            intake.receivedBytes === intake.sizeBytes && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                onClick={() => retrySubmitMutation.mutate(intake.id)}
-                                disabled={retrySubmitMutation.isPending}
-                              >
-                                {t("jobs.retrySubmit")}
-                              </Button>
-                            )}
+                          {isAwaitingSubmit(intake) && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => retrySubmitMutation.mutate(intake.id)}
+                              disabled={retrySubmitMutation.isPending}
+                            >
+                              {t("jobs.retrySubmit")}
+                            </Button>
+                          )}
                           {!intake.errorCode &&
                             !intake.audioHash &&
-                            !(intake.status === "UPLOADING" && intake.receivedBytes === intake.sizeBytes) && (
+                            !isAwaitingSubmit(intake) && (
                               <span className="text-muted-foreground">—</span>
                             )}
                         </div>
                       </TableCell>
                       <TableCell className="text-right">
-                        {isRemovableIntakeStatus(intake.status) && (
+                        {(isRemovableIntakeStatus(intake.status) || isDiscardable(intake)) && (
                           <Button
                             type="button"
                             size="sm"
                             variant="ghost"
                             className="text-destructive"
                             onClick={() => setRemoveTarget(intake)}
-                            disabled={removeMutation.isPending}
+                            disabled={
+                              removeMutation.isPending ||
+                              (isDiscardable(intake) &&
+                                (uploadMutation.isPending || retrySubmitMutation.isPending))
+                            }
                             aria-label={t("jobs.remove")}
                             data-testid="ingest-remove-button"
                           >
@@ -814,7 +835,7 @@ export default function IngestContent() {
             <AlertDialogAction
               onClick={(event) => {
                 event.preventDefault();
-                if (removeTarget) removeMutation.mutate(removeTarget.id);
+                if (removeTarget) removeMutation.mutate(removeTarget);
               }}
               disabled={removeMutation.isPending}
               data-testid="ingest-remove-confirm"

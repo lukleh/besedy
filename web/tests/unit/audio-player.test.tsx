@@ -1786,6 +1786,31 @@ describe("AudioPlayer lifecycle resume", () => {
     expect(onTimeUpdate).toHaveBeenCalledWith(47);
   });
 
+  it.each(["81", null])("returns to an unplayed linked passage when the audio was discarded, saved position %s", async (saved) => {
+    const hash = "c".repeat(64);
+    const { audio } = renderPlayer({
+      src: `/api/catalogs/20250101_120000/recordings/${hash}/audio`,
+      seekTo: 10,
+    });
+    if (saved) localStorage.setItem(`besedy-playback-position:u1:${hash}`, saved);
+    mockReadyState(audio, 1);
+    Object.defineProperty(audio, "duration", { value: 100, configurable: true });
+    mockPaused(audio, true);
+    await act(async () => {
+      audio.dispatchEvent(new Event("loadedmetadata"));
+    });
+    expect(audio.currentTime).toBe(10);
+
+    setVisibilityState("hidden");
+    audio.currentTime = 0;
+    await act(async () => {
+      setVisibilityState("visible");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    expect(audio.currentTime).toBe(10);
+  });
+
   it("does not re-seek on resume when the audio element already kept its exact position", async () => {
     const hash = "b".repeat(64);
     const onTimeUpdate = vi.fn();
