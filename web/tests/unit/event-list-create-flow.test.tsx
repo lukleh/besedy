@@ -154,6 +154,25 @@ describe("EventList create flow", () => {
     });
   });
 
+  it("retries the event query without surfacing internal error details", async () => {
+    const user = userEvent.setup();
+    const success = fetchJsonMock.getMockImplementation()!;
+    let failed = false;
+    fetchJsonMock.mockImplementation(async (input, init) => {
+      if (!failed && String(input).startsWith(`/api/catalogs/${catalogId}/events?`)) {
+        failed = true;
+        throw new Error("Internal Server Error");
+      }
+      return success(input, init);
+    });
+
+    renderEventList();
+    expect(await screen.findByRole("alert")).toHaveTextContent("loadError");
+    expect(screen.queryByText(/Internal Server Error/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "retry" }));
+    expect(await screen.findByTestId("event-results")).toBeInTheDocument();
+  });
+
   it("uses the same candidate decision flow for manual creation", async () => {
     const user = userEvent.setup();
     renderEventList();

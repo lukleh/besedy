@@ -86,6 +86,22 @@ describe("EventListResults", () => {
     expect(screen.getAllByText("released").length).toBeGreaterThan(0);
   });
 
+  it("links the desktop event by its date and place, without its title", () => {
+    render(
+      <EventListResults
+        {...BASE_PROPS}
+        events={[{ ...BASE_PROPS.events[0], title: "Morning talk" }]}
+        showAllColumns={false}
+        showReleaseState={false}
+      />
+    );
+
+    expect(screen.getByRole("link", { name: /2024.*Prague/ })).toHaveAttribute(
+      "href", "/catalog/20260101_120000/event/1"
+    );
+    expect(screen.queryByText("Morning talk")).not.toBeInTheDocument();
+  });
+
   it("keeps the mobile card limited to date and location", () => {
     render(<EventListResults {...BASE_PROPS} showAllColumns showReleaseState />);
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { AlertCircle, ArrowDown, ArrowUp, ArrowUpDown, Download, Loader2, Pause } from "lucide-react";
@@ -278,13 +279,21 @@ export function EventListResults({
                   >
                     <TableCell>
                       <div className="flex items-center gap-2">
-                        <span className="font-semibold whitespace-nowrap">
-                          {formattedDate}
-                        </span>
-                        <SessionOrdinalBadge
-                          sessionOrdinal={catalogEvent.sessionOrdinal}
-                          sessionCount={catalogEvent.sessionCount}
-                        />
+                        <Link
+                          href={`/catalog/${catalogId}/event/${catalogEvent.id}`}
+                          prefetch={false}
+                          onClick={(event) => event.stopPropagation()}
+                          className="flex items-center gap-2 rounded-sm font-semibold focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          <span>
+                            <span className="whitespace-nowrap underline decoration-muted-foreground/50 underline-offset-4">{formattedDate}</span>
+                            <span className="sr-only"> {catalogEvent.location?.name}</span>
+                          </span>
+                          <SessionOrdinalBadge
+                            sessionOrdinal={catalogEvent.sessionOrdinal}
+                            sessionCount={catalogEvent.sessionCount}
+                          />
+                        </Link>
                       </div>
                     </TableCell>
                     <TableCell className="font-medium">
@@ -376,7 +385,7 @@ export function EventListResults({
                     sessionCount={catalogEvent.sessionCount}
                   />
                   {renderDownloadMarker(catalogEvent.id)}
-                  <EventPlaybackProgress playback={catalogEvent.playback} />
+                  <EventPlaybackProgress playback={catalogEvent.playback} showLabel />
                 </div>
               </button>
             );

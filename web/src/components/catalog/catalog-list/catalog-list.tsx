@@ -67,12 +67,11 @@ export function CatalogList({ catalogId }: CatalogListProps) {
         </h1>
         <div className="flex items-center gap-4">
           <span className="whitespace-nowrap text-sm">{controller.countLabel}</span>
-          {controller.canUseRagSearch && (
+          {controller.canUseRagSearch && !controller.desktopRagSearchProps && (
             <Button
               type="button"
               variant="outline"
               size="icon"
-              className="@[768px]/catalog:hidden landscape-mobile:inline-flex"
               onClick={controller.openMobileSearchOverlay}
               aria-label={controller.mobileRagSearchLabel}
               data-testid="mobile-rag-search-button"
@@ -87,15 +86,15 @@ export function CatalogList({ catalogId }: CatalogListProps) {
       <NotificationPromptBanner />
 
       {controller.desktopRagSearchProps && (
-        <div className="hidden items-stretch gap-3 @[768px]/catalog:flex landscape-mobile:hidden">
+        <div className="flex items-stretch gap-3">
           <div className="min-w-0 flex-1">
             <RagSearchBar {...controller.desktopRagSearchProps} />
           </div>
         </div>
       )}
 
-      {controller.ragResultsProps && (
-        <div className="hidden space-y-3 @[768px]/catalog:block landscape-mobile:hidden">
+      {controller.desktopRagSearchProps && controller.ragResultsProps && (
+        <div className="space-y-3">
           <span className="text-sm" aria-live="polite">
             {controller.ragResultsCountLabel}
           </span>
@@ -111,7 +110,7 @@ export function CatalogList({ catalogId }: CatalogListProps) {
       )}
 
       <MobileFilterChips {...controller.mobileFilterChipsProps} />
-      <MobileCardView {...controller.mobileCardViewProps} />
+      {!controller.ragResultsProps && <MobileCardView {...controller.mobileCardViewProps} />}
 
       {controller.mobileSearchOverlayProps && (
         <MobileSearchOverlay {...controller.mobileSearchOverlayProps} />

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import {
   AlertCircle,
@@ -90,6 +91,11 @@ export function DesktopCatalogTableRow({
   const rowClickable =
     entry.isActionable && !inlineEdit.isEditMode && !columnResize.isResizing;
 
+  const title = titleValue || entry.filename || entry.hash.slice(0, 16);
+  const linkTitle = rowClickable && activeCatalogId && columnVisibility.title;
+  // Users can hide the title column. Keep an Enter target on those rows.
+  const focusRow = rowClickable && !linkTitle;
+
   const dateYear = inlineEdit.getCellValue(entry.hash, "dateYear", entry.dateYear);
   const dateMonth = inlineEdit.getCellValue(
     entry.hash,
@@ -145,6 +151,12 @@ export function DesktopCatalogTableRow({
             : "",
         inlineEdit.isModified(entry.hash) && "bg-amber-50/50 dark:bg-amber-950/20"
       )}
+      tabIndex={focusRow ? 0 : undefined}
+      onKeyDown={focusRow ? (event) => {
+        if (event.target === event.currentTarget && event.key === "Enter") {
+          onOpenRecording(entry.hash);
+        }
+      } : undefined}
       onClick={rowClickable ? () => onOpenRecording(entry.hash) : undefined}
     >
       {columnVisibility.title && (
@@ -161,17 +173,24 @@ export function DesktopCatalogTableRow({
               isModified={inlineEdit.isModified(entry.hash, "title")}
               setActiveCell={inlineEdit.setActiveCell}
               clearActiveCell={inlineEdit.clearActiveCell}
-              displayValue={
-                <span
-                  className={cn(
-                    "truncate",
-                    entry.isActionable ? "font-medium" : "text-muted-foreground"
-                  )}
+              displayValue={linkTitle ? (
+                <Link
+                  href={`/catalog/${activeCatalogId}/recording/${entry.hash}`}
+                  prefetch={false}
+                  onClick={(event) => event.stopPropagation()}
+                  className="truncate font-medium underline decoration-muted-foreground/50 underline-offset-4"
                   title={entry.filename || entry.hash}
                 >
-                  {titleValue || entry.filename || entry.hash.slice(0, 16)}
+                  {title}
+                </Link>
+              ) : (
+                <span
+                  className={cn("truncate", entry.isActionable ? "font-medium" : "text-muted-foreground")}
+                  title={entry.filename || entry.hash}
+                >
+                  {title}
                 </span>
-              }
+              )}
               editor={
                 <TextCellEditor
                   value={titleValue}

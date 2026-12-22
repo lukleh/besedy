@@ -276,7 +276,7 @@ export function EventList({
     page,
   ]);
 
-  const { data, isLoading, isFetching, error, dataUpdatedAt } = useQuery<EventListResponse>({
+  const { data, isLoading, isFetching, error, refetch, dataUpdatedAt } = useQuery<EventListResponse>({
     queryKey: listQueryKey,
     queryFn: async ({ signal }) => {
       const params = buildEventListParams(page, 50, queryState);
@@ -507,8 +507,11 @@ export function EventList({
 
   if (error) {
     return (
-      <div className="py-6 text-sm text-destructive">
-        {t("loadError", { message: error.message })}
+      <div className="space-y-3 py-6">
+        <p role="alert" className="font-medium">{t("loadError")}</p>
+        <Button variant="outline" disabled={isFetching} onClick={() => void refetch()}>
+          {isFetching ? t("loading") : t("retry")}
+        </Button>
       </div>
     );
   }
@@ -561,12 +564,11 @@ export function EventList({
               ? t("countFiltered", { filtered: totalFiltered, total: totalAll })
               : t("count", { total: totalAll })}
           </span>
-          {canUseRagSearch ? (
+          {canUseRagSearch && !isDesktop ? (
             <Button
               type="button"
               variant="outline"
               size="icon"
-              className="@[768px]/catalog:hidden landscape-mobile:inline-flex"
               onClick={openMobileSearchOverlay}
               aria-label={tCatalog("ragSearch.placeholder")}
               data-testid="mobile-rag-search-button"
@@ -610,8 +612,8 @@ export function EventList({
         </div>
       </div>
 
-      {canUseRagSearch ? (
-        <div className="hidden items-stretch gap-3 @[768px]/catalog:flex landscape-mobile:hidden">
+      {canUseRagSearch && isDesktop ? (
+        <div className="flex items-stretch gap-3">
           <div className="min-w-0 flex-1">
             <RagSearchBar
               ragQuery={rag.ragQuery}
@@ -628,8 +630,8 @@ export function EventList({
         </div>
       ) : null}
 
-      {rag.isRagMode ? (
-        <div className="hidden space-y-3 @[768px]/catalog:block landscape-mobile:hidden">
+      {isDesktop && rag.isRagMode ? (
+        <div className="space-y-3">
           <span className="text-sm" aria-live="polite">
             {tCatalog("ragSearch.resultsCount", {
               count: rag.ragResults.length,

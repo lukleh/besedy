@@ -49,7 +49,6 @@ export function CatalogSearchBar({
   return (
     <form
       onSubmit={onSubmit}
-      className="rounded-md border bg-muted/20 p-3"
       data-testid={formTestId}
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
