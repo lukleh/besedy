@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, type ReactNode, type Ref } from "react";
+import { Fragment, useEffect, type ReactNode, type Ref } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { ArrowLeft, Download, FileAudio, Mic, Pencil } from "lucide-react";
@@ -75,6 +75,7 @@ interface RecordingAudioSectionProps {
   onAudioDownload: (source: "archived" | "original") => void;
   onAudioEnded: (duration: number) => void;
   onDurationChange: (duration: number) => void;
+  onPlayerUnmount: () => void;
   onPlayingChange: (playing: boolean) => void;
   onSeek: (time: number) => void;
   playerRef: Ref<AudioPlayerHandle>;
@@ -251,6 +252,7 @@ export function RecordingAudioSection({
   onAudioDownload,
   onAudioEnded,
   onDurationChange,
+  onPlayerUnmount,
   onPlayingChange,
   onSeek,
   playerRef,
@@ -262,6 +264,7 @@ export function RecordingAudioSection({
   const t = useTranslations();
   const { headingText } = useRecordingHeading(recording, hash, headingContext);
   const showMetadataEdit = permissions.canEditMetadata && !hideMetadataEdit;
+  useEffect(() => onPlayerUnmount, [onPlayerUnmount]);
 
   return (
     <div className="space-y-4 mb-6">

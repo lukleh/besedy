@@ -103,10 +103,10 @@ export function Header({ sessionRecovering = false }: HeaderProps = {}) {
               variant="ghost"
               size="sm"
               asChild
-              className="hidden md:flex landscape-mobile:hidden gap-1.5"
+              className="hidden md:flex landscape-mobile:hidden min-w-0 shrink gap-1.5"
             >
               <Link href={catalogSettingsHref}>
-                {t("nav.catalogSettings")}
+                <span className="truncate">{t("nav.catalogSettings")}</span>
                 <Wrench className="h-4 w-4" />
               </Link>
             </Button>
@@ -118,10 +118,10 @@ export function Header({ sessionRecovering = false }: HeaderProps = {}) {
               variant="ghost"
               size="sm"
               asChild
-              className="hidden md:flex landscape-mobile:hidden gap-1.5"
+              className="hidden md:flex landscape-mobile:hidden min-w-0 shrink gap-1.5"
             >
               <Link href={correctionOverviewHref} data-testid="header-correction-overview">
-                {t("nav.correction")}
+                <span className="truncate">{t("nav.correction")}</span>
                 <ClipboardCheck className="h-4 w-4" />
               </Link>
             </Button>

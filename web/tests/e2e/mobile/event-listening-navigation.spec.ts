@@ -47,7 +47,9 @@ async function requireBoundingBox(
 test.describe('Mobile event listening flow', () => {
   test('landscape controls stay within reach while reading', async ({ page }) => {
     await page.setViewportSize({ width: 844, height: 390 });
-    await loginAs(page, 'reader');
+    // Not the reader: this saves a listening position, and the offline tests
+    // expect the reader to start this recording fresh.
+    await loginAs(page, 'downloader');
     await page.goto(URLS.recording(FIRST_RECORDING.hash));
     await expect(page.locator('[data-segment-index]').first()).toBeVisible();
 

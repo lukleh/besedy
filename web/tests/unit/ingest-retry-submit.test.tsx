@@ -51,6 +51,16 @@ const received: RecordingIntakeDto = {
   finishedAt: null,
 };
 
+function renderPage() {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <NextIntlClientProvider locale="en" messages={en}>
+        <IngestContent />
+      </NextIntlClientProvider>
+    </QueryClientProvider>
+  );
+}
+
 it("offers Retry submit after a failed finalize until the upload is submitted", async () => {
   let intakes: RecordingIntakeDto[] = [];
   mocks.fetchJson.mockImplementation(async () => ({ intakes }));
@@ -64,13 +74,7 @@ it("offers Retry submit after a failed finalize until the upload is submitted", 
     throw new ApiError("Upload has already been submitted", 409, null);
   });
 
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <NextIntlClientProvider locale="en" messages={en}>
-        <IngestContent />
-      </NextIntlClientProvider>
-    </QueryClientProvider>
-  );
+  renderPage();
   await screen.findByText("No recordings have been uploaded yet.");
 
   fireEvent.change(screen.getByTestId("ingest-file-input"), {
@@ -83,4 +87,30 @@ it("offers Retry submit after a failed finalize until the upload is submitted", 
     expect(screen.queryByRole("button", { name: "Retry submit" })).toBeNull()
   );
   expect(mocks.finalizeUpload).toHaveBeenCalledWith(received.id);
+});
+
+it("discards a received upload that cannot be submitted", async () => {
+  let intakes = [received];
+  mocks.fetchJson.mockImplementation(async (_url: string, init?: RequestInit) => {
+    if (init?.method === "DELETE") intakes = [];
+    return { intakes };
+  });
+  renderPage();
+
+  fireEvent.click(await screen.findByTestId("ingest-remove-button"));
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("It never reached the catalog");
+  fireEvent.click(screen.getByTestId("ingest-remove-confirm"));
+
+  await screen.findByText("No recordings have been uploaded yet.");
+  expect(mocks.fetchJson).toHaveBeenCalledWith(`/api/admin/ingest/uploads/${received.id}`, {
+    method: "DELETE",
+  });
+});
+
+it("offers no discard while the file is still arriving", async () => {
+  mocks.fetchJson.mockImplementation(async () => ({ intakes: [{ ...received, receivedBytes: 1 }] }));
+  renderPage();
+
+  await screen.findByText("talk.mp3");
+  expect(screen.queryByTestId("ingest-remove-button")).toBeNull();
 });

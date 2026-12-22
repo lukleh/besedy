@@ -1757,7 +1757,7 @@
       "confirmReleaseTitle": "Release this event?",
       "confirmReleaseDescription": "Listeners will see it and be notified.",
       "confirmDeleteTitle": "Delete this event?",
-      "confirmDeleteDescription": "The event and its artwork will be permanently deleted. Its recordings stay in the catalog.",
+      "confirmDeleteDescription": "The event will be permanently deleted with its artwork and sources. Its recordings stay in the catalog.",
       "toastUpdateFailed": "Update failed",
       "toastEventUpdated": "Event updated",
       "toastEventDeleted": "Event deleted",

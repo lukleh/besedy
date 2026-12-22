@@ -31,6 +31,8 @@ rest are small and best fixed when the next change touches the same code.
 
 - **The player can show "playing" while it stands still at the end of a segment.** It happens when End is pressed within a few milliseconds of Space, which a person is unlikely to do, but it makes `correction.spec.ts` fail now and then. Chromium sometimes never finishes the seek, and the check for the segment end is cancelled when the listener effect runs again. Pause and play recover it. Start the check again at the end of that effect when an end is set and the audio is playing; this fix has not been tried. In the test, wait until `audio.seeking` is false before the second End, which passed 80 of 80 runs. (`web/src/components/player/audio-player.tsx`, `web/tests/e2e/correction.spec.ts`)
 
+- **A linked passage that starts at 0:00 is still replaced by the saved position when the phone discards the audio.** The player treats a shown 0:00 as if nothing had been shown, so coming back to an unplayed result at the very start jumps to the listener's old place. Use the saved position only when no link or jump was followed. (`web/src/components/player/audio-player.tsx`)
+
 ### Downloads and offline
 
 - **[medium]** **A download is marked complete without its transcript after a temporary server error.** If the transcript request fails with an error such as 502, for example during a restart, the download manager treats the transcript as not available and finishes. The listener finds no transcript offline, sees no hint that one is missing, and can only repair it by removing the download and fetching the audio again. The same helper hides a failed request for the audio sources, so Safari may store the WebM file instead of the AAC copy. In `tryFetchJson`, return null only for 403 and 404 and rethrow everything else, so the normal retry applies. (`web/src/lib/offline/download-manager.ts`, `docs/web/offline.md`)
@@ -133,8 +135,6 @@ rest are small and best fixed when the next change touches the same code.
 
 ### Listening
 
-- **Playing the last segment again can start the recording from the beginning.** This happens when the last segment is marked as ending slightly after the audio file does. Once the audio has run out, the play button ("Pokračovat v úseku") and Alt+P make the browser start at 0:00 and play the whole recording, because the player thinks it is still inside the segment. In the range branch of `play`, seek to the start of the segment when `audio.ended` is true as well. (`web/src/components/player/audio-player.tsx`, `web/src/components/correction/correction-surface.tsx`)
-
 - **The listening notice mixes a rule with a training detail and is hard to follow.** Every segment not yet heard shows "Odeslat lze po poslechu alespoň 90 % řeči v úseku; odeslání bez poslechu se k trénování nepoužije." The first half says sending needs listening, the second half talks about sending without it. On empty segments the button is not called "Odeslat" either, but "Nic tu nezaznělo" or "Nic k přepisu". Shorten the text to "Nejdřív si úsek poslechněte (alespoň {percent} %)." (`web/messages/cs.json`)
 
 ### Reported problems and disapprovals
@@ -227,7 +227,9 @@ rest are small and best fixed when the next change touches the same code.
 
 - **[medium]** **Unreleasing an event leaves its recordings published, and the editor does not say so.** Releasing an event publishes its recordings automatically. After "Zrušit vydání" they still say "Publikováno", which a curator may not expect. Say it in the confirmation message, for example "Nahrávky zůstávají publikované", and point to "Nahrávky". Release and publication are separate on purpose, so the owner should decide whether unreleasing should also unpublish. (`web/src/components/catalog/event-editor.tsx`, `web/src/lib/catalog-events/publication.ts`)
 
-- **A source is deleted with one click, and a link without https:// is refused in English.** On "Zdroje", "Smazat" removes a source at once, even an uploaded file. A link typed without https:// is refused with "Invalid URL", and an empty form gives the same message. Add https:// when it is missing, keep the add button disabled until the fields are filled, and ask before deleting an uploaded file. "Smazat" in the event editor also deletes the whole event without asking and deserves the same question. (`web/src/app/(app)/catalog/[catalogId]/event/[eventId]/sources/page.tsx`, `web/src/components/catalog/event-editor.tsx`)
+- **A source is deleted with one click, and a link without https:// is refused in English.** On "Zdroje", "Smazat" removes a source at once, even an uploaded file. A link typed without https:// is refused with "Invalid URL", and an empty form gives the same message. Add https:// when it is missing, keep the add button disabled until the fields are filled, and ask before deleting an uploaded file. (`web/src/app/(app)/catalog/[catalogId]/event/[eventId]/sources/page.tsx`)
+
+- **Deleting an event leaves the files of its sources on disk.** The confirmation says that the sources go too, and nobody can open them afterwards, but the uploaded files stay in a folder that nothing points to. Remove that folder together with the event, as is done for the artwork, or decide to keep the files as a way back from a mistake. (`web/src/app/api/catalogs/[id]/events/[eventId]/route.ts`)
 
 - **Releasing an event without a primary recording asks first and is then refused.** The question about notifying listeners appears before the server says that a primary recording is missing. Nothing is sent. Disable the button and give the reason when no primary recording is set. (`web/src/components/catalog/event-editor.tsx`)
 

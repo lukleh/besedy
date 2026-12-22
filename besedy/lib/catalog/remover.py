@@ -339,6 +339,27 @@ def find_existing_duplicates(
     return found
 
 
+def find_offline_duplicates(
+    generation: CatalogGeneration, hashes: Iterable[str]
+) -> dict[str, Path]:
+    """For each hash, a `_duplicates` path that may be on a drive that is not mounted.
+
+    Its folder is missing too, so the file may only be out of reach.
+    """
+    duplicates_csv = generation.derived_csv("_duplicates")
+    if not duplicates_csv.is_file():
+        return {}
+    found: dict[str, Path] = {}
+    wanted = {value.strip().lower() for value in hashes}
+    for audio_hash, rows in _rows_by_hash(duplicates_csv, wanted).items():
+        for row in rows:
+            raw = (row.get("Duplicate Path", "") or "").strip()
+            if raw and not (path := Path(raw).expanduser()).parent.exists():
+                found[audio_hash] = path
+                break
+    return found
+
+
 def find_embedding_dirs(
     audio_hash: str, *, transcripts_root: Path, extra_roots: Sequence[Path] = ()
 ) -> list[Path]:

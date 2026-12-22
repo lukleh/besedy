@@ -289,6 +289,43 @@ describe("useRecordingPlayback", () => {
     expect(result.current.seekRequest).toMatchObject({ time: 30, autoPlay: true });
   });
 
+  it("lets a player that comes back continue where the listener was, without starting it", () => {
+    mocks.searchParams = new URLSearchParams({ seek: "10", play: "1" });
+    const { result } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    const link = result.current.seekRequest;
+
+    // Nothing was reached yet, so the next player still has the link to follow.
+    act(() => result.current.handlePlayerUnmount());
+    expect(result.current.seekRequest).toBe(link);
+
+    act(() => result.current.handlePlayFrom(30));
+    const bookmark = result.current.seekRequest;
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+      result.current.setCurrentTime(900);
+      result.current.handlePlayerUnmount();
+    });
+    expect(result.current.seekRequest).toEqual({ time: 900, key: expect.any(Number) });
+    expect(result.current.seekRequest?.key).not.toBe(bookmark?.key);
+
+    // Back at the start by choice, which is also a place to continue from.
+    act(() => result.current.handlePlayFrom(30));
+    act(() => result.current.handlePlayerSeek(0));
+    act(() => result.current.handlePlayerUnmount());
+    expect(result.current.seekRequest).toEqual({ time: 0, key: expect.any(Number) });
+  });
+
+  it("keeps the end of a linked passage for a player that comes back", () => {
+    mocks.searchParams = new URLSearchParams({ seek: "10", end: "20" });
+    const { result } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    act(() => result.current.handlePlayingChange(true));
+    act(() => result.current.setCurrentTime(15));
+    act(() => result.current.handlePlayerUnmount());
+
+    expect(result.current.seekRequest).toMatchObject({ time: 15, end: 20 });
+    expect(mocks.setRecordingPlaying).toHaveBeenLastCalledWith(false);
+  });
+
   it("restores a saved position synchronously under React Strict Mode", async () => {
     // StrictMode's setup -> cleanup -> setup would drop a deferred-microtask
     // restore, so restoring the saved position must be synchronous.

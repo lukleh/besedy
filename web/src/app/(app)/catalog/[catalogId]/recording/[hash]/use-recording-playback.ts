@@ -577,12 +577,31 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
     clock.set(time);
   }, [clock, noteSeek]);
 
+  // The page takes the player down when it cannot load the recording and
+  // brings a new one back later. That one must continue where the listener
+  // was, not carry out the last request a second time and start playing.
+  const handlePlayerUnmount = useCallback(() => {
+    // Its pause event is not heard any more.
+    isPlayingRef.current = false;
+    clock.setPlaying(false);
+    setIsPlaying(false);
+    const time = currentTimeRef.current;
+    if (time <= 0 && !playbackSeekedRef.current) return;
+    setSeekRequest((last) => ({
+      time,
+      // A linked passage still stops at its end.
+      ...(last?.end !== undefined && last.end > time ? { end: last.end } : {}),
+      key: Date.now(),
+    }));
+  }, [clock]);
+
   return {
     clock,
     handleAudioEnded,
     handleDurationChange,
     handlePlayFrom,
     handlePlayerSeek,
+    handlePlayerUnmount,
     handlePlayingChange,
     handleSeek,
     playerRef,

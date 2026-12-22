@@ -95,6 +95,7 @@ export default function RecordingContent({
     handlePlayFrom,
     handlePlayingChange,
     handlePlayerSeek,
+    handlePlayerUnmount,
     handleSeek,
     playerRef,
     progressOwnerId,
@@ -246,6 +247,7 @@ export default function RecordingContent({
         onAudioDownload={handleAudioDownload}
         onAudioEnded={handleAudioEnded}
         onDurationChange={handleDurationChange}
+        onPlayerUnmount={handlePlayerUnmount}
         onPlayingChange={handlePlayingChange}
         onSeek={handlePlayerSeek}
         playerRef={playerRef}

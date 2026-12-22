@@ -278,6 +278,38 @@ def test_clean_removes_a_recording_whose_duplicate_no_longer_holds_its_audio(
     assert not layout.old.transcript_dirs[GONE].exists()
 
 
+@pytest.mark.parametrize("output_format", ["json", "text"])
+@pytest.mark.parametrize("execute", [False, True], ids=["dry run", "execute"])
+def test_clean_keeps_a_recording_moved_to_a_drive_that_is_offline(
+    layout: Layout,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    execute: bool,
+    output_format: str,
+) -> None:
+    moved = _list_moved_source(layout, monkeypatch, GONE)
+    (layout.media / "before").mkdir()
+    moved.unlink()
+    moved.parent.rmdir()
+    before = {suffix: layout.old.csv(suffix).read_bytes() for suffix in SUFFIXES}
+
+    args = _clean_args(layout.old.catalog, force=False, execute=execute, format=output_format)
+    assert handle_clean(args) == 0
+    output = capsys.readouterr().out
+
+    if output_format == "json":
+        assert json.loads(output)["result"]["kept_offline"] == {GONE: str(moved)}
+    else:
+        assert str(moved) in output and "--force" in output
+    assert layout.old.staged[GONE].is_file()
+    assert layout.old.transcript_dirs[GONE].is_dir()
+    assert {suffix: layout.old.csv(suffix).read_bytes() for suffix in SUFFIXES} == before
+
+    # --force says that the file is really gone.
+    assert handle_clean(_clean_args(layout.old.catalog)) == 0
+    assert not layout.old.transcript_dirs[GONE].exists()
+
+
 def test_clean_counts_kept_recordings_as_signs_of_an_unmounted_drive(
     layout: Layout, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

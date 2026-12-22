@@ -207,11 +207,12 @@ export function AudioPlayer({
       return;
     }
 
-    // A correction range has its own position; the listener's saved position
-    // for the whole recording may belong to an unrelated passage.
+    // What the player last showed comes first. The listener's saved position
+    // for the whole recording may belong to an unrelated passage: a correction
+    // range has its own, and a linked one is not saved until it is played.
     const savedPosition = rangeStart !== undefined && rangeEnd !== undefined
       ? Math.max(rangeStart, Math.min(rangeEnd, lastTimeRef.current))
-      : getSavedPlaybackPosition(progressOwnerId, hash);
+      : lastTimeRef.current || getSavedPlaybackPosition(progressOwnerId, hash);
     if (!savedPosition || savedPosition <= 0) {
       return;
     }
