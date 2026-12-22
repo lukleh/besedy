@@ -29,6 +29,9 @@ Test recordings are chosen before correction starts and never train a model
 
 ## 2. Train
 
+Training uses PyTorch with CUDA 13.0 and requires NVIDIA driver 580 or newer.
+Run `nvidia-smi` on the GPU host and check the driver version before training.
+
 ```bash
 cd training
 uv sync
