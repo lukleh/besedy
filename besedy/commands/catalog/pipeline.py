@@ -157,7 +157,8 @@ Automated pipeline that runs all processing steps in sequence:
 Exit status:
   0  every step completed
   2  every step ran, but some rows were skipped (a missing source, an
-     undecodable file, an unreadable transcript); the rest were processed
+     undecodable file, an unreadable transcript, a recording Gemini could
+     not transcribe); the rest were processed
   1  a step failed
 Example:
   catalog run-pipeline

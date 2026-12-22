@@ -59,7 +59,9 @@ switch. Resume positions and completion flags belong to the signed-in user and
 audio hash. The session-free shell uses the download owner and queues progress
 for that account on reconnect. A one-time storage cleanup removes
 older playback entries that have no listener. A late network failure cannot
-queue an earlier position after a newer seek in the same view.
+queue an earlier position after a newer seek in the same view. Once a failed
+save is queued, later positions in that view go through the queue too, so the
+queue never sends an older position over a newer one.
 
 Its data and transport behavior are as follows.
 

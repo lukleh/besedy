@@ -60,15 +60,11 @@ def _patch_catalog_check(
             audio_hash=hash_a,
             filename="a.wav",
             full_path=str(tmp_path / "a.wav"),
-            duration_str="00:01:00",
-            duration_seconds=60.0,
         ),
         CatalogEntry(
             audio_hash=hash_b,
             filename="b.wav",
             full_path=str(tmp_path / "b.wav"),
-            duration_str="00:01:00",
-            duration_seconds=60.0,
         ),
     ]
 
@@ -337,8 +333,6 @@ def test_find_duplicates_json_is_enveloped(capsys) -> None:
         directory=None,
         catalog=Path("does_not_exist.csv"),
         output=None,
-        delete=False,
-        dry_run=False,
         format="json",
     )
 

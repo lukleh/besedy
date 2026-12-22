@@ -261,6 +261,25 @@ describe("CorrectionSurface", () => {
     await waitFor(() => expect(window.location.search).toBe(""));
   });
 
+  it("says so when a segment page fails to load, and keeps the bar for going elsewhere", async () => {
+    let fail = true;
+    serveDraftSpans();
+    const reads = fetchJsonMock.getMockImplementation()!;
+    fetchJsonMock.mockImplementation(async (input, init) => {
+      if (fail && String(input).includes("/spans?")) throw new ApiError("Unavailable", 503);
+      return reads(input, init);
+    });
+    renderSurface(null);
+    expect(await screen.findByRole("alert")).toHaveTextContent("loadFailed");
+    expect(screen.getByTestId("audio-player")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "segmentLinkResume" })).not.toBeInTheDocument();
+
+    fail = false;
+    await userEvent.click(screen.getByRole("button", { name: "segmentLinkRetry" }));
+    expect(await screen.findByDisplayValue("machine 0")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("explains a missing link and only opens the resume segment after explicit recovery", async () => {
     window.history.replaceState(null, "", `${window.location.pathname}?segment=missing`);
     serveDraftSpans();
@@ -637,6 +656,36 @@ describe("CorrectionSurface", () => {
     expect(await screen.findByDisplayValue("saved correction")).toBeInTheDocument();
     expect(screen.queryByTestId("conflict-current-text")).not.toBeInTheDocument();
     expect((await noteBox())).toHaveValue("");
+  });
+
+  // The list is refetched only after the save, and that can fail.
+  it.each([
+    ["the saved text", ""],
+    ["text typed during the save", " and more"],
+  ])("keeps %s on screen when the list does not reload after a save", async (_what, typed) => {
+    serveDraftSpans();
+    const reads = fetchJsonMock.getMockImplementation()!;
+    let complete!: (value: unknown) => void;
+    let saved = false;
+    fetchJsonMock.mockImplementation(async (input, init) => {
+      if (init?.method === "POST") return new Promise((resolve) => { complete = resolve; });
+      if (saved && String(input).includes("/spans?")) return new Promise(() => {});
+      return reads(input, init);
+    });
+    renderSurface(null);
+    const editor = await screen.findByDisplayValue("machine 0");
+    await userEvent.clear(editor);
+    await userEvent.type(editor, "my text");
+    await listenThrough(0);
+    await userEvent.click(screen.getByRole("button", { name: "saveAndApprove" }));
+    if (typed) await userEvent.type(editor, typed);
+    saved = true;
+    await act(async () => {
+      complete({ spanId: "span-0", revisionId: "rev-0-2", text: "my text", state: "needs_second_approval", approverIds: ["user-1"], disapproverIds: [], replayed: false });
+    });
+    expect(await screen.findByTestId("correction-withdraw")).toBeInTheDocument();
+    expect(editor).toHaveValue(`my text${typed}`);
+    expect(screen.queryByTestId("conflict-current-text")).not.toBeInTheDocument();
   });
 
   it("keeps newer typing when an earlier save finishes and advances", async () => {
@@ -1326,6 +1375,29 @@ describe("CorrectionSurface", () => {
 
   // "Disapprove the text" sends the note first, then the objection, and a
   // disputed segment names who objects and what they wrote above the editor.
+  it("shows other people's notes on the current text above the editor, each once", async () => {
+    const note = (userId: string, actorName: string | null, body: string, revisionId = "rev-0-1") => (
+      { kind: "comment", at: "2026-01-01T11:00:00Z", userId, revisionId, actorName, body }
+    );
+    serveDraftSpans(() => page(0, 1, 1, [span(0, { state: "needs_attention", disapproverIds: ["user-2"] })]));
+    const reads = fetchJsonMock.getMockImplementation()!;
+    fetchJsonMock.mockImplementation(async (input, init) => String(input).endsWith("/spans/span-0")
+      ? {
+          spanId: "span-0",
+          history: [
+            note("user-3", "Petr", "to an older text", "rev-0-0"),
+            note("user-3", "Petr", "please check the name"),
+            note("user-2", "Jana", "a word is missing"),
+            note("user-1", "Me", "my own note"),
+            note("system:carried-over", null, "taken over"),
+          ],
+        }
+      : reads(input, init));
+    renderSurface(null);
+    expect((await screen.findByTestId("correction-others-notes")).textContent).toBe("Petr: „please check the name“");
+    expect(screen.getByTestId("correction-objection")).toHaveTextContent("a word is missing");
+  });
+
   it("sends the note with a disapproval and explains a disputed segment", async () => {
     const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
     fetchJsonMock.mockImplementation(async (input, init) => {
@@ -1633,6 +1705,30 @@ describe("CorrectionSurface", () => {
     expect(screen.getByTestId("correction-heard")).toHaveAttribute("data-heard", "1.00");
     expect(screen.queryByText("listenBeforeApprove")).not.toBeInTheDocument();
     expect(fetchJsonMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+  });
+
+  // The last segment may be stored as ending a little past the audio.
+  it("counts the part of the last segment past the end of the audio as heard, and nothing skipped", async () => {
+    serveDraftSpans(() => page(0, 1, 1, [span(0, { endSeconds: 3, speechRegions: [[0, 48000]] })]));
+    renderSurface(null);
+    await screen.findByDisplayValue("machine 0");
+    const approve = screen.getByTestId("correction-approve");
+    const playToTheEnd = (from: number) => act(async () => {
+      const player = lastPlayerProps() as unknown as AudioPlayerProps;
+      mocks.controls.getCurrentTime.mockReturnValue(from);
+      player.onPlayingChange?.(true);
+      for (let time = from; time <= 2.5; time += 0.5) player.onTimeUpdate?.(time);
+      mocks.controls.getCurrentTime.mockReturnValue(2.5);
+      player.onPlayingChange?.(false);
+      player.onEnded?.(2.5);
+    });
+    await playToTheEnd(1.5);
+    expect(screen.getByTestId("correction-heard")).toHaveAttribute("data-heard", "0.50");
+    expect(approve).toBeDisabled();
+
+    await playToTheEnd(0);
+    expect(screen.getByTestId("correction-heard")).toHaveAttribute("data-heard", "1.00");
+    expect(approve).toBeEnabled();
   });
 
   // Clicking another segment used to replace the draft with that segment's

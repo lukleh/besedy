@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import argparse
+import csv
 import hashlib
+from pathlib import Path
+
+import pytest
 
 from besedy.commands.catalog.duplicates import (
     derive_common_root,
     find_hash_sidecar_files,
     format_size,
     get_file_size,
+    handle_find_duplicates,
     load_catalog_hashes,
     parse_hash_sidecar_file,
 )
@@ -258,3 +264,40 @@ class TestGetFileSize:
         """Returns 0 for non-existent file."""
         nonexistent = tmp_path / "nonexistent.txt"
         assert get_file_size(nonexistent) == 0
+
+
+class TestReport:
+    """Tests for the CSV report."""
+
+    @pytest.mark.parametrize("directory", [".", "../alias"])
+    def test_names_the_catalogued_file_as_original(self, tmp_path, monkeypatch, directory):
+        """A relative or symlinked directory still matches the catalog's resolved paths."""
+        root = tmp_path / "recordings"
+        root.mkdir()
+        (tmp_path / "alias").symlink_to(root)
+        catalogued = root / "catalogued-recording.wav"
+        copy = root / "x.wav"
+        for path, content in ((catalogued, b"master"), (copy, b"copy")):
+            path.write_bytes(content)
+            write_audio_hash_sidecar(
+                Path(f"{path}.audiohash"),
+                hash_value="a" * 64,
+                filename=path.name,
+                source_file_sha256=hashlib.sha256(content).hexdigest(),
+            )
+        catalog = tmp_path / "catalog.csv"
+        catalog.write_text(f"Hash,Full Path\n{'a' * 64},{catalogued}\n")
+        report = tmp_path / "report.csv"
+        monkeypatch.chdir(root)
+
+        args = argparse.Namespace(
+            directory=Path(directory), catalog=catalog, output=report, format="text"
+        )
+        assert handle_find_duplicates(args) == 0
+
+        with report.open(encoding="utf-8", newline="") as handle:
+            [row] = csv.DictReader(handle)
+        assert row["OriginalPath"] == str(catalogued)
+        assert row["DuplicatePath"] == str(copy)
+        assert row["InCatalog"] == "no"
+        assert row["FileSize"] == "4"

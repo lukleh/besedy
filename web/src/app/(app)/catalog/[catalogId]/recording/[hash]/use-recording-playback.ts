@@ -19,12 +19,15 @@ import {
   savePlaybackPosition,
 } from "@/lib/playback-position";
 import { isAtPlaybackEnd } from "@/lib/playback-progress";
+import { PLAY_PARAM } from "@/lib/navigation/back-to";
 import { createPlaybackClock } from "@/lib/playback-clock";
 import type { AudioPlayerHandle } from "@/components/player/audio-player-types";
 
 export interface RecordingSeekRequest {
   time: number;
   end?: number;
+  /** Start playing at `time`; without it, paused audio stays paused. */
+  autoPlay?: boolean;
   key: number;
 }
 
@@ -54,6 +57,32 @@ const LOCAL_PLAYBACK_SAVE_INTERVAL_MS = 5_000;
 const SERVER_SYNC_INTERVAL_MS = 15_000;
 const HIDDEN_SERVER_SYNC_INTERVAL_MS = 60_000;
 
+/** The position a followed link asks for, or null when it names none. */
+function readPlaybackLink(
+  searchParams: URLSearchParams
+): Omit<RecordingSeekRequest, "key"> | null {
+  const time = Number.parseFloat(searchParams.get("seek") ?? "");
+  if (!Number.isFinite(time) || time < 0) return null;
+  const end = Number.parseFloat(searchParams.get("end") ?? "");
+  return {
+    time,
+    ...(Number.isFinite(end) && end > time ? { end } : {}),
+    ...(searchParams.get(PLAY_PARAM) === "1" ? { autoPlay: true } : {}),
+  };
+}
+
+/**
+ * Drop a followed link's position from the address once the player is there,
+ * so a reload resumes where the listener got to instead.
+ */
+function dropPlaybackLink() {
+  const url = new URL(window.location.href);
+  for (const name of ["seek", "end", PLAY_PARAM]) url.searchParams.delete(name);
+  // Keep the current state: with any other, Next restores its router to this
+  // page and drops a navigation that is still loading, such as a tap on Back.
+  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+}
+
 /**
  * Owns playback persistence and seek restoration for a single recording view.
  */
@@ -68,8 +97,13 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
   const [progressOwnerId, setProgressOwnerId] = useState(owner);
   if (!progressOwnerId && owner) setProgressOwnerId(owner);
   const userId = session?.user?.id === progressOwnerId ? progressOwnerId : null;
-  const seekParam = searchParams.get("seek");
-  const endParam = searchParams.get("end");
+  // Read once: the link leaves the address when its position is applied, and
+  // the saved position must not be restored over it then.
+  const [link] = useState(() => readPlaybackLink(searchParams));
+  const linkInAddressRef = useRef(link !== null);
+  // Looking at a linked passage is not listening to it. Until the listener
+  // plays or seeks, their saved position stays.
+  const linkUnplayedRef = useRef(link !== null);
   const positionRestoredRef = useRef(false);
   const currentTimeRef = useRef(0);
   const isPlayingRef = useRef(false);
@@ -78,10 +112,11 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
   const lastServerSyncRef = useRef(0);
   const localPositionAtMountRef = useRef<number | null>(null);
   const completedLocallyRef = useRef(false);
-  const restorePendingRef = useRef(!seekParam);
+  const restorePendingRef = useRef(link === null);
   const restoreFailedRef = useRef(false);
   const remoteRestoreAppliedRef = useRef(false);
   const playbackSeekedRef = useRef(false);
+  const saveQueuedRef = useRef(false);
   const lastRequestRef = useRef<{ signature: string; sentAt: number; keepalive: boolean } | null>(null);
   // The playback position lives in a clock rather than state, so time updates
   // re-render only what shows the time, not the whole page.
@@ -143,6 +178,13 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
         queueOfflineProgress(options);
         return;
       }
+      lastServerSyncRef.current = now;
+      // Once a failed save is queued, later ones replace it there. Sent
+      // directly, they would be overwritten when the queue is flushed.
+      if (saveQueuedRef.current) {
+        queueOfflineProgress(options);
+        return;
+      }
       void fetchJson(buildPlaybackProgressUrl(catalogId, hash), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -151,16 +193,17 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
       }).catch((error: unknown) => {
         // A failed earlier save must not undo a later seek.
         if (lastRequestRef.current === request && isNetworkFailure(error)) {
+          saveQueuedRef.current = true;
           queueOfflineProgress(options);
         }
       });
-      lastServerSyncRef.current = now;
     },
     [catalogId, hash, queueOfflineProgress, userId]
   );
 
   const persistCurrentPlaybackPosition = useCallback(
     (options: PlaybackPersistOptions = {}) => {
+      if (linkUnplayedRef.current && options.positionSec === undefined) return;
       const positionSec = Math.max(
         0,
         options.positionSec ?? currentTimeRef.current
@@ -232,17 +275,9 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
     // The positionRestoredRef one-shot guard prevents re-entry / loops.
     /* eslint-disable react-hooks/set-state-in-effect -- one-shot position restore; must stay synchronous (see above) */
     completedLocallyRef.current = isPlaybackCompleted(progressOwnerId, hash);
-    const parsedSeek = seekParam ? Number.parseFloat(seekParam) : Number.NaN;
-    if (Number.isFinite(parsedSeek) && parsedSeek >= 0) {
-      const parsedEnd = endParam ? Number.parseFloat(endParam) : Number.NaN;
+    if (link) {
       positionRestoredRef.current = true;
-      setSeekRequest({
-        time: parsedSeek,
-        ...(Number.isFinite(parsedEnd) && parsedEnd > parsedSeek
-          ? { end: parsedEnd }
-          : {}),
-        key: Date.now(),
-      });
+      setSeekRequest({ ...link, key: Date.now() });
       return;
     }
 
@@ -261,10 +296,10 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
       setSeekRequest({ time: savedPosition, key: Date.now() });
     }
     /* eslint-enable react-hooks/set-state-in-effect */
-  }, [hash, progressOwnerId, endParam, seekParam, persistCurrentPlaybackPosition]);
+  }, [hash, link, progressOwnerId, persistCurrentPlaybackPosition]);
 
   useEffect(() => {
-    if (remoteRestoreAppliedRef.current || seekParam) {
+    if (remoteRestoreAppliedRef.current || link) {
       restorePendingRef.current = false;
       return;
     }
@@ -415,7 +450,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
     persistCurrentPlaybackPosition,
     queueOfflineProgress,
     sendPlaybackProgress,
-    seekParam,
+    link,
     progressOwnerId,
     userId,
   ]);
@@ -432,6 +467,10 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
   // the page is hidden. Position saving reads it directly; the clock passes it
   // on to the view only while the page is visible.
   const setCurrentTime = useCallback((time: number) => {
+    if (linkInAddressRef.current) {
+      linkInAddressRef.current = false;
+      dropPlaybackLink();
+    }
     clock.set(time);
     currentTimeRef.current = time;
     // Persist periodically during long uninterrupted playback. Pause, hide,
@@ -504,6 +543,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
 
   const handlePlayingChange = useCallback((playing: boolean) => {
     isPlayingRef.current = playing;
+    if (playing) linkUnplayedRef.current = false;
     clock.setPlaying(playing);
     setIsPlaying(playing);
     if (!playing) {
@@ -513,6 +553,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
 
   const noteSeek = useCallback((time: number) => {
     playbackSeekedRef.current = true;
+    linkUnplayedRef.current = false;
     currentTimeRef.current = time;
     persistCurrentPlaybackPosition({ positionSec: time });
   }, [persistCurrentPlaybackPosition]);
@@ -521,6 +562,12 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
   const handleSeek = useCallback((time: number) => {
     noteSeek(time);
     setSeekRequest({ time, key: Date.now() });
+  }, [noteSeek]);
+
+  // A bookmark plays from its time, also when the recording is paused.
+  const handlePlayFrom = useCallback((time: number) => {
+    noteSeek(time);
+    setSeekRequest({ time, autoPlay: true, key: Date.now() });
   }, [noteSeek]);
 
   // The player has already moved the media element; sending its own seek
@@ -534,6 +581,7 @@ export function useRecordingPlayback(catalogId: string, hash: string) {
     clock,
     handleAudioEnded,
     handleDurationChange,
+    handlePlayFrom,
     handlePlayerSeek,
     handlePlayingChange,
     handleSeek,

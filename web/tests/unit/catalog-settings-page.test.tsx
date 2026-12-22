@@ -1,7 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import CatalogSettingsPage from "@/app/(app)/catalog/[catalogId]/settings/page";
-import type { CatalogSettingsCards } from "@/app/(app)/catalog/[catalogId]/settings/catalog-settings-content-types";
+import type { CatalogSettingsCards } from "@/lib/catalog/settings-cards";
+import { grantForRole } from "@/lib/policy/catalog-permissions";
 
 const mocks = vi.hoisted(() => ({
   redirectMock: vi.fn((url: string) => {
@@ -11,7 +12,6 @@ const mocks = vi.hoisted(() => ({
     throw new Error("NEXT_NOT_FOUND");
   }),
   requireCatalogPageAccessMock: vi.fn(),
-  getCatalogFeaturesForUserMock: vi.fn(),
   findActiveCatalogMock: vi.fn(),
   getAdminCapabilityMock: vi.fn(),
 }));
@@ -31,10 +31,6 @@ vi.mock("@/lib/access/capabilities", () => ({
 
 vi.mock("@/lib/catalog/resolve-group", () => ({
   findActiveCatalog: mocks.findActiveCatalogMock,
-}));
-
-vi.mock("@/lib/features/capabilities", () => ({
-  getCatalogFeaturesForUser: mocks.getCatalogFeaturesForUserMock,
 }));
 
 vi.mock(
@@ -69,8 +65,11 @@ vi.mock(
 describe("CatalogSettingsPage", () => {
   const catalogId = "catalog-1";
 
-  const capability = (overrides: Record<string, boolean> = {}) => ({
+  const capability = (overrides: Record<string, boolean>, canEditEvents: boolean) => ({
     catalogExists: true,
+    canEnterPortal: true,
+    isCatalogAdmin: false,
+    catalogGrant: grantForRole(canEditEvents ? "curator" : "listener"),
     hasAccess: true,
     canBulkExportTranscripts: false,
     canViewTranscripts: false,
@@ -81,16 +80,10 @@ describe("CatalogSettingsPage", () => {
     ...overrides,
   });
 
-  const withCapability = (overrides: Record<string, boolean> = {}) => {
+  const withCapability = (overrides: Record<string, boolean>, canEditEvents = false) => {
     mocks.requireCatalogPageAccessMock.mockResolvedValue({
       userId: "owner-1",
-      capability: capability(overrides),
-    });
-  };
-
-  const withEventEditing = (canEdit: boolean) => {
-    mocks.getCatalogFeaturesForUserMock.mockResolvedValue({
-      data: { features: { events: { canEdit } } },
+      capability: capability(overrides, canEditEvents),
     });
   };
 
@@ -101,15 +94,17 @@ describe("CatalogSettingsPage", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    withCapability({
-      canBulkExportTranscripts: true,
-      canViewTranscripts: true,
-      canManageCatalogConfiguration: true,
-      canManageAccess: true,
-      canEditCorrectionGuide: true,
-      canManageLookups: true,
-    });
-    withEventEditing(true);
+    withCapability(
+      {
+        canBulkExportTranscripts: true,
+        canViewTranscripts: true,
+        canManageCatalogConfiguration: true,
+        canManageAccess: true,
+        canEditCorrectionGuide: true,
+        canManageLookups: true,
+      },
+      true
+    );
     mocks.findActiveCatalogMock.mockResolvedValue({ id: catalogId, isActive: true });
     mocks.getAdminCapabilityMock.mockResolvedValue({ canAccessAdmin: false });
   });
@@ -139,8 +134,7 @@ describe("CatalogSettingsPage", () => {
   });
 
   it("redirects back to the catalog when no card is visible", async () => {
-    withCapability();
-    withEventEditing(false);
+    withCapability({});
 
     await expect(
       CatalogSettingsPage({
@@ -219,8 +213,7 @@ describe("CatalogSettingsPage", () => {
   });
 
   it.each(singleCardCases)("opens the page for $name alone", async ({ capability, events, cards }) => {
-    withCapability(capability);
-    withEventEditing(events);
+    withCapability(capability, events);
 
     expect(await renderPage()).toHaveAttribute("data-cards", cards);
   });
