@@ -142,8 +142,10 @@ a missed or failed run must not silently show healthy status.
 
 Avoid overlapping scheduled dumps, manual/deployment dumps, and restores.
 Pause the schedule and wait for active dumps to finish before database
-maintenance. This coordination is the operator's responsibility; stopping the
-regular Compose backup service alone does not pause the host schedule.
+maintenance. A daily run that is already waiting for the lock still starts its
+dump later, so let waiting runs finish or stop them too. This coordination is
+the operator's responsibility; stopping the regular Compose backup service alone
+does not pause the host schedule.
 
 To test restoration, download a trusted dump from the NAS into a private recovery
 directory and run `bash web/scripts/db-backup-restore-test.sh /path/to/dump.sql.gz`.
@@ -162,3 +164,18 @@ Recommended host crontab for the extra root:
 20 15 1 * * SNAPSHOT_ENV_FILE="/path/to/private/extra.env" bash /path/to/besedy/web/scripts/rsnapshot-backup.sh monthly
 30 15 1 1 * SNAPSHOT_ENV_FILE="/path/to/private/extra.env" bash /path/to/besedy/web/scripts/rsnapshot-backup.sh yearly
 ```
+
+All intervals of one profile share its `LOCK_FILE`. A run that finds the lock
+taken waits for it, so the weekly, monthly and yearly runs follow a daily run
+that takes longer than the gap between them. After `LOCK_WAIT_SECONDS` (default
+43200, 12 hours) the run gives up, sends an alert and exits nonzero; start that
+interval by hand once the blocking run is resolved.
+
+- Every run includes the remote sync, which has taken close to four hours at its
+  slowest. The default lets the yearly run outwait three such runs.
+- Keep the limit under 24 hours, so a waiting run is gone before the next run of
+  the same interval arrives. A daily run that arrives while a longer interval
+  is still running waits in the same way, and its dump starts late.
+- Waiting runs normally start in the order they arrived. Another order is
+  harmless: each longer interval still takes over the oldest snapshot of the
+  next shorter one, at most one rotation earlier or later.

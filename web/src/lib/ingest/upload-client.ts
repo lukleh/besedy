@@ -224,14 +224,12 @@ export async function uploadRecording({
       }
       reportProgress(index * chunkSizeBytes);
     }
-
-    return await finalizeUpload(intakeId);
   } catch (error) {
-    // A 502 from finalize means the server kept (or already handled) the
-    // upload; only unfinished chunk uploads are aborted.
-    if (!(error instanceof ApiError && error.status === 502)) {
-      await abortUpload(intakeId);
-    }
+    await abortUpload(intakeId);
     throw error;
   }
+
+  // The server has the whole file now, so a failed submit never aborts it: the
+  // ingest page offers to submit it again.
+  return finalizeUpload(intakeId);
 }

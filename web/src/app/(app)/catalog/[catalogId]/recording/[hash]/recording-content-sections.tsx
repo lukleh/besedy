@@ -282,6 +282,7 @@ export function RecordingAudioSection({
         seekTo={seekRequest?.time}
         seekKey={seekRequest?.key}
         playbackEnd={seekRequest?.end}
+        autoPlayOnSeek={seekRequest?.autoPlay ?? false}
         markers={bookmarkMarkers}
         onBookmark={onBookmark}
         mediaMetadata={{

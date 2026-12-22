@@ -12,7 +12,11 @@ from besedy.commands.catalog import stage as stage_module
 from besedy.commands.catalog import transcribe as transcribe_module
 from besedy.commands.catalog.extract import ExportTranscriptsRequest, handle_export_transcripts
 from besedy.lib.audio.types import PreparedEntry, SkippedEntry
-from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED, CsvAudioRow
+from besedy.lib.workflow.common import (
+    EXIT_ROWS_SKIPPED,
+    WORKER_EXIT_ROWS_SKIPPED,
+    CsvAudioRow,
+)
 from tests.helpers.transcript import create_minimal_transcript, write_transcript_json
 from tests.helpers.workflows import make_workflow_config
 
@@ -116,21 +120,30 @@ def test_transcribe_exits_2_when_rows_are_skipped(
     assert transcribe_module.handle_transcribe(request) == EXIT_ROWS_SKIPPED
 
 
-def test_transcribe_exits_1_when_a_workflow_fails_even_with_skips(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize(
+    ("worker_codes", "expected"),
+    [
+        ([1], 1),
+        ([2], 1),  # argparse's usage error in the worker, not skipped rows
+        ([WORKER_EXIT_ROWS_SKIPPED], EXIT_ROWS_SKIPPED),
+        ([WORKER_EXIT_ROWS_SKIPPED, 1], 1),
+    ],
+)
+def test_transcribe_exit_code_follows_the_worker(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, worker_codes: list[int], expected: int
 ) -> None:
     staged = tmp_path / "a.wav"
     _stub_transcribe(
         monkeypatch,
         tmp_path,
         prepared=[PreparedEntry(HASH_A, staged, staged, "existing", 1)],
-        launch_failures=[("fw", 1)],
+        launch_failures=[("worker", code) for code in worker_codes],
     )
 
     request = transcribe_module.TranscribeRequest(
         output_root=tmp_path / "transcripts", continue_on_error=True
     )
-    assert transcribe_module.handle_transcribe(request) == 1
+    assert transcribe_module.handle_transcribe(request) == expected
 
 
 def test_transcribe_still_exits_1_on_skips_without_continue_on_error(

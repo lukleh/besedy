@@ -11,7 +11,6 @@ from besedy.core.paths import (
     iter_transcript_paths,
     parse_transcript_components,
 )
-from besedy.lib.workflow.common import parse_duration_to_seconds
 
 
 @dataclass
@@ -21,8 +20,6 @@ class CatalogEntry:
     audio_hash: str
     filename: str
     full_path: str
-    duration_str: str
-    duration_seconds: float
 
 
 @dataclass
@@ -89,28 +86,20 @@ class ValidationResult:
 
 
 def load_catalog_csv(csv_path: Path) -> list[CatalogEntry]:
-    """Load catalog entries, allowing an unmeasured duration for coverage checks."""
+    """Load the entries of a source catalog or a staged manifest."""
     entries = []
 
     with open(csv_path, "r", encoding="utf-8") as f:
         reader = csv.DictReader(f)
-        if reader.fieldnames is not None and "Duration" not in reader.fieldnames:
-            raise ValueError(f"{csv_path} is missing required 'Duration' column")
         for row in reader:
             audio_hash = row.get("Hash", "").strip()
             if not audio_hash:
                 continue
 
-            duration_str = (row.get("Duration") or "").strip()
-            # The catalog writer leaves Duration blank when it has not been measured.
-            duration_seconds = parse_duration_to_seconds(duration_str) if duration_str else 0.0
-
             entry = CatalogEntry(
                 audio_hash=audio_hash,
                 filename=row.get("Filename", "").strip(),
                 full_path=row.get("Full Path", "").strip(),
-                duration_str=duration_str,
-                duration_seconds=duration_seconds,
             )
             entries.append(entry)
 

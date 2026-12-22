@@ -8,7 +8,7 @@
 // carrying the revision they were looking at.
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, Check, Flag, Pause, Play, Share2, ThumbsDown } from "lucide-react";
@@ -28,6 +28,7 @@ import {
 } from "@/lib/api/recording-urls";
 import { AudioPlayer } from "@/components/player/audio-player";
 import type { AudioPlayerHandle } from "@/components/player/audio-player-types";
+import { MAX_COMMENT_LENGTH } from "@/lib/correction/comment-limit";
 import { formatClock } from "@/lib/correction/format";
 import {
   MIN_HEARD_FRACTION_FOR_TRAINING,
@@ -42,6 +43,7 @@ import { useCorrectionPresence } from "./use-correction-presence";
 import { PRESENCE_HEARTBEAT_SECONDS } from "@/lib/correction/presence-window";
 import { CorrectionFlags, type FlagToggle } from "./correction-flags";
 import { CorrectionGuideDialog } from "./correction-guide-dialog";
+import { CorrectionLoadError } from "./correction-load-error";
 import { useCorrectionDrafts } from "@/contexts/correction-drafts-context";
 import {
   CorrectionSpanAudio,
@@ -294,6 +296,10 @@ export function CorrectionSurface({
   // beside the editor.
   const [conflict, setConflict] = useState(false);
   const [commentBody, setCommentBody] = useState("");
+  const noteTooLong = commentBody.length > MAX_COMMENT_LENGTH;
+  // A retry belongs to the revision that was approved, even if a refresh
+  // fails or a collaborator changes the text before the retry.
+  const [failedNotes, setFailedNotes] = useState<Record<string, string>>({});
   // What this person has played on this page, for the playback each approve
   // or disapprove reports (ADR 0012). Only continuous playing counts. State,
   // not a ref, because the render that selects a span reads it for the gate.
@@ -372,6 +378,15 @@ export function CorrectionSurface({
       playback.interrupt();
     }
   }, [playback]);
+  // The last segment can be stored as ending up to a second past the audio.
+  // Once the audio has ended there is nothing left of it to hear, so that
+  // missing rest counts as heard; what was skipped before it does not.
+  const handlePlayerEnded = useCallback(() => {
+    const time = currentTimeRef.current;
+    playback.played.add(time, selectedRegionsRef.current.at(-1)?.[1] ?? time);
+    timeListenersRef.current.forEach((listener) => listener(time));
+    measureHeard();
+  }, [measureHeard, playback]);
   const handlePlayerSeek = useCallback(() => playback.interrupt(), [playback]);
 
   const [seekRequest, setSeekRequest] = useState<{
@@ -778,6 +793,23 @@ export function CorrectionSurface({
       if (variables.action === "save_and_approve" && selectedIdRef.current === variables.span.id) {
         setDraft((current) => (current === variables.text ? result.text : current));
       }
+      // The list still holds the old wording until it is refetched, and the
+      // editor follows the list, so the saved wording goes into it at once.
+      const { revisionId, text, state, approverIds, disapproverIds } = result;
+      queryClient.setQueriesData<InfiniteData<SpanPage>>(
+        { queryKey: ["correction-spans", catalogId, hash, workspace.id] },
+        (data) => data && {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            spans: page.spans.map((span) =>
+              span.id === variables.span.id
+                ? { ...span, revisionId, text, state, approverIds, disapproverIds }
+                : span
+            ),
+          })),
+        }
+      );
       // The saved wording is the new baseline at once, so the span does not
       // look edited between the save and the refetched list.
       setDraftFor((current) =>
@@ -789,12 +821,18 @@ export function CorrectionSurface({
       // settles the conflict on the span it was issued for.
       if (selectedIdRef.current === variables.span.id) setConflict(false);
       // The note follows a stored decision, against the revision it settled.
-      // A refused submission therefore leaves the note a draft, and a note
-      // that fails to send stays one too; its own handler says so.
       if (variables.note) {
-        await comment
-          .mutateAsync({ span: { ...variables.span, revisionId: result.revisionId }, body: variables.note })
-          .catch(() => undefined);
+        try {
+          await comment.mutateAsync({
+            span: { ...variables.span, revisionId: result.revisionId },
+            body: variables.note,
+            afterDecision: true,
+          });
+        } catch {
+          setFailedNotes((notes) => ({ ...notes, [variables.span.id]: result.revisionId }));
+          await refresh();
+          return;
+        }
       }
       await refresh();
       // A decision is the end of the person's work on the span; withdrawing
@@ -858,8 +896,17 @@ export function CorrectionSurface({
     [command, localDrafts.drafts, playback]
   );
 
+  function clearNoteFailure(spanId: string) {
+    setFailedNotes((notes) => {
+      if (!notes[spanId]) return notes;
+      const remaining = { ...notes };
+      delete remaining[spanId];
+      return remaining;
+    });
+  }
+
   const comment = useMutation({
-    mutationFn: async (input: { span: SpanView; body: string }) =>
+    mutationFn: async (input: { span: SpanView; body: string; afterDecision?: boolean }) =>
       fetchJson(buildCorrectionSpanCommentsUrl(catalogId, hash, input.span.id), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -869,15 +916,18 @@ export function CorrectionSurface({
         }),
       }),
     onSuccess: async (_result, variables) => {
+      clearNoteFailure(variables.span.id);
       localDrafts.clearComment(variables.span.id, variables.body);
       if (selectedIdRef.current === variables.span.id) {
         setCommentBody((current) => current === variables.body ? "" : current);
       }
       await refresh();
     },
-    onError: (error) =>
+    onError: (error, variables) =>
       toast({
-        description: error instanceof Error ? error.message : String(error),
+        description: variables.afterDecision
+          ? t("decisionSavedNoteFailed")
+          : error instanceof Error ? error.message : String(error),
         variant: "destructive",
       }),
   });
@@ -932,7 +982,10 @@ export function CorrectionSurface({
   // editor asks for the listening first; disapproving and withdrawing do not
   // need it.
   // Why the main button is greyed out, for whoever points at it.
+  const noteError = noteTooLong ? t("noteTooLong", { limit: MAX_COMMENT_LENGTH }) : null;
+  const retryRevision = selected && failedNotes[selected.id];
   const blockedReason = [
+    primary !== "continue" ? noteError : null,
     needsListening
       ? t("listenBeforeApprove", { percent: Math.round(MIN_HEARD_FRACTION_FOR_TRAINING * 100) })
       : null,
@@ -943,6 +996,10 @@ export function CorrectionSurface({
     if (!selected || command.isPending || comment.isPending || flagPending) return;
     if (primary === "continue") {
       void advance({ spanId: selected.id, ordinal: selected.ordinal });
+      return;
+    }
+    if (noteError) {
+      toast({ description: noteError, variant: "destructive" });
       return;
     }
     if (mustListen) {
@@ -963,7 +1020,7 @@ export function CorrectionSurface({
     const note = commentBody.trim() ? commentBody : undefined;
     if (isEdited) issue(selected, "save_and_approve", draft, note);
     else issue(selected, "approve", undefined, note);
-  }, [selected, command.isPending, comment.isPending, flagPending, primary, advance, mustListen, needsFlagChoice, isEdited, draft, issue, toast, t, commentBody]);
+  }, [selected, command.isPending, comment.isPending, flagPending, primary, advance, mustListen, needsFlagChoice, isEdited, draft, issue, toast, t, commentBody, noteError]);
 
   // Disapproving: the note goes first, so the others see the reason together
   // with the objection.
@@ -994,14 +1051,25 @@ export function CorrectionSurface({
     );
   }, [selected, localDrafts]);
 
+  const sendNote = useCallback(() => {
+    if (!selected || comment.isPending || command.isPending || noteTooLong) return;
+    comment.mutate({
+      span: retryRevision ? { ...selected, revisionId: retryRevision } : selected,
+      body: commentBody,
+    });
+  }, [selected, comment, command.isPending, noteTooLong, retryRevision, commentBody]);
+
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
       if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
         event.preventDefault();
-        runPrimary();
+        // The decision is saved and only its note is missing: pressing the
+        // keys again sends the note instead of leaving it behind.
+        if (retryRevision && !isEdited && commentBody.trim()) sendNote();
+        else runPrimary();
       }
     },
-    [runPrimary]
+    [runPrimary, sendNote, retryRevision, isEdited, commentBody]
   );
 
   // Listening shortcuts use Alt with the physical key, so they work from the
@@ -1011,6 +1079,14 @@ export function CorrectionSurface({
   const handleShortcut = useCallback(
     (event: KeyboardEvent) => {
       if (!selected || !event.altKey || event.metaKey || event.ctrlKey) return;
+      // Option+Arrow moves by word on Apple devices, with Shift extending the
+      // selection. Elsewhere Alt+Left would leave the page, so it stays ours.
+      if (
+        /Mac|iPhone|iPad/.test(navigator.platform) &&
+        (event.code === "ArrowLeft" || event.code === "ArrowRight") &&
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable || event.target.matches("input, textarea"))
+      ) return;
       const actions: Record<string, () => void> = {
         KeyP: () => toggleSpanPlayback(selected),
         KeyR: () => playRegion(selected, "current"),
@@ -1091,6 +1167,17 @@ export function CorrectionSurface({
       .map((entry) => entry.body as string);
     return { mine: selected.disapproverIds.includes(userId), names, notes };
   }, [selected, history, userId, t]);
+  // What the other people wrote about this text, besides those whose notes
+  // the objection already shows.
+  const othersNotes = (history ?? []).filter(
+    (entry) =>
+      entry.kind === "comment" &&
+      entry.revisionId === selected?.revisionId &&
+      entry.userId !== null &&
+      entry.userId !== userId &&
+      !isCarriedOverActor(entry.userId) &&
+      !selected.disapproverIds.includes(entry.userId)
+  );
 
   // The others on the segment on screen; those editing it are the ones a
   // save here would collide with, so the note names them alone.
@@ -1121,19 +1208,14 @@ export function CorrectionSurface({
       setAnchor({ offset: resume ? pageOffsetOf(resume.ordinal) : 0 });
     };
     return (
-      <div className="rounded-lg border bg-muted/50 p-4" role="alert">
-        <p className="text-sm">{t(missing ? "segmentLinkMissing" : "segmentLinkLoadFailed")}</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {!missing && (
-            <Button variant="outline" onClick={() => spansQuery.refetch()} data-native-space>
-              {t("segmentLinkRetry")}
-            </Button>
-          )}
-          <Button variant="outline" onClick={continueWithoutLink} data-native-space>
-            {t("segmentLinkResume")}
-          </Button>
-        </div>
-      </div>
+      <CorrectionLoadError
+        message={t(missing ? "segmentLinkMissing" : "segmentLinkLoadFailed")}
+        onRetry={missing ? undefined : () => void spansQuery.refetch()}
+      >
+        <Button variant="outline" onClick={continueWithoutLink} data-native-space>
+          {t("segmentLinkResume")}
+        </Button>
+      </CorrectionLoadError>
     );
   }
 
@@ -1314,6 +1396,7 @@ export function CorrectionSurface({
           onTimeUpdate={handlePlayerTime}
           onPlayingChange={handlePlayerPlaying}
           onPlayRequestChange={setPlayRequested}
+          onEnded={handlePlayerEnded}
           onSeek={handlePlayerSeek}
         />
 
@@ -1345,6 +1428,16 @@ export function CorrectionSurface({
               </div>
             )}
 
+            {othersNotes.length > 0 && (
+              <div className="space-y-1 rounded-md border p-3 text-sm" data-testid="correction-others-notes">
+                {othersNotes.map((entry, index) => (
+                  <p key={index} className="whitespace-pre-wrap">
+                    <span className="font-medium">{entry.actorName ?? t("unknownActor")}:</span> „{entry.body}“
+                  </p>
+                ))}
+              </div>
+            )}
+
             {othersHere.length > 0 && (
               <p
                 className={`flex flex-wrap items-center gap-1.5 rounded-md border p-3 text-sm ${
@@ -1364,6 +1457,7 @@ export function CorrectionSurface({
             )}
 
             <Textarea
+              aria-label={t("spanTextLabel")}
               ref={textareaRef}
               value={draft}
               onChange={(event) => {
@@ -1393,7 +1487,7 @@ export function CorrectionSurface({
               <span className="inline-flex" title={blockedReason} data-testid="correction-approve-wrap">
                 <Button
                   onClick={runPrimary}
-                  disabled={command.isPending || comment.isPending || flagPending || needsListening || needsFlagChoice}
+                  disabled={command.isPending || comment.isPending || flagPending || needsListening || needsFlagChoice || (noteTooLong && primary !== "continue")}
                   className="gap-2"
                   data-testid="correction-approve"
                   data-primary={primary}
@@ -1449,7 +1543,7 @@ export function CorrectionSurface({
                 <Button
                   variant="outline"
                   // A note being sent on its own must not go a second time.
-                  disabled={command.isPending || comment.isPending}
+                  disabled={command.isPending || comment.isPending || noteTooLong}
                   // Like every action that records something, it takes a
                   // written note along.
                   onClick={() => issue(selected, "withdraw", undefined, commentBody.trim() ? commentBody : undefined)}
@@ -1497,9 +1591,13 @@ export function CorrectionSurface({
                 it: the note box is always there. */}
             <div id="correction-note" className="space-y-2 rounded-md border p-3" data-testid="correction-note">
               <Textarea
+                aria-label={t("noteLabel")}
+                aria-invalid={noteTooLong}
+                aria-describedby={noteError || retryRevision ? "note-feedback" : undefined}
                 ref={noteRef}
                 value={commentBody}
                 onChange={(event) => {
+                  if (!event.target.value.trim()) clearNoteFailure(selected.id);
                   setCommentBody(event.target.value);
                   localDrafts.setComment(selected.id, event.target.value);
                 }}
@@ -1510,12 +1608,17 @@ export function CorrectionSurface({
                   disapproving ? t("commentPlaceholder") : flagsOpen ? t("noteAudioProblem") : t("noteOptional")
                 }
               />
+              {(noteError || retryRevision) && (
+                <p id="note-feedback" role="alert" className="text-sm text-destructive">
+                  {noteError ?? t("decisionSavedNoteFailed")}
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 {disapproving && (
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={command.isPending || comment.isPending || isEdited}
+                    disabled={command.isPending || comment.isPending || isEdited || noteTooLong}
                     onClick={() => void disapprove()}
                     data-testid="correction-disapprove"
                   >
@@ -1529,11 +1632,11 @@ export function CorrectionSurface({
                     variant="outline"
                     size="sm"
                     // A submission under way sends this note itself.
-                    disabled={comment.isPending || command.isPending}
-                    onClick={() => comment.mutate({ span: selected, body: commentBody })}
+                    disabled={comment.isPending || command.isPending || noteTooLong}
+                    onClick={sendNote}
                     data-testid="correction-send-note"
                   >
-                    {t("sendNote")}
+                    {retryRevision ? t("retryNote") : t("sendNote")}
                   </Button>
                 )}
               </div>
@@ -1579,6 +1682,8 @@ export function CorrectionSurface({
               </details>
             )}
           </>
+        ) : spansQuery.isError ? (
+          <CorrectionLoadError message={t("loadFailed")} onRetry={() => void refresh()} />
         ) : null}
       </section>
     </div>

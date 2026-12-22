@@ -481,6 +481,7 @@ describe("TranscriptContent scrolling", () => {
     );
     expect(elementScrollTo).toHaveBeenCalledTimes(1);
 
+    viewportScrollTop = 1300;
     fireEvent.scroll(container.querySelector(VIEWPORT_SELECTOR)!);
     expect(onFollowChange).toHaveBeenCalledWith(false);
     act(() => clock.set(1.2));
@@ -493,6 +494,7 @@ describe("TranscriptContent scrolling", () => {
     const { container } = render(<TranscriptContent transcript={transcript} clock={clock} follow />);
     expect(elementScrollTo).toHaveBeenCalledTimes(1);
 
+    viewportScrollTop = 1300;
     fireEvent.scroll(container.querySelector(VIEWPORT_SELECTOR)!);
     act(() => clock.set(1.2));
 
