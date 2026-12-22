@@ -601,7 +601,7 @@ export function useCatalogListController({
       resetColumnWidths: columnResize.resetColumnWidths,
       clearFilters: filters.clearFilters,
     },
-    desktopRagSearchProps: canUseRagSearch
+    desktopRagSearchProps: canUseRagSearch && isDesktop
       ? {
           ragQuery: rag.ragQuery,
           setRagQuery: rag.setRagQuery,
@@ -638,7 +638,7 @@ export function useCatalogListController({
     },
     mobileSearchOverlayProps: canUseRagSearch
       ? {
-          open: searchOverlayOpen,
+          open: !isDesktop && (searchOverlayOpen || rag.isRagMode),
           ragQuery: rag.ragQuery,
           ragSubmittedQuery: rag.ragSubmittedQuery,
           ragResults: rag.ragResults,
@@ -650,7 +650,11 @@ export function useCatalogListController({
             void rag.executeRagSearch(rag.ragSubmittedQuery || rag.ragQuery);
           },
           onOpenResult: openRagResult,
-          onClear: () => rag.exitRagMode(true),
+          onClear: () => {
+            // A search started on a wide screen opened this without the button.
+            setSearchOverlayOpen(true);
+            rag.exitRagMode(true);
+          },
           onClose: closeMobileSearchOverlay,
         }
       : null,

@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/fetch-json";
 import { useCatalogListController } from "@/components/catalog/catalog-list/hooks/use-catalog-list-controller";
@@ -288,6 +288,7 @@ describe("useCatalogListController", () => {
     mocks.filterOptionsState.data = undefined;
     mocks.filterOptionsState.error = null;
     mocks.isDesktop = true;
+    mocks.ragSearchState.isRagMode = false;
     mocks.inlineEditState.hasUnsavedChanges = false;
     mocks.inlineEditState.isEditMode = false;
     mocks.inlineEditState.modifiedCount = 0;
@@ -390,6 +391,33 @@ describe("useCatalogListController", () => {
       description: "unsavedDialogDescription",
       variant: "destructive",
     });
+  });
+
+  it("keeps active search results available when switching to the overlay", () => {
+    mocks.ragSearchState.isRagMode = true;
+    const { result, rerender } = renderHook(() =>
+      useCatalogListController({ catalogId: "catalog-1" })
+    );
+    expect(result.current).toMatchObject({
+      desktopRagSearchProps: { isRagMode: true },
+      mobileSearchOverlayProps: { open: false },
+    });
+
+    mocks.isDesktop = false;
+    rerender();
+    expect(result.current).toMatchObject({
+      desktopRagSearchProps: null,
+      mobileSearchOverlayProps: { open: true },
+    });
+
+    // Clearing the search leaves the empty field open for the next one.
+    act(() => {
+      if (!("mobileSearchOverlayProps" in result.current)) throw new Error("the list is still loading");
+      result.current.mobileSearchOverlayProps!.onClear();
+    });
+    mocks.ragSearchState.isRagMode = false;
+    rerender();
+    expect(result.current).toMatchObject({ mobileSearchOverlayProps: { open: true } });
   });
 
   it("clears hidden month and day filters from the mobile year picker", async () => {

@@ -3,7 +3,7 @@
 import { resolveRecordingDisplay } from "@/lib/catalog-recordings/metadata";
 
 import { useLocale, useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { AlertCircle, Calendar, Clock, Hash, MapPin, Mic } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import type { CatalogEntry } from "../types";
@@ -24,7 +24,6 @@ function formatDate(year?: number | null, month?: number | null, day?: number | 
 
 export function MobileCardView({ entries, groupId }: MobileCardViewProps) {
   const t = useTranslations("catalog");
-  const router = useRouter();
   const locale = useLocale();
 
   if (entries.length === 0) {
@@ -83,39 +82,43 @@ export function MobileCardView({ entries, groupId }: MobileCardViewProps) {
                 : t("status.noMetadata"))
           : t("status.unpublished");
 
+        const title = useContextTitle ? (
+          // Enhanced: date + location with responsive layout
+          <div className={`font-medium ${!entry.isActionable ? "text-muted-foreground" : ""}`}>
+            <span className="truncate block @[400px]:inline">{formattedDate}</span>
+            <span className="hidden @[400px]:inline"> · </span>
+            <span className="truncate block @[400px]:inline">{entry.location!.name}</span>
+          </div>
+        ) : (
+          // Fallback: single title line
+          <div className={`font-medium truncate ${!entry.isActionable ? "text-muted-foreground" : ""}`}>
+            {fallbackTitle}
+          </div>
+        );
         return (
           <Card
             key={entry.hash}
             data-testid="recording-card"
-            className={`py-0 ${
+            className={`relative py-0 ${
               entry.isActionable
                 ? "cursor-pointer hover:bg-muted/50 active:bg-muted"
                 : "opacity-50"
             }`}
-            onClick={
-              entry.isActionable
-                ? () => router.push(`/catalog/${groupId}/recording/${entry.hash}`)
-                : undefined
-            }
           >
             <CardContent className="py-2 px-3 flex items-center gap-2">
               {/* Left side: title + metadata */}
               <div className="flex-1 min-w-0">
                 {/* Title area - fixed height on phone for consistent cards (48px = 2 lines) */}
                 <div className="min-h-12 @[400px]:min-h-0">
-                  {useContextTitle ? (
-                    // Enhanced: date + location with responsive layout
-                    <div className={`font-medium ${!entry.isActionable ? "text-muted-foreground" : ""}`}>
-                      <span className="truncate block @[400px]:inline">{formattedDate}</span>
-                      <span className="hidden @[400px]:inline"> · </span>
-                      <span className="truncate block @[400px]:inline">{entry.location!.name}</span>
-                    </div>
-                  ) : (
-                    // Fallback: single title line
-                    <div className={`font-medium truncate ${!entry.isActionable ? "text-muted-foreground" : ""}`}>
-                      {fallbackTitle}
-                    </div>
-                  )}
+                  {entry.isActionable ? (
+                    <Link
+                      href={`/catalog/${groupId}/recording/${entry.hash}`}
+                      prefetch={false}
+                      className="block after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                    >
+                      {title}
+                    </Link>
+                  ) : title}
                 </div>
 
                 {/* Metadata rows - fixed height for consistent cards, allows 2 lines */}
@@ -137,7 +140,7 @@ export function MobileCardView({ entries, groupId }: MobileCardViewProps) {
 
               {/* Right side: cache button, vertically centered */}
               {entry.isActionable && (
-                <div onClick={(e) => e.stopPropagation()} className="flex-shrink-0">
+                <div className="relative flex-shrink-0">
                   <DownloadButton catalogId={groupId} hash={entry.hash} />
                 </div>
               )}

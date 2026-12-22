@@ -1705,7 +1705,8 @@
       "loadNextError": "Failed to load next events",
       "loadAllError": "Failed to load all events",
       "loading": "Loading events...",
-      "loadError": "Failed to load events: {message}"
+      "loadError": "Could not load events.",
+      "retry": "Try again"
     },
     "detail": {
       "notFoundTitle": "Event not found",

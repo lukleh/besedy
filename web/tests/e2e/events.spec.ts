@@ -62,6 +62,20 @@ test.describe("Event Catalog", () => {
     await expect(page.getByRole("tab", { name: "Events" })).toHaveCount(0);
   });
 
+  test("tablet search stays usable when the padded catalog switches to cards", async ({ page }) => {
+    await loginAs(page, "reader");
+    for (const width of [768, 800, 815, 816]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(page.getByTestId("catalog-rag-search-input")).toBeVisible();
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId("mobile-rag-search-button").click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByTestId("catalog-rag-search-input")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Search", exact: true })).toBeVisible();
+  });
+
   test("viewer lands on events view but cannot create events", async ({
     page,
   }) => {
