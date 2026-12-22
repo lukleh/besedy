@@ -91,7 +91,7 @@ const fetchJsonMock = vi.mocked(fetchJson);
 const ACCEPTED = { consent: { accepted: true, version: "v", text: "terms" } };
 
 function renderWorkspace(
-  correctionState: ReturnType<typeof state>,
+  correctionState: ReturnType<typeof state> | Error,
   consent: unknown = ACCEPTED,
   canPublish = true,
   eventId: number | null = 42,
@@ -102,7 +102,10 @@ function renderWorkspace(
     if (url.endsWith("/correction/publication") && options?.method === "DELETE") {
       return { unpublished: true, pendingIndexSync: true };
     }
-    if (url.endsWith("/correction")) return correctionState;
+    if (url.endsWith("/correction")) {
+      if (correctionState instanceof Error) throw correctionState;
+      return correctionState;
+    }
     if (url.endsWith("/correction-consent")) {
       if (consent instanceof Error) throw consent;
       return consent;
@@ -379,6 +382,17 @@ describe("CorrectionWorkspace publication card", () => {
     expect(screen.queryByRole("button", { name: "retryPublish" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "republish" })).toBeDisabled();
   });
+});
+
+it("offers a retry when the check cannot be loaded, instead of an empty page", async () => {
+  renderWorkspace(new Error("network"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("loadFailed");
+  const reads = fetchJsonMock.getMockImplementation()!;
+  fetchJsonMock.mockImplementation(async (input, options) =>
+    String(input).endsWith("/correction") ? state({}) : reads(input, options));
+  fireEvent.click(screen.getByRole("button", { name: "segmentLinkRetry" }));
+  expect(await screen.findByTestId("correction-surface")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 describe("CorrectionWorkspace contributor consent", () => {

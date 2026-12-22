@@ -1,10 +1,12 @@
-"""Keep backups limited to declared data, using real rsync selection rules."""
+"""Snapshot runner: declared data only (real rsync selection rules), one run at a time."""
 
 from __future__ import annotations
 
+import fcntl
 import os
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -132,9 +134,11 @@ def runner_env(tmp_path: Path) -> dict[str, str]:
     return env
 
 
-def run_runner(env: dict[str, str], tmp_path: Path) -> subprocess.CompletedProcess[str]:
+def run_runner(
+    env: dict[str, str], tmp_path: Path, interval: str = "daily"
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["bash", str(RUNNER), "daily"],
+        ["bash", str(RUNNER), interval],
         env=env,
         cwd=tmp_path,
         capture_output=True,
@@ -252,3 +256,46 @@ def test_invalid_allowlist_fails_before_dump_or_snapshot_changes(
     assert not Path(runner_env["EVENTS"]).exists()
     assert config.read_text() == "previous known-good configuration\n"
     assert not Path(runner_env["SNAPSHOT_ROOT"]).exists()
+
+
+@linux_host
+def test_longer_intervals_wait_for_the_running_backup(
+    tmp_path: Path, runner_env: dict[str, str]
+) -> None:
+    runner_env["SNAPSHOT_MAP_FILE"] = ""
+    intervals = ["weekly", "monthly", "yearly"]
+    log = Path(runner_env["LOG_FILE"])
+    events = Path(runner_env["EVENTS"])
+    with Path(runner_env["LOCK_FILE"]).open("w") as running_backup:
+        fcntl.flock(running_backup, fcntl.LOCK_EX)
+        runs = [
+            subprocess.Popen(["bash", str(RUNNER), interval], env=runner_env, cwd=tmp_path)
+            for interval in intervals
+        ]
+        deadline = time.monotonic() + 10
+        while not log.exists() or log.read_text().count("waits up to") < len(intervals):
+            assert time.monotonic() < deadline, "the runs did not wait for the lock"
+            time.sleep(0.05)
+        assert not events.exists()
+    assert [run.wait(timeout=10) for run in runs] == [0, 0, 0]
+    # Each run finishes before the next one starts.
+    lines = events.read_text().splitlines()
+    assert lines[::2] == ["rsnapshot:configtest"] * 3
+    assert sorted(lines[1::2]) == sorted(f"rsnapshot:{interval}" for interval in intervals)
+
+
+@linux_host
+def test_run_that_never_gets_the_lock_alerts_and_fails(
+    tmp_path: Path, runner_env: dict[str, str]
+) -> None:
+    mail = tmp_path / "mail"
+    executable(tmp_path / "bin/sendmail", f"cat >'{mail}'\n")
+    runner_env.update(
+        SNAPSHOT_MAP_FILE="", LOCK_WAIT_SECONDS="0.2", ALERT_EMAIL="fixture@example.com"
+    )
+    with Path(runner_env["LOCK_FILE"]).open("w") as running_backup:
+        fcntl.flock(running_backup, fcntl.LOCK_EX)
+        result = run_runner(runner_env, tmp_path, "weekly")
+    assert result.returncode == 1
+    assert "Backup 'weekly' did not run" in mail.read_text()
+    assert not Path(runner_env["EVENTS"]).exists()

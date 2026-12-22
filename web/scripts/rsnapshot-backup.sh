@@ -43,6 +43,9 @@ SYNC_RETRY_DELAY_SECONDS="${SYNC_RETRY_DELAY_SECONDS:-120}"
 BEFORE_SNAPSHOT_HOOK="${BEFORE_SNAPSHOT_HOOK:-}"
 AFTER_SYNC_HOOK="${AFTER_SYNC_HOOK:-}"
 HOOK_FAILED=0
+# Long enough for the runs queued before this one; under a day, so the same
+# interval never queues twice (see web/setup/backup/README.md).
+LOCK_WAIT_SECONDS="${LOCK_WAIT_SECONDS:-43200}"
 MAX_LOG_BYTES="${MAX_LOG_BYTES:-52428800}"
 MAX_DETAIL_LOG_BYTES="${MAX_DETAIL_LOG_BYTES:-52428800}"
 
@@ -524,9 +527,10 @@ rotate_log_if_needed "$DETAIL_LOG_FILE" "$MAX_DETAIL_LOG_BYTES"
 
 exec 9>"$LOCK_FILE"
 if ! flock -n 9; then
-    log_msg "Another backup run is already in progress; skipping."
-    logger -t besedy-backup "Skipped run due to active lock file $LOCK_FILE"
-    exit 0
+    log_msg "Another backup run is in progress; '$SNAPSHOT_INTERVAL' waits up to ${LOCK_WAIT_SECONDS}s for it."
+    if ! flock -w "$LOCK_WAIT_SECONDS" 9; then
+        fail_and_alert 1 "Backup '$SNAPSHOT_INTERVAL' did not run: another run still held $LOCK_FILE after ${LOCK_WAIT_SECONDS}s. Check $LOG_FILE, then start '$SNAPSHOT_INTERVAL' by hand." "[Besedy] Rsnapshot backup FAILED ($SNAPSHOT_INTERVAL did not run)"
+    fi
 fi
 
 validate_inputs

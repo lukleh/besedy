@@ -8,7 +8,7 @@
 // carrying the revision they were looking at.
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useFormatter, useTranslations } from "next-intl";
 import { useSearchParams } from "next/navigation";
 import { ArrowRight, Check, Flag, Pause, Play, Share2, ThumbsDown } from "lucide-react";
@@ -43,6 +43,7 @@ import { useCorrectionPresence } from "./use-correction-presence";
 import { PRESENCE_HEARTBEAT_SECONDS } from "@/lib/correction/presence-window";
 import { CorrectionFlags, type FlagToggle } from "./correction-flags";
 import { CorrectionGuideDialog } from "./correction-guide-dialog";
+import { CorrectionLoadError } from "./correction-load-error";
 import { useCorrectionDrafts } from "@/contexts/correction-drafts-context";
 import {
   CorrectionSpanAudio,
@@ -377,6 +378,15 @@ export function CorrectionSurface({
       playback.interrupt();
     }
   }, [playback]);
+  // The last segment can be stored as ending up to a second past the audio.
+  // Once the audio has ended there is nothing left of it to hear, so that
+  // missing rest counts as heard; what was skipped before it does not.
+  const handlePlayerEnded = useCallback(() => {
+    const time = currentTimeRef.current;
+    playback.played.add(time, selectedRegionsRef.current.at(-1)?.[1] ?? time);
+    timeListenersRef.current.forEach((listener) => listener(time));
+    measureHeard();
+  }, [measureHeard, playback]);
   const handlePlayerSeek = useCallback(() => playback.interrupt(), [playback]);
 
   const [seekRequest, setSeekRequest] = useState<{
@@ -783,6 +793,23 @@ export function CorrectionSurface({
       if (variables.action === "save_and_approve" && selectedIdRef.current === variables.span.id) {
         setDraft((current) => (current === variables.text ? result.text : current));
       }
+      // The list still holds the old wording until it is refetched, and the
+      // editor follows the list, so the saved wording goes into it at once.
+      const { revisionId, text, state, approverIds, disapproverIds } = result;
+      queryClient.setQueriesData<InfiniteData<SpanPage>>(
+        { queryKey: ["correction-spans", catalogId, hash, workspace.id] },
+        (data) => data && {
+          ...data,
+          pages: data.pages.map((page) => ({
+            ...page,
+            spans: page.spans.map((span) =>
+              span.id === variables.span.id
+                ? { ...span, revisionId, text, state, approverIds, disapproverIds }
+                : span
+            ),
+          })),
+        }
+      );
       // The saved wording is the new baseline at once, so the span does not
       // look edited between the save and the refetched list.
       setDraftFor((current) =>
@@ -1140,6 +1167,17 @@ export function CorrectionSurface({
       .map((entry) => entry.body as string);
     return { mine: selected.disapproverIds.includes(userId), names, notes };
   }, [selected, history, userId, t]);
+  // What the other people wrote about this text, besides those whose notes
+  // the objection already shows.
+  const othersNotes = (history ?? []).filter(
+    (entry) =>
+      entry.kind === "comment" &&
+      entry.revisionId === selected?.revisionId &&
+      entry.userId !== null &&
+      entry.userId !== userId &&
+      !isCarriedOverActor(entry.userId) &&
+      !selected.disapproverIds.includes(entry.userId)
+  );
 
   // The others on the segment on screen; those editing it are the ones a
   // save here would collide with, so the note names them alone.
@@ -1170,19 +1208,14 @@ export function CorrectionSurface({
       setAnchor({ offset: resume ? pageOffsetOf(resume.ordinal) : 0 });
     };
     return (
-      <div className="rounded-lg border bg-muted/50 p-4" role="alert">
-        <p className="text-sm">{t(missing ? "segmentLinkMissing" : "segmentLinkLoadFailed")}</p>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {!missing && (
-            <Button variant="outline" onClick={() => spansQuery.refetch()} data-native-space>
-              {t("segmentLinkRetry")}
-            </Button>
-          )}
-          <Button variant="outline" onClick={continueWithoutLink} data-native-space>
-            {t("segmentLinkResume")}
-          </Button>
-        </div>
-      </div>
+      <CorrectionLoadError
+        message={t(missing ? "segmentLinkMissing" : "segmentLinkLoadFailed")}
+        onRetry={missing ? undefined : () => void spansQuery.refetch()}
+      >
+        <Button variant="outline" onClick={continueWithoutLink} data-native-space>
+          {t("segmentLinkResume")}
+        </Button>
+      </CorrectionLoadError>
     );
   }
 
@@ -1363,6 +1396,7 @@ export function CorrectionSurface({
           onTimeUpdate={handlePlayerTime}
           onPlayingChange={handlePlayerPlaying}
           onPlayRequestChange={setPlayRequested}
+          onEnded={handlePlayerEnded}
           onSeek={handlePlayerSeek}
         />
 
@@ -1391,6 +1425,16 @@ export function CorrectionSurface({
                   <p key={index} className="whitespace-pre-wrap">„{note}“</p>
                 ))}
                 {objection.mine && <p>{t("disapprovedByYou")}</p>}
+              </div>
+            )}
+
+            {othersNotes.length > 0 && (
+              <div className="space-y-1 rounded-md border p-3 text-sm" data-testid="correction-others-notes">
+                {othersNotes.map((entry, index) => (
+                  <p key={index} className="whitespace-pre-wrap">
+                    <span className="font-medium">{entry.actorName ?? t("unknownActor")}:</span> „{entry.body}“
+                  </p>
+                ))}
               </div>
             )}
 
@@ -1638,6 +1682,8 @@ export function CorrectionSurface({
               </details>
             )}
           </>
+        ) : spansQuery.isError ? (
+          <CorrectionLoadError message={t("loadFailed")} onRetry={() => void refresh()} />
         ) : null}
       </section>
     </div>

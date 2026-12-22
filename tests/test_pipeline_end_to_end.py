@@ -19,6 +19,7 @@ import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -32,12 +33,15 @@ from besedy.core.paths import (
 from besedy.lib.audio import normalize as normalize_module
 from besedy.lib.runtime import backend_runtime
 from besedy.lib.workflow import runner as runner_module
+from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED
 from besedy.lib.workflow.config import get_transcription_workflows, select_transcription_workflow
 from besedy.lib.workflow.paths import (
+    missing_pipeline_transcripts,
     path_builder,
     sanitize_model_identifier,
     setup_diarization_output_dir,
 )
+from besedy.workflows import transcribe_gemini as gemini_module
 from tests.helpers.audio import create_tone_wav
 from tests.helpers.transcript import (
     create_diarization_json,
@@ -50,6 +54,7 @@ pytestmark = pytest.mark.integration
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = json.loads((REPO_ROOT / "contracts" / "catalog-csv.json").read_text(encoding="utf-8"))
 FASTER_WHISPER_SCRIPT = "/besedy/workflows/transcribe_faster_whisper.py"
+GEMINI_SCRIPT = "/besedy/workflows/transcribe_gemini.py"
 PYANNOTE_SCRIPT = "/besedy/workflows/diarize_pyannote.py"
 CLUSTER_SCRIPT = "/besedy/core/cluster_speakers.py"
 
@@ -136,6 +141,11 @@ class FakeBackends:
                     create_transcript_with_words(words=["Dobrý", "den", audio.stem[:8]]),
                 )
             return 0
+        if (args := _script_args(argv, GEMINI_SCRIPT)) is not None:
+            self.calls.append("gemini-transcribe")
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(sys, "argv", ["transcribe_gemini.py", *args])
+                return gemini_module.main()  # the real worker; the test fakes the service
         if (args := _script_args(argv, PYANNOTE_SCRIPT)) is not None:
             self.calls.append("pyannote")
             output_root = Path(_option(args, "--output-dir"))
@@ -215,7 +225,7 @@ def _rows(path: Path) -> list[dict[str, str]]:
 
 
 def test_catalog_create_then_run_pipeline_produces_what_the_web_reads(
-    pipeline_env, require_ffmpeg
+    pipeline_env, require_ffmpeg, capsys
 ) -> None:  # type: ignore[no-untyped-def]
     tmp_path, text_root, _audio_root, backends = pipeline_env
     sources = tmp_path / "sources"
@@ -271,6 +281,10 @@ def test_catalog_create_then_run_pipeline_produces_what_the_web_reads(
 
     assert backends.calls == ["faster-whisper", "pyannote", "pyannote", "cluster-speakers"]
 
+    # The integrity check reads what the pipeline wrote and finds it complete.
+    assert catalog_cli.main(["check", "--csv", str(catalog_csv)]) == 0
+    assert "Pipeline incomplete" not in capsys.readouterr().out
+
 
 def test_pipeline_remeasures_incomplete_loudness_before_transcription(
     pipeline_env, require_ffmpeg, capsys
@@ -310,3 +324,61 @@ def test_pipeline_remeasures_incomplete_loudness_before_transcription(
     assert {row["Hash"] for row in normalized} == {row["Hash"] for row in source_rows}
     assert set(backends.transcribed_hashes) == {row["Hash"] for row in source_rows}
     assert (audio_root / f"audio_staged_{timestamp}" / f"{incomplete['Hash']}.wav").is_file()
+
+
+def test_a_recording_gemini_cannot_finish_does_not_fail_an_upload(
+    pipeline_env, require_ffmpeg, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    tmp_path, text_root, _audio_root, backends = pipeline_env
+    config_path = tmp_path / "besedy.toml"
+    gemini_workflow = """\
+[[transcription_workflows]]
+workflow_id = "gemini-transcribe"
+workflow_label = "gemini-transcribe"
+model = "gemini-transcribe-1"
+language = "cs"
+
+"""
+    config_text = config_path.read_text(encoding="utf-8")
+    assert PIPELINE_WORKFLOW in config_text
+    config_path.write_text(
+        config_text.replace(PIPELINE_WORKFLOW, gemini_workflow), encoding="utf-8"
+    )
+    settings.reset_config()
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    for name, frequency in (("one", 440.0), ("two", 660.0)):
+        create_tone_wav(sources / f"{name}.wav", frequency=frequency, duration_seconds=3.0)
+    assert catalog_cli.main(["create", str(sources)]) == 0
+    (catalog_csv,) = sorted((text_root / "catalogs").glob("audio_catalog_2*_*[0-9].csv"))
+    hashes = {row["Hash"] for row in _rows(catalog_csv)}
+    sent: list[str] = []
+
+    def transcribe_file(_client, audio_path, **_kwargs):  # type: ignore[no-untyped-def]
+        # Staging is parallel, so either can come first; the first one is stuck.
+        sent.append(audio_path.stem)
+        if audio_path.stem == sent[0]:
+            raise gemini_module.GeminiTranscribeError(f"{audio_path.name}: ended as incomplete")
+        return SimpleNamespace(id="interaction", steps=[], output_text="")
+
+    monkeypatch.setattr(gemini_module, "create_client", lambda: None)
+    monkeypatch.setattr(gemini_module, "transcribe_file", transcribe_file)
+    run_pipeline = ["run-pipeline", "--csv", str(catalog_csv), "--skip-rag-colbert-index"]
+
+    assert catalog_cli.main(run_pipeline) == EXIT_ROWS_SKIPPED
+    assert len(sent) == 2 and set(sent) == hashes
+    stuck, upload = sent
+    # What the ingest of an upload checks after this exit code.
+    assert missing_pipeline_transcripts(catalog_csv, upload) == []
+    (missing,) = missing_pipeline_transcripts(catalog_csv, stuck)
+    assert missing.parent.name == stuck
+    archived_csv = catalog_csv.with_name(f"{catalog_csv.stem}_loudness_archived.csv")
+    assert {row["Hash"] for row in _rows(archived_csv)} == hashes
+    # The steps after transcription ran too.
+    assert backends.calls[-1] == "cluster-speakers"
+
+    # Only the unfinished recording is sent again.
+    assert catalog_cli.main(run_pipeline) == EXIT_ROWS_SKIPPED
+    assert sent == [stuck, upload, stuck]

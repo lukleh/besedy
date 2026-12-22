@@ -163,6 +163,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       canManageSources,
       canEditMetadata,
       canRelease,
+      // PATCH notifies the audience only the first time an event is released.
+      releaseNotifies: canRelease && event.publishedNotifiedAt == null,
       publishedArtwork,
       artworkStatus,
       latestDraftCandidate,

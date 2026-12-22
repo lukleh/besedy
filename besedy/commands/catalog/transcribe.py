@@ -20,7 +20,7 @@ from besedy.commands.catalog.workflow_setup import (
 )
 from besedy.core.paths import SHA256_HASH_PATTERN, hash_component_from_sha
 from besedy.lib.audio.types import SkippedEntry
-from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED
+from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED, WORKER_EXIT_ROWS_SKIPPED
 from besedy.lib.workflow.config import (
     WorkflowConfig,
     get_transcription_workflows,
@@ -459,6 +459,6 @@ def handle_transcribe(
     failures = launch_workflows(workflows, base_env)
 
     print_workflow_summary(prepared, skipped_total, failures, already_complete=already_complete)
-    if failures:
+    if any(code != WORKER_EXIT_ROWS_SKIPPED for _label, code in failures):
         return 1
-    return EXIT_ROWS_SKIPPED if skipped_total else 0
+    return EXIT_ROWS_SKIPPED if failures or skipped_total else 0

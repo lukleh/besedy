@@ -29,6 +29,7 @@ from besedy.core.paths import (
 )
 from besedy.lib.data.atomic_io import atomic_write_text
 from besedy.lib.workflow import gemini_transcript as gt
+from besedy.lib.workflow.common import WORKER_EXIT_ROWS_SKIPPED
 from besedy.lib.workflow.config import select_transcription_workflow
 from besedy.lib.workflow.gemini_vocabulary import load_vocabulary, vocabulary_fingerprint
 from besedy.lib.workflow.language import (
@@ -48,9 +49,26 @@ POLL_SECONDS = 15.0
 # minute; an hour means it is stuck.
 TRANSCRIBE_TIMEOUT_SECONDS = 60 * 60.0
 
+# Codes in a failed interaction's ``errors`` that concern the key, the quota or
+# the balance, not the recording. A background interaction reports them there
+# instead of as an HTTP error, under either the gRPC or the API's own name.
+ACCOUNT_ERROR_CODES = frozenset(
+    {
+        "authentication",
+        "failed_precondition",  # billing is disabled
+        "payment_required",
+        "permission_denied",
+        "quota_exceeded",
+        "rate_limit_exceeded",
+        "resource_exhausted",
+        "too_many_requests",
+        "unauthenticated",
+    }
+)
+
 
 class GeminiTranscribeError(RuntimeError):
-    """The service did not return a usable transcript."""
+    """The service did not return a usable transcript of one recording."""
 
 
 def parse_args() -> argparse.Namespace:
@@ -281,9 +299,14 @@ def transcribe_file(
             logging.warning("Could not delete uploaded file %s: %s", uploaded.name, exc)
 
     if interaction.status != "completed":
-        raise GeminiTranscribeError(
-            f"{audio_path.name}: interaction {interaction.id} ended as {interaction.status}"
-        )
+        errors = interaction.errors or []
+        message = f"{audio_path.name}: interaction {interaction.id} ended as {interaction.status}"
+        message += "".join(f"; {error.code}: {error.message}" for error in errors)
+        if interaction.status == "budget_exceeded" or any(
+            (error.code or "").lower() in ACCOUNT_ERROR_CODES for error in errors
+        ):
+            raise RuntimeError(message)  # every other recording would fail the same way
+        raise GeminiTranscribeError(message)
     return interaction
 
 
@@ -319,6 +342,7 @@ def main() -> int:
 
     bundle_root = resolve_bundle_root(args.output_dir, model_name, language=language_setting)
     client = None  # made for the first recording that is sent: rebuilding needs no key
+    failed: list[str] = []
 
     for audio_path in audio_files:
         hash_component = require_valid_hash_stem(audio_path)
@@ -335,22 +359,29 @@ def main() -> int:
         if client is None:
             client = create_client()
         requested_at = datetime.now(UTC)
-        interaction = transcribe_file(
-            client,
-            audio_path,
-            model_name=model_name,
-            language_code=language_code,
-            vocabulary=vocabulary,
-        )
-        response = build_response(
-            audio_path,
-            model_name=model_name,
-            requested_at=requested_at,
-            interaction=interaction,
-            language=language,
-            language_code=language_code,
-            vocabulary=vocabulary,
-        )
+        try:
+            interaction = transcribe_file(
+                client,
+                audio_path,
+                model_name=model_name,
+                language_code=language_code,
+                vocabulary=vocabulary,
+            )
+            response = build_response(
+                audio_path,
+                model_name=model_name,
+                requested_at=requested_at,
+                interaction=interaction,
+                language=language,
+                language_code=language_code,
+                vocabulary=vocabulary,
+            )
+        except GeminiTranscribeError as exc:
+            # Only this recording failed. Any other error (key, quota, balance,
+            # network) would meet every recording, so it stops the run.
+            logging.error("Skipped: %s", exc)
+            failed.append(hash_component)
+            continue
         target_dir.mkdir(parents=True, exist_ok=True)
         # the answer is paid for: keep any earlier one, store the new one first
         gt.keep_previous(target_dir)
@@ -365,7 +396,10 @@ def main() -> int:
             len(payload["segments"]),
         )
 
-    logging.info("Processed %d file(s) into %s", len(audio_files), bundle_root)
+    logging.info("Processed %d file(s) into %s", len(audio_files) - len(failed), bundle_root)
+    if failed:
+        logging.error("Not transcribed: %s", ", ".join(failed))
+        return WORKER_EXIT_ROWS_SKIPPED
     return 0
 
 
