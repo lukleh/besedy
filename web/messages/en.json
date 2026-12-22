@@ -693,6 +693,7 @@
       },
       "errors": {
         "duplicate": "Already in the catalog (same audio)",
+        "submit_unconfirmed": "It is not certain that processing started. Click “Retry submit”.",
         "submit_failed": "Could not submit the job to the jobs service",
         "undecodable_audio": "ffmpeg could not decode the file",
         "intake_missing": "Uploaded file not found on the worker",

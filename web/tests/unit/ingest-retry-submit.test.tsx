@@ -114,3 +114,14 @@ it("offers no discard while the file is still arriving", async () => {
   await screen.findByText("talk.mp3");
   expect(screen.queryByTestId("ingest-remove-button")).toBeNull();
 });
+
+it("offers only Retry submit once a submit may have started a run", async () => {
+  mocks.fetchJson.mockImplementation(async () => ({
+    intakes: [{ ...received, errorCode: "submit_unconfirmed" }],
+  }));
+  renderPage();
+
+  await screen.findByRole("button", { name: "Retry submit" });
+  expect(screen.getByText(/not certain that processing started/)).toBeInTheDocument();
+  expect(screen.queryByTestId("ingest-remove-button")).toBeNull();
+});

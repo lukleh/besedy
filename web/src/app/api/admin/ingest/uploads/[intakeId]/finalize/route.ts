@@ -27,6 +27,7 @@ import {
   resolveIntakeFilePath,
   serializeIntake,
 } from '@/lib/ingest/server';
+import { SUBMIT_UNCONFIRMED } from '@/lib/ingest/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -101,7 +102,7 @@ async function assembleUpload(intake: {
  * other failure (jobs API unreachable, misconfigured, or an unparseable
  * response after the run may already exist) keeps the file and the UPLOADING
  * row so the submit can be retried, and a worker that did pick up the run can
- * still complete it.
+ * still complete it. Such a row is marked and can no longer be discarded.
  */
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
@@ -132,19 +133,32 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       });
     }
 
-    try {
-      await assembleUpload(intake);
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'Upload assembly failed';
-      return badRequest(message);
+    // A run from an earlier, unconfirmed submit may already have taken the file.
+    if (intake.errorCode !== SUBMIT_UNCONFIRMED) {
+      try {
+        await assembleUpload(intake);
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : 'Upload assembly failed';
+        return badRequest(message);
+      }
+
+      const onDisk = await fs
+        .stat(resolveIntakeFilePath(intake))
+        .catch(() => null);
+      if (!onDisk || BigInt(onDisk.size) !== intake.expectedSizeBytes) {
+        return badRequest('Uploaded file size does not match the declared size');
+      }
     }
 
-    const onDisk = await fs
-      .stat(resolveIntakeFilePath(intake))
-      .catch(() => null);
-    if (!onDisk || BigInt(onDisk.size) !== intake.expectedSizeBytes) {
-      return badRequest('Uploaded file size does not match the declared size');
+    // Marked before the request goes out: from here on a run may exist even if
+    // its response is lost, so the upload must not be discarded any more.
+    const marked = await prisma.recordingIntake.updateMany({
+      where: { id: intake.id, status: 'UPLOADING' },
+      data: { errorCode: SUBMIT_UNCONFIRMED },
+    });
+    if (marked.count === 0) {
+      return conflict('Upload has already been submitted or discarded');
     }
 
     let jobId: string;
@@ -206,7 +220,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     // intake; never overwrite a terminal status with QUEUED.
     await prisma.recordingIntake.updateMany({
       where: { id: intake.id, status: 'UPLOADING' },
-      data: { status: 'QUEUED', jobId },
+      data: { status: 'QUEUED', jobId, errorCode: null },
     });
     const queued = await prisma.recordingIntake.findUniqueOrThrow({
       where: { id: intake.id },

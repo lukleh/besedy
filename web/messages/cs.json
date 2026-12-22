@@ -693,6 +693,7 @@
       },
       "errors": {
         "duplicate": "Již v katalogu (stejné audio)",
+        "submit_unconfirmed": "Není jisté, zda se zpracování spustilo. Klikněte na „Znovu odeslat“.",
         "submit_failed": "Úlohu se nepodařilo předat službě zpracování",
         "undecodable_audio": "ffmpeg nedokázal soubor dekódovat",
         "intake_missing": "Nahraný soubor nebyl na serveru nalezen",

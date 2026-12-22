@@ -668,7 +668,9 @@ def _clean_missing_entries(
                         "error": "potential_mount_issue",
                         "missing_count": len(missing_entries),
                         "suspect_parent_dirs": suspect_parents,
-                        "message": "Use --force to proceed anyway",
+                        "kept_offline": kept_offline,
+                        "message": "Use --force to proceed anyway"
+                        + ("; it also removes the kept_offline entries" if kept_offline else ""),
                     },
                 )
             else:

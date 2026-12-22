@@ -113,6 +113,11 @@ function isAwaitingSubmit(intake: RecordingIntakeDto): boolean {
   return intake.status === "UPLOADING" && intake.receivedBytes === intake.sizeBytes;
 }
 
+/** Not once a submit was attempted: the worker may be using the file. */
+function isDiscardable(intake: RecordingIntakeDto): boolean {
+  return isAwaitingSubmit(intake) && !intake.errorCode;
+}
+
 function isFileDrag(event: { dataTransfer: DataTransfer | null }): boolean {
   return event.dataTransfer?.types.includes("Files") ?? false;
 }
@@ -271,7 +276,7 @@ export default function IngestContent() {
   const removeMutation = useMutation({
     mutationFn: async (intake: RecordingIntakeDto) => {
       const id = encodeURIComponent(intake.id);
-      if (isAwaitingSubmit(intake)) {
+      if (isDiscardable(intake)) {
         await fetchJson(`/api/admin/ingest/uploads/${id}`, { method: "DELETE" });
         return "REMOVED";
       }
@@ -777,7 +782,7 @@ export default function IngestContent() {
                         </div>
                       </TableCell>
                       <TableCell className="text-right">
-                        {(isRemovableIntakeStatus(intake.status) || isAwaitingSubmit(intake)) && (
+                        {(isRemovableIntakeStatus(intake.status) || isDiscardable(intake)) && (
                           <Button
                             type="button"
                             size="sm"
@@ -786,7 +791,7 @@ export default function IngestContent() {
                             onClick={() => setRemoveTarget(intake)}
                             disabled={
                               removeMutation.isPending ||
-                              (isAwaitingSubmit(intake) &&
+                              (isDiscardable(intake) &&
                                 (uploadMutation.isPending || retrySubmitMutation.isPending))
                             }
                             aria-label={t("jobs.remove")}

@@ -329,6 +329,25 @@ def test_clean_counts_kept_recordings_as_signs_of_an_unmounted_drive(
     assert layout.old.catalog.read_bytes() == before
 
 
+def test_clean_names_offline_recordings_before_recommending_force(
+    layout: Layout, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GONE was moved to an absent drive and NEW_ONLY is on another; --force removes both."""
+    moved = _list_moved_source(layout, monkeypatch, GONE)
+    moved.unlink()
+    moved.parent.rmdir()
+    with layout.old.catalog.open("a", encoding="utf-8") as handle:
+        handle.write(f"{NEW_ONLY},{layout.media / 'absent' / 'other.mp3'}\n")
+
+    assert handle_clean(_clean_args(layout.old.catalog, force=False)) == 1
+    result = json.loads(capsys.readouterr().out)["result"]
+
+    assert result["error"] == "potential_mount_issue"
+    assert result["missing_count"] == 1
+    assert result["kept_offline"] == {GONE: str(moved)}
+    assert "kept_offline" in result["message"]
+
+
 def test_clean_rejects_a_normalized_manifest_from_another_catalog(
     layout: Layout, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -326,6 +326,22 @@ describe("useRecordingPlayback", () => {
     expect(mocks.setRecordingPlaying).toHaveBeenLastCalledWith(false);
   });
 
+  it.each([
+    ["seeks back before it", (view: ReturnType<typeof useRecordingPlayback>) => view.handlePlayerSeek(5), 5],
+    ["reaches it", (view: ReturnType<typeof useRecordingPlayback>) => {
+      view.setCurrentTime(20);
+      view.setCurrentTime(19.98);
+    }, 19.98],
+  ])("forgets the end of a linked passage once the listener %s", (_action, listen, time) => {
+    mocks.searchParams = new URLSearchParams({ seek: "10", end: "20" });
+    const { result } = renderHook(() => useRecordingPlayback(CATALOG_ID, HASH));
+    act(() => result.current.setCurrentTime(10));
+    act(() => listen(result.current));
+    act(() => result.current.handlePlayerUnmount());
+
+    expect(result.current.seekRequest).toEqual({ time, key: expect.any(Number) });
+  });
+
   it("restores a saved position synchronously under React Strict Mode", async () => {
     // StrictMode's setup -> cleanup -> setup would drop a deferred-microtask
     // restore, so restoring the saved position must be synchronous.
