@@ -58,10 +58,10 @@
     "db:baseline": "tsx scripts/adopt-database-baseline.ts"
   },
   "dependencies": {
-    "@better-auth/cimd": "1.7.12",
-    "@better-auth/core": "1.7.12",
-    "@better-auth/mcp": "1.7.12",
-    "@better-auth/oauth-provider": "1.7.12",
+    "@better-auth/cimd": "1.7.31",
+    "@better-auth/core": "1.7.31",
+    "@better-auth/mcp": "1.7.31",
+    "@better-auth/oauth-provider": "1.7.31",
     "@iarna/toml": "^2.2.5",
     "@modelcontextprotocol/server": "2.3.0",
     "@prisma/adapter-pg": "^7.9.0",
