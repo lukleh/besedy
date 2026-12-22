@@ -212,6 +212,11 @@
     "deleteDescription": "The bookmark and its comment will be deleted. This cannot be undone."
   },
   "player": {
+    "diagnostics": "Playback diagnostics",
+    "cached": "Cached offline",
+    "connectionError": "Connection error",
+    "bufferLoading": "Loading… {seconds}s buffered",
+    "buffered": "{seconds}s buffered",
     "play": "Play",
     "pause": "Pause",
     "skipBack": "Skip back 10s",

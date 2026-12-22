@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
+import english from "../../messages/en.json";
 import { AudioPlayer } from "@/components/player/audio-player";
 import { toProgressStep } from "@/components/player/audio-player-chrome";
 
@@ -36,6 +37,7 @@ vi.mock("@/contexts/service-worker-context", () => ({
 
 const messages = {
   player: {
+    ...english.player,
     play: "Play",
     pause: "Pause",
     skipBack: "Skip back",

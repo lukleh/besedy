@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
 import { useTranslations } from "next-intl";
 import {
   BookmarkPlus,
-  Bug,
   Loader2,
   Pause,
   Play,
@@ -96,6 +95,21 @@ export function AudioPlayerChrome({
   volume,
 }: AudioPlayerChromeProps) {
   const t = useTranslations("player");
+  // Observe the original slot, which keeps its height when the buttons move.
+  // Watching the moving buttons themselves would toggle the bar on every frame.
+  const slot = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    if (!slot.current || typeof IntersectionObserver === "undefined") return;
+    const header = document.querySelector("[data-app-header]");
+    const top = header?.getBoundingClientRect().bottom ?? 0;
+    const observer = new IntersectionObserver(([entry]) => {
+      setCompact(!entry.isIntersecting && entry.boundingClientRect.bottom <= top);
+    }, { rootMargin: `-${top}px 0px 0px` });
+    observer.observe(slot.current);
+    return () => observer.disconnect();
+  }, []);
+
   // The desktop row and the phone grid each have a slot for the indicator and
   // CSS hides one of them; only the visible one is rendered, since it updates
   // while playback runs.
@@ -103,6 +117,8 @@ export function AudioPlayerChrome({
   const bufferIndicator = (
     <LiveBufferIndicator
       source={bufferInfo}
+      onToggleDebug={onToggleDebug}
+      showDebug={showDebug}
       isBuffering={isBuffering}
       isReconnecting={isReconnecting}
       isCached={isDownloaded}
@@ -147,51 +163,58 @@ export function AudioPlayerChrome({
             {bookmarkControl}
           </div>
 
-          <div className="flex items-center gap-3 sm:gap-4">
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={onSkipBackward}
-              title={t("skipBack")}
-              aria-label={t("skipBack")}
-              className="flex h-[4.25rem] w-[4.25rem] flex-col gap-0 rounded-full border-2 border-foreground/70 py-1 active:scale-90 active:bg-foreground active:text-background sm:h-14 sm:w-14"
-              data-testid="audio-skip-backward"
+          <div ref={slot} className="h-[4.25rem] sm:h-14">
+            <div
+              data-compact-player={compact || undefined}
+              className={compact
+                ? "fixed inset-x-0 top-[calc(3.5rem+env(safe-area-inset-top))] z-40 flex items-center justify-center gap-4 border-y bg-background py-1 shadow-sm [&>button]:size-11 [&_svg]:size-5"
+                : "flex items-center gap-3 sm:gap-4"}
             >
-              <Undo2 className="size-6 sm:size-5" />
-              <span className="text-[10px] font-semibold leading-none sm:text-[9px]">10s</span>
-            </Button>
-            <Button
-              variant="default"
-              size="icon"
-              onClick={onTogglePlay}
-              disabled={isReconnecting}
-              title={isReconnecting ? t("reconnecting") : isPlaying ? t("pause") : t("play")}
-              aria-label={isReconnecting ? t("reconnecting") : isPlaying ? t("pause") : t("play")}
-              className="h-[4.25rem] w-[4.25rem] rounded-full sm:h-14 sm:w-14"
-              data-testid="audio-play-button"
-            >
-              {isReconnecting ? (
-                <WifiOff className="size-7 animate-pulse sm:size-6" />
-              ) : isBuffering ? (
-                <Loader2 className="size-7 animate-spin sm:size-6" />
-              ) : isPlaying ? (
-                <Pause className="size-7 sm:size-6" />
-              ) : (
-                <Play className="size-7 sm:size-6" />
-              )}
-            </Button>
-            <Button
-              variant="outline"
-              size="icon"
-              onClick={onSkipForward}
-              title={t("skipForward")}
-              aria-label={t("skipForward")}
-              className="flex h-[4.25rem] w-[4.25rem] flex-col gap-0 rounded-full border-2 border-foreground/70 py-1 active:scale-90 active:bg-foreground active:text-background sm:h-14 sm:w-14"
-              data-testid="audio-skip-forward"
-            >
-              <Redo2 className="size-6 sm:size-5" />
-              <span className="text-[10px] font-semibold leading-none sm:text-[9px]">10s</span>
-            </Button>
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={onSkipBackward}
+                title={t("skipBack")}
+                aria-label={t("skipBack")}
+                className="flex h-[4.25rem] w-[4.25rem] flex-col gap-0 rounded-full border-2 border-foreground/70 py-1 active:scale-90 active:bg-foreground active:text-background sm:h-14 sm:w-14"
+                data-testid="audio-skip-backward"
+              >
+                <Undo2 className="size-6 sm:size-5" />
+                <span className="text-[10px] font-semibold leading-none sm:text-[9px]">10s</span>
+              </Button>
+              <Button
+                variant="default"
+                size="icon"
+                onClick={onTogglePlay}
+                disabled={isReconnecting}
+                title={isReconnecting ? t("reconnecting") : isPlaying ? t("pause") : t("play")}
+                aria-label={isReconnecting ? t("reconnecting") : isPlaying ? t("pause") : t("play")}
+                className="h-[4.25rem] w-[4.25rem] rounded-full sm:h-14 sm:w-14"
+                data-testid="audio-play-button"
+              >
+                {isReconnecting ? (
+                  <WifiOff className="size-7 animate-pulse sm:size-6" />
+                ) : isBuffering ? (
+                  <Loader2 className="size-7 animate-spin sm:size-6" />
+                ) : isPlaying ? (
+                  <Pause className="size-7 sm:size-6" />
+                ) : (
+                  <Play className="size-7 sm:size-6" />
+                )}
+              </Button>
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={onSkipForward}
+                title={t("skipForward")}
+                aria-label={t("skipForward")}
+                className="flex h-[4.25rem] w-[4.25rem] flex-col gap-0 rounded-full border-2 border-foreground/70 py-1 active:scale-90 active:bg-foreground active:text-background sm:h-14 sm:w-14"
+                data-testid="audio-skip-forward"
+              >
+                <Redo2 className="size-6 sm:size-5" />
+                <span className="text-[10px] font-semibold leading-none sm:text-[9px]">10s</span>
+              </Button>
+            </div>
           </div>
 
           <div className="absolute right-0 hidden items-center justify-end gap-2 sm:flex">
@@ -215,27 +238,15 @@ export function AudioPlayerChrome({
               max={1}
               step={0.01}
               onValueChange={onVolumeChange}
-              className="hidden w-20 sm:flex sm:w-24"
+              className="hidden w-24 md:flex"
               aria-label={t("volume")}
             />
           </div>
         </div>
 
         <div className="relative flex w-full justify-center sm:hidden">
-          <button
-            onClick={onToggleDebug}
-            className={`absolute top-1/2 left-0 flex size-8 -translate-y-1/2 items-center justify-center rounded transition-colors ${
-              showDebug
-                ? "text-foreground/70 hover:text-foreground"
-                : "text-muted-foreground/15 hover:text-muted-foreground/40"
-            }`}
-            title="Toggle debug info"
-            aria-label="Toggle debug info"
-          >
-            <Bug className="h-3.5 w-3.5" />
-          </button>
           <div
-            className={`grid items-center justify-items-center gap-3 ${
+            className={`grid max-w-full items-center justify-items-center gap-1 ${
               bookmarkControl && sleepTimerEnabled
                 ? "w-[18rem] grid-cols-5"
                 : bookmarkControl || sleepTimerEnabled
@@ -270,22 +281,9 @@ export function AudioPlayerChrome({
       </div>
 
       <div className="mt-2 hidden items-center sm:flex">
-        <button
-          onClick={onToggleDebug}
-          className={`flex size-8 items-center justify-center rounded transition-colors ${
-            showDebug
-              ? "text-foreground/70 hover:text-foreground"
-              : "text-muted-foreground/15 hover:text-muted-foreground/40"
-          }`}
-          title="Toggle debug info"
-          aria-label="Toggle debug info"
-        >
-          <Bug className="h-3.5 w-3.5" />
-        </button>
         <div className="hidden flex-1 text-center text-xs text-muted-foreground sm:block">
           {onBookmark ? `${t("keyboardHints")} · ${t("keyboardHintBookmark")}` : t("keyboardHints")}
         </div>
-        <div className="hidden w-8 sm:block" />
       </div>
     </>
   );

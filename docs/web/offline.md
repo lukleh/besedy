@@ -124,7 +124,8 @@ worker answers Range requests from the chunked cache. The AAC copy provides
 that same transport on WebKit. No whole-recording Blob or inline audio copy
 is constructed.
 
-The player's debug panel (the bug icon under the controls) shows the source
+Select the connection or offline indicator in the player to open playback
+diagnostics. The panel shows the source
 kind the element was handed (`network` or `worker-cache`), whether a worker
 controls the page, and whether the browser reports itself online. To test a
 phone: open a downloaded recording, switch to airplane mode with Wi-Fi off too

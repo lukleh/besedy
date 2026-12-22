@@ -47,6 +47,7 @@ interface Band {
 function getVisibleBand(viewport: Element): Band {
   const rect = viewport.getBoundingClientRect();
   const headerBottom =
+    document.querySelector("[data-compact-player]")?.getBoundingClientRect().bottom ??
     document.querySelector("[data-app-header]")?.getBoundingClientRect().bottom ?? 0;
   const screen = window.visualViewport;
   const screenTop = screen?.offsetTop ?? 0;

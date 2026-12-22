@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterAll, afterEach } 
 import { StrictMode, useEffect } from "react";
 import { render, act, fireEvent } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
+import english from "../../messages/en.json";
 import { AudioPlayer } from "@/components/player/audio-player";
 import { SleepTimerProvider, useSleepTimer } from "@/contexts/sleep-timer-context";
 
@@ -26,6 +27,7 @@ vi.mock("@/contexts/service-worker-context", () => ({
 
 const messages = {
   player: {
+    ...english.player,
     play: "Play",
     pause: "Pause",
     skipBack: "Skip back",
@@ -848,8 +850,7 @@ describe("AudioPlayer retry logic", () => {
       src: "/api/catalogs/c/recordings/abc/audio?source=listening&local=1",
     });
 
-    // The chrome renders one toggle per layout (phone and desktop).
-    fireEvent.click(getAllByRole("button", { name: "Toggle debug info" })[0]);
+    fireEvent.click(getAllByRole("button", { name: /Playback diagnostics/ })[0]);
 
     expect(getByText("Source: worker-cache")).toBeInTheDocument();
   });
