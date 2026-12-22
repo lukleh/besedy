@@ -11,7 +11,7 @@ const JSON_CONTENT_TYPE_RE = /^application\/(?:[-\w.]+\+)?json\s*(?:;|$)/i;
 
 // Keep this explicit so a Better Auth upgrade must revisit the local transport
 // instead of silently retaining a fork of an older SDK implementation.
-export const CIMD_TRANSPORT_SDK_VERSION = '1.7.12';
+export const CIMD_TRANSPORT_SDK_VERSION = '1.7.31';
 
 function responseHeaders(headers: NodeJS.Dict<string | string[]>): Headers {
   const result = new Headers();
@@ -58,12 +58,10 @@ async function lookupWithSignal(
 /**
  * Hardened variant of @better-auth/cimd/node's secure transport.
  *
- * Keeps the SDK's resolve-once DNS validation, connection pinning, TLS
- * hostname, and no-redirect behavior. Since 1.7.12 the SDK also answers Node
- * 24's `all: true` lookup, but this transport still differs: it aborts during
- * DNS resolution, hands Node every validated address instead of only the
- * first, rejects an out-of-range HTTP status instead of throwing from the
- * response callback, and streams a body only for a 200 JSON response.
+ * Like the SDK, validate every DNS answer, pin the connection to those
+ * addresses, preserve the TLS hostname and never follow redirects. Keep
+ * the local response handling to discard bodies unless the response is
+ * a 200 JSON document.
  */
 export const fetchCimdClientMetadataResource: ClientMetadataResourceFetch =
   async (input, init) => {
