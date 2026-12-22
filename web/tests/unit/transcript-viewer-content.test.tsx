@@ -7,7 +7,7 @@ import { createPlaybackClock, type PlaybackClock } from "@/lib/playback-clock";
 import { formatTimestamp } from "@/lib/utils";
 
 vi.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => (key: string, values?: { time?: string }) => values?.time ? key + " " + values.time : key,
 }));
 
 // Each row renders its timestamp through this, so the calls count row renders.
@@ -59,6 +59,29 @@ function SetClockOnCommit({ clock, time }: { clock: PlaybackClock; time: number 
 function rect({ top, bottom, height }: { top: number; bottom: number; height: number }) {
   return { top, bottom, height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON() {} };
 }
+
+describe("Transcript timestamps", () => {
+  afterEach(() => {
+    vi.mocked(formatTimestamp).mockClear();
+  });
+
+  it.each([true, false])("seeks to the start with word timings %s", (withWords) => {
+    const onSeek = vi.fn();
+    const segments = transcript.segments.map((segment) => ({
+      ...segment,
+      words: withWords ? segment.words : undefined,
+    }));
+    render(<TranscriptContent transcript={{ ...transcript, segments }} onSeek={onSeek} showTimestamps />);
+    const button = screen.getByRole("button", { name: "seekTo 00:00:02" });
+    fireEvent.click(button);
+    expect(onSeek).toHaveBeenCalledWith(2);
+  });
+
+  it("keeps timestamps static without a player", () => {
+    render(<TranscriptContent transcript={transcript} showTimestamps />);
+    expect(screen.getByText("[00:00:02]").closest("button")).toBeNull();
+  });
+});
 
 describe("TranscriptContent scrolling", () => {
   // jsdom does not implement these, so stub them per test and restore them after.
