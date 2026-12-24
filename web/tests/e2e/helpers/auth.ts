@@ -4,8 +4,8 @@
  * Provides reusable login functions for all test user roles.
  * Test users are seeded by prisma/seed-test.ts.
  *
- * Auth sessions are created directly from tests (DB row + signed cookie),
- * so E2E does not rely on runtime mock-auth endpoints.
+ * Auth sessions are created directly from tests (DB row + signed cookie).
+ * Only signInWithMockOAuth goes through the sign-in itself.
  */
 
 import { Page, expect } from "@playwright/test";
@@ -159,6 +159,16 @@ export async function clearEventNotificationsForRole(role: UserRole): Promise<vo
 }
 
 /**
+ * Delete a user who signed in for the first time during a test, together with
+ * the invitation they claimed.
+ */
+export async function purgeInvitedUser(email: string): Promise<void> {
+  await pool.query("DELETE FROM users WHERE email = $1", [email]);
+  await pool.query("DELETE FROM pending_catalog_grant WHERE email = $1", [email]);
+  await pool.query("DELETE FROM portal_admission WHERE email = $1", [email]);
+}
+
+/**
  * Reset a catalog event row back to the unreleased state with no primary
  * recording. Useful for mutation tests that toggle release state and would
  * otherwise leave the row in a state that breaks subsequent runs.
@@ -302,6 +312,16 @@ export async function loginAsEmail(page: Page, email: string): Promise<void> {
   if (page.url() !== "about:blank") await page.goto("about:blank");
   await issueSessionForEmail(page, email);
   await page.goto("/catalog", { waitUntil: "domcontentloaded" });
+}
+
+/**
+ * Sign in the way a person does, from an open sign-in page. The mock OAuth
+ * provider stands in for Google and vouches for any address typed into it.
+ */
+export async function signInWithMockOAuth(page: Page, email: string): Promise<void> {
+  await page.getByRole("button", { name: "Sign in with Mock OAuth" }).click();
+  await page.getByPlaceholder("user@example.com").fill(email);
+  await page.getByRole("button", { name: "Sign In", exact: true }).click();
 }
 
 /**
