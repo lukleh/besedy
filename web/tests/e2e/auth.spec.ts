@@ -19,10 +19,8 @@ test.describe("Authentication", () => {
     await expect(page.getByRole("button", { name: /sign in/i })).toBeVisible({ timeout: 10000 });
   });
 
-  test("user can sign in and reach catalog", async ({ page }) => {
-    // Use superadmin (direct user with pre-created account) to avoid race conditions
-    // when multiple browsers run this test in parallel. Each browser would otherwise
-    // race to claim the same seeded pending admission for users like 'host'.
+  // Plants a session; signing in is covered by invitation-sign-in.spec.ts.
+  test("signed-in user lands in the app", async ({ page }) => {
     await loginAs(page, "superadmin");
 
     // Redirected to catalog or admin (superadmin can access both)

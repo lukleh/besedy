@@ -9,7 +9,7 @@ emit a very noisy warning when the bundled binary is not usable in our runtime.
 from __future__ import annotations
 
 import warnings
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -22,7 +22,7 @@ _PYANNOTE_TORCHCODEC_WARNING = (
 
 
 @contextmanager
-def suppress_pyannote_torchcodec_warning() -> Iterator[None]:
+def suppress_pyannote_torchcodec_warning() -> Generator[None]:
     """Suppress pyannote's import-time torchcodec warning for in-memory audio paths."""
 
     with warnings.catch_warnings():

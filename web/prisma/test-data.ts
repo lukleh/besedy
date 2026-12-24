@@ -22,7 +22,8 @@ export interface TestAudioSpec {
   shortHash: string;
   filename: string;
   duration: number; // seconds
-  frequency: number; // Hz
+  /** Hz, or null for noise, which the encoders cannot shrink. */
+  frequency: number | null;
 }
 
 export const TEST_AUDIO_SPECS: TestAudioSpec[] = [
@@ -31,6 +32,9 @@ export const TEST_AUDIO_SPECS: TestAudioSpec[] = [
   { shortHash: "ab00003cab", filename: "recording_003.wav", duration: 10, frequency: 659 },
   { shortHash: "ab00004dab", filename: "recording_004.wav", duration: 120, frequency: 784 },
   { shortHash: "ab00005eaf", filename: "recording_005.wav", duration: 45, frequency: 880 },
+  // Long enough that both copies span three 2 MiB download chunks. The other
+  // files fit into one, which hid seek and download bugs of real recordings.
+  { shortHash: "ab00006fad", filename: "recording_006.wav", duration: 600, frequency: null },
 ];
 
 export function padHash(shortHash: string): string {
@@ -90,7 +94,7 @@ export const TEST_EVENTS: TestEventSpec[] = [
     dateDay: 20,
     description: "Second released event for notification coverage",
     released: true,
-    recordings: ["ab00003cab", "ab00004dab"],
+    recordings: ["ab00003cab", "ab00004dab", "ab00006fad"],
     primaryRecording: "ab00004dab",
   },
 ];

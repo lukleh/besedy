@@ -19,6 +19,17 @@ services:
       - ./tests/e2e/oauth-mock:/src:ro
     restart: unless-stopped
 
+  # Stand-in for the ColBERT search service in test mode, so that tests never
+  # query the shared one. It knows a few fixed passages and queries.
+  rag-mock:
+    profiles: [mock-rag]
+    image: node:22-alpine
+    container_name: besedy-${BESEDY_COMPOSE_INSTANCE:-unmanaged}-rag-mock
+    command: ['node', '/src/server.mjs']
+    volumes:
+      - ./tests/e2e/rag-mock:/src:ro
+    restart: unless-stopped
+
   db:
     # Keep the database major version and its storage layout coupled in source.
     # PostgreSQL 18 stores versioned clusters below /var/lib/postgresql.
@@ -112,6 +123,9 @@ services:
       # scripts/run_web_compose.sh sets BESEDY_JOBS_API_HOST to this mode's jobs
       # container; the bare service name jobs-api resolves to every runtime.
       JOBS_API_BASE_URL: ${JOBS_API_BASE_URL:-http://${BESEDY_JOBS_API_HOST:-jobs-api}:8390}
+      # Recording uploads; empty keeps the built-in defaults (docs/web/recording-ingest.md)
+      INGEST_CHUNK_BYTES: ${INGEST_CHUNK_BYTES:-}
+      INGEST_MAX_UPLOAD_BYTES: ${INGEST_MAX_UPLOAD_BYTES:-}
       # RAG search (ColBERT sidecar)
       RAG_BACKEND_KEY: ${RAG_BACKEND_KEY:-faster-whisper/large-v3@silero_vad_v6@lang-cs}
       RAG_COLBERT_TIMEOUT_MS: ${RAG_COLBERT_TIMEOUT_MS:-8000}

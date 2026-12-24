@@ -24,6 +24,7 @@
     "test:correction-smoke": "tsx scripts/correction-smoke.ts",
     "test:catalog-sync-smoke": "tsx scripts/catalog-sync-smoke.ts",
     "test:pipeline-output-smoke": "tsx scripts/pipeline-output-smoke.ts",
+    "test:ingest-complete-smoke": "tsx scripts/ingest-complete-smoke.ts",
     "pretest:coverage": "npm run prisma:generate",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "TEST_RUN_ID=$(date +%Y%m%d_%H%M%S) playwright test",

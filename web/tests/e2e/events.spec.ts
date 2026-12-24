@@ -236,7 +236,7 @@ test.describe("Event Catalog", () => {
 
     await devLogin(page, "admin");
 
-    // All 5 seeded audio files are now attached to events (ab00003cab and
+    // All seeded audio files are now attached to events (ab00003cab and
     // ab00004dab were added to "Archive Evening" for notification coverage),
     // so there are no unassigned recordings out of the box. Detach one via
     // the API first so the UI has something to re-attach.

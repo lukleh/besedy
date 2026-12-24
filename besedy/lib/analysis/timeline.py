@@ -4,11 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from besedy.lib.analysis.base import TimeSpanMixin
-
 
 @dataclass(frozen=True)
-class Segment(TimeSpanMixin):
+class Segment:
     """Transcript segment with timing metadata."""
 
     start: float

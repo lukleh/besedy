@@ -127,7 +127,10 @@ Run these from `web/`:
 - `npm run test:e2e:generate`: regenerate the fixtures in
   `web/tests/e2e/fixtures/` (gitignored; requires `ffmpeg`)
 
-From the repository root: `just mcp-smoke` (isolated MCP fixture + RAG mock),
+Search in the test stack is answered by its `rag-mock` service
+(`web/tests/e2e/rag-mock/`), never by the shared ColBERT container.
+
+From the repository root: `just mcp-smoke` (isolated copy of the test stack),
 `just test-down` (stop, keep data), `just test-down-clean` (also delete volumes).
 Test output goes to `~/.local/state/lukleh/besedy/web/test-output/<timestamp>/`
 by default.

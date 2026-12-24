@@ -29,7 +29,7 @@ case "$mode" in
     expected_app_env="test"
     instance="${BESEDY_WEB_COMPOSE_INSTANCE:-test}"
     jobs_runtime="test"
-    compose_args=(-f docker-compose.yml -f docker-compose.secure.yml --profile mock-oauth)
+    compose_args=(-f docker-compose.yml -f docker-compose.secure.yml --profile mock-oauth --profile mock-rag)
     ;;
   *)
     echo "Unsupported mode: $mode" >&2
@@ -186,8 +186,7 @@ if [[ -n "${BESEDY_WEB_ALLOW_TEST_OVERRIDES:-}" ]]; then
   fi
   passthrough_vars+=(
     CONFIG_FILE TEXT_DATA_DIR WEB_PORT DB_PORT AUTH_URL NEXT_PUBLIC_APP_URL
-    AUTH_DEV_TRUSTED_ORIGINS BESEDY_MCP_ENABLED RAG_COLBERT_URL
-    RAG_COLBERT_INDEX_DIR
+    AUTH_DEV_TRUSTED_ORIGINS BESEDY_MCP_ENABLED RAG_COLBERT_INDEX_DIR
   )
 fi
 for env_name in "${passthrough_vars[@]}"; do
