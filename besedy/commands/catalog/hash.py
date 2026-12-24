@@ -143,10 +143,7 @@ def compute_hash_for_file(
                     source_file_sha256=source_file_sha256(file_path),
                 )
             except OSError as exc:
-                if warning:
-                    warning += f"; also unable to write sidecar: {exc}"
-                else:
-                    warning = f"Unable to write hash sidecar for {file_path}: {exc}"
+                warning = f"Unable to write hash sidecar for {file_path}: {exc}"
 
     return hash_value, None, warning
 
