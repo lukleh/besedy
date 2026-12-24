@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { expect, it, vi } from "vitest";
 import en from "../../messages/en.json";
 import IngestContent from "@/app/(app)/admin/ingest/ingest-content";
+import { ReloadSafetyProvider, useReloadSafety } from "@/contexts/reload-safety-context";
 import { ApiError } from "@/lib/api/fetch-json";
 import type { RecordingIntakeDto } from "@/lib/ingest/types";
 
@@ -51,15 +52,48 @@ const received: RecordingIntakeDto = {
   finishedAt: null,
 };
 
+function Blockers() {
+  return <output data-testid="blockers">{useReloadSafety().automaticBlockerKinds.join()}</output>;
+}
+
 function renderPage() {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+  const client = new QueryClient();
+  const tree = (onPage: boolean) => (
+    <QueryClientProvider client={client}>
       <NextIntlClientProvider locale="en" messages={en}>
-        <IngestContent />
+        <ReloadSafetyProvider>
+          <Blockers />
+          {onPage && <IngestContent />}
+        </ReloadSafetyProvider>
       </NextIntlClientProvider>
     </QueryClientProvider>
   );
+  const { rerender } = render(tree(true));
+  return { leavePage: () => rerender(tree(false)) };
 }
+
+it("holds back an automatic update until the upload ends, also after leaving the page", async () => {
+  mocks.fetchJson.mockImplementation(async () => ({ intakes: [] }));
+  let finish: (intake: RecordingIntakeDto) => void = () => {};
+  mocks.uploadRecording.mockImplementation(
+    () => new Promise<RecordingIntakeDto>((resolve) => { finish = resolve; })
+  );
+  const { leavePage } = renderPage();
+  await screen.findByText("No recordings have been uploaded yet.");
+  expect(screen.getByTestId("blockers")).toBeEmptyDOMElement();
+
+  fireEvent.change(screen.getByTestId("ingest-file-input"), {
+    target: { files: [new File(["abc"], "talk.mp3", { type: "audio/mpeg" })] },
+  });
+  fireEvent.click(screen.getByTestId("ingest-upload-button"));
+  await waitFor(() => expect(screen.getByTestId("blockers")).toHaveTextContent("upload"));
+  await waitFor(() => expect(mocks.uploadRecording).toHaveBeenCalled());
+
+  leavePage();
+  expect(screen.getByTestId("blockers")).toHaveTextContent("upload");
+  await act(async () => finish({ ...received, status: "QUEUED" }));
+  await waitFor(() => expect(screen.getByTestId("blockers")).toBeEmptyDOMElement());
+});
 
 it("offers Retry submit after a failed finalize until the upload is submitted", async () => {
   let intakes: RecordingIntakeDto[] = [];

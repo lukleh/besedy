@@ -45,6 +45,7 @@ import { CorrectionFlags, type FlagToggle } from "./correction-flags";
 import { CorrectionGuideDialog } from "./correction-guide-dialog";
 import { CorrectionLoadError } from "./correction-load-error";
 import { useCorrectionDrafts } from "@/contexts/correction-drafts-context";
+import { useReloadBlocker } from "@/contexts/reload-safety-context";
 import {
   CorrectionSpanAudio,
   PLAYBACK_RATES,
@@ -308,6 +309,10 @@ export function CorrectionSurface({
   const playerRef = useRef<AudioPlayerHandle>(null);
   // Playing, or about to: what the span buttons offer and what they do.
   const [playRequested, setPlayRequested] = useState(false);
+  // Playing, not requested: a play queued on audio that then fails to load
+  // stays requested, and would hold updates back for as long as the tab is open.
+  const [isPlaying, setIsPlaying] = useState(false);
+  useReloadBlocker({ id: "correction-audio", kind: "audio" }, isPlaying);
   const [rate, setRate] = useState<number>(1);
 
   // The playback time reaches the parts that follow it through a
@@ -364,6 +369,7 @@ export function CorrectionSurface({
   );
   const handlePlayerPlaying = useCallback((playing: boolean) => {
     playingRef.current = playing;
+    setIsPlaying(playing);
     const time = playerRef.current?.getCurrentTime();
     if (time !== undefined) {
       currentTimeRef.current = time;

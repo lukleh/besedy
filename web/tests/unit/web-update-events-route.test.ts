@@ -47,7 +47,7 @@ describe("web update telemetry endpoint", () => {
         clientVersion: "web-v2-" + "a".repeat(40),
         targetVersion: "web-v2-" + "b".repeat(40),
         workerReady: true,
-        blockerKinds: ["audio", "private-note", "audio"],
+        blockerKinds: ["audio", "private-note", "audio", "upload"],
         routeGroup: "/catalog/private-id/event/42",
         arbitrary: "must not be stored",
       })
@@ -62,7 +62,7 @@ describe("web update telemetry endpoint", () => {
         clientVersion: "web-v2-" + "a".repeat(40),
         targetVersion: "web-v2-" + "b".repeat(40),
         workerReady: true,
-        blockerKinds: ["audio"],
+        blockerKinds: ["audio", "upload"],
         routeGroup: null,
         browser: "Chrome",
       },

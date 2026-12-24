@@ -4,17 +4,6 @@
  */
 
 export const chartColors = {
-  // Audio engagement
-  plays: "#e11d48", // rose-600
-  uniqueUsers: "#0ea5e9", // sky-500
-
-  // User activity
-  logins: "#22c55e", // green-500
-  signups: "#a855f7", // purple-500
-
-  // Security (semantic colors)
-  failedLogins: "#dc2626", // red-600
-  accessDenied: "#f59e0b", // amber-500
   adminActions: "#8b5cf6", // violet-500
 };
 

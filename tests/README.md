@@ -24,7 +24,7 @@ just test-jobs -q
 - `test_cli_*` and `test_analyze_cli.py`: parser, dispatch, and JSON output checks
 - `test_audio_*`, `test_catalog_*`, `test_pipeline*.py`: core pipeline and catalog behavior
 - `test_workflow_*`, `test_gpu_workflows.py`, `test_real_*`: workflow runners and environment-specific coverage
-- `test_validation_schema.py`, `test_alignment.py`, `test_repetition.py`, `test_subtitles.py`: transcript analysis and validation logic
+- `test_validation_schema.py`, `test_repetition.py`, `test_subtitles.py`: transcript analysis and validation logic
 - `test_rag_*`, `test_speaker_*`: retrieval and speaker-matching coverage
 
 ## Markers
