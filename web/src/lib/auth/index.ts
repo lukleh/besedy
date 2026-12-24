@@ -18,7 +18,7 @@ import {
   consumePortalAdmissionForUser,
   findPendingPortalAdmission,
 } from "@/lib/admission/auth-claim";
-import { logLogin, logPortalAdmissionEvent } from "@/lib/audit/logger";
+import { logLogin, logLoginFailed, logPortalAdmissionEvent } from "@/lib/audit/logger";
 import { getGoogleOAuthConfig } from "./provider-config";
 import {
   getMcpResourceUrl,
@@ -56,6 +56,25 @@ if (googleOAuthConfig) {
   };
 }
 
+/**
+ * Record a refused first sign-in and return the error to throw. A failure to
+ * record it never changes the refusal.
+ */
+async function refuseSignIn(
+  email: string,
+  reason: "email_not_verified" | "not_authorized"
+): Promise<APIError> {
+  await logLoginFailed(email, { reason }).catch((err) =>
+    console.error("[auth] Failed to log refused sign-in:", err)
+  );
+  // Better Auth redirects to the app only when the error has a code; without
+  // one the browser shows the raw error response.
+  return new APIError("FORBIDDEN", {
+    code: "not_authorized",
+    message: `not_authorized:${email}`,
+  });
+}
+
 export const auth = betterAuth({
   // Base URL for constructing callback URLs
   baseURL: process.env.AUTH_URL,
@@ -77,11 +96,10 @@ export const auth = betterAuth({
     // In dev/test mock OAuth we do not need token refresh persistence.
     // Skipping account updates keeps local sign-in resilient with seeded test data.
     updateAccountOnSignIn: hasMockOAuth ? false : true,
+    // Without trusted providers, linking always needs an e-mail address the
+    // provider has verified.
     accountLinking: {
       enabled: true,
-      trustedProviders: hasMockOAuth
-        ? ["google", "mock-oauth"]
-        : ["google"],
     },
   },
 
@@ -244,6 +262,12 @@ export const auth = betterAuth({
           // Transform user email to canonical form before storage
           user.email = canonicalEmail;
 
+          // Invitations and the superadmin address are matched by e-mail, so
+          // the provider must have verified it.
+          if (user.emailVerified !== true) {
+            throw await refuseSignIn(canonicalEmail, "email_not_verified");
+          }
+
           // Allow superadmin email (configured in besedy.toml) to sign up without
           // a pending portal admission.
           // This is the bootstrap mechanism for the first admin user
@@ -258,9 +282,7 @@ export const auth = betterAuth({
           const admission = await findPendingPortalAdmission(canonicalEmail);
 
           if (!admission) {
-            throw new APIError("FORBIDDEN", {
-              message: `not_authorized:${canonicalEmail}`,
-            });
+            throw await refuseSignIn(canonicalEmail, "not_authorized");
           }
 
           (user as Record<string, unknown>).invitedById = admission.admittedById;
@@ -301,9 +323,10 @@ export const auth = betterAuth({
               console.error("[auth] Failed to roll back user after admission claim miss:", err)
             );
 
-            throw new APIError("FORBIDDEN", {
-              message: `not_authorized:${createdUser?.email ?? user.email ?? "unknown"}`,
-            });
+            throw await refuseSignIn(
+              createdUser?.email ?? user.email ?? "unknown",
+              "not_authorized"
+            );
           }
 
           // Log audit event

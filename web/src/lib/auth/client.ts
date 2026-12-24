@@ -184,6 +184,8 @@ export async function signInWithOAuth(
 export async function signInForMcpAuthorization(useMockOAuth = !isProductionApp) {
   return authClient.signIn.social({
     provider: useMockOAuth ? "mock-oauth" : "google",
+    // Without this a refused sign-in ends on the plain sign-in form.
+    errorCallbackURL: buildAuthCompletePath(null),
   });
 }
 
