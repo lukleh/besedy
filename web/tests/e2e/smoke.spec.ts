@@ -11,6 +11,7 @@ import { test, expect } from "./helpers/base-test";
 import { loginAs } from "./helpers/auth";
 import { FIRST_RECORDING, TEST_AUDIO_FILES, TEST_CATALOG_ID, URLS } from "./helpers/fixtures";
 import {
+  isAudioResponse,
   openFirstPlayableCatalogItem,
   waitForAudioState,
   waitForPageReady,
@@ -61,13 +62,9 @@ test.describe("Smoke Tests @smoke", () => {
     const playButton = page.getByTestId("audio-play-button").first();
     await expect(playButton).toBeVisible({ timeout: 10000 });
 
-    const audioResponsePromise = page.waitForResponse(
-      (response) =>
-        response.url().includes("/api/catalogs/") &&
-        response.url().includes("/recordings/") &&
-        response.url().includes("/audio"),
-      { timeout: 5000 }
-    ).catch(() => null);
+    const audioResponsePromise = page
+      .waitForResponse(isAudioResponse, { timeout: 5000 })
+      .catch(() => null);
 
     await playButton.click();
     const [audioResponse, isPlaying] = await Promise.all([
