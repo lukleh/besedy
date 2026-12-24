@@ -56,7 +56,8 @@ const DATABASE_URL =
 const AUTH_SECRET = process.env.AUTH_SECRET || "test-secret-for-e2e-tests-32bytes";
 const SESSION_EXPIRES_IN_SECONDS = 60 * 60 * 24 * 180;
 
-const pool = new Pool({
+/** The test database, for what no API can set up, read or clean away. */
+export const pool = new Pool({
   connectionString: DATABASE_URL,
 });
 
