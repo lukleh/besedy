@@ -1421,6 +1421,82 @@ describe("ServiceWorkerProvider", () => {
     stop();
   });
 
+  it("reloads for an update after the first install took control of the open page", async () => {
+    const listeners = new Map<string, Set<() => void>>();
+    const registrationListeners = new Map<string, () => void>();
+    const registrationMock = {
+      waiting: null,
+      installing: null as unknown,
+      active: null,
+      update: vi.fn().mockResolvedValue(undefined),
+      addEventListener: vi.fn((event: string, handler: () => void) => {
+        registrationListeners.set(event, handler);
+      })
+    };
+    const serviceWorkerMock = {
+      controller: null as unknown,
+      register: vi.fn().mockResolvedValue(registrationMock),
+      addEventListener: vi.fn((event: string, handler: () => void) => {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)?.add(handler);
+      }),
+      removeEventListener: vi.fn()
+    };
+    Object.defineProperty(navigator, "serviceWorker", {
+      value: serviceWorkerMock,
+      configurable: true
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: vi.fn().mockResolvedValue({ webVersion: "web-v2-a0579c5ea5cfb3e8d67eea3865751aff64ff6326" })
+      })
+    );
+    const reloadPage = vi.fn();
+    const runtime = createServiceWorkerRuntime({ reloadPage });
+    runtime.setAppShellMode({
+      isAuthenticatedAppShell: true,
+      shouldSilentlyActivateWaitingWorker: false
+    });
+    const stop = runtime.start();
+    await waitFor(() => expect(registrationListeners.has("updatefound")).toBe(true));
+
+    // The first install claims the page.
+    serviceWorkerMock.controller = {};
+    await act(async () => {
+      listeners.get("controllerchange")?.forEach((handler) => handler());
+    });
+    expect(reloadPage).not.toHaveBeenCalled();
+    expect(runtime.getSnapshot()).toMatchObject({ updateAvailable: false, applyState: "idle" });
+
+    // A later deployment installs a second worker, which waits.
+    let handleStateChange!: () => void;
+    const updatedWorker = {
+      state: "installed",
+      postMessage: vi.fn(),
+      addEventListener: vi.fn((_event: string, handler: () => void) => {
+        handleStateChange = handler;
+      })
+    };
+    registrationMock.installing = updatedWorker;
+    act(() => {
+      registrationListeners.get("updatefound")?.();
+      handleStateChange();
+    });
+    expect(runtime.getSnapshot().updateReady).toBe(true);
+
+    await expect(runtime.applyUpdate()).resolves.toBe(true);
+    expect(updatedWorker.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" });
+    expect(reloadPage).not.toHaveBeenCalled();
+    act(() => {
+      listeners.get("controllerchange")?.forEach((handler) => handler());
+    });
+    await waitFor(() => expect(reloadPage).toHaveBeenCalledTimes(1));
+    stop();
+  });
+
   it("does not reload when the app leaves the authenticated shell during the probe", async () => {
     const listeners = new Map<string, Set<() => void>>();
     const waitingWorker = { postMessage: vi.fn() };

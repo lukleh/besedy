@@ -1074,7 +1074,9 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
     }
 
     lastActivity = Date.now();
-    const hadControllerOnLoad = !!navigator.serviceWorker.controller;
+    // Only the first controllerchange of a page that loaded without a worker is
+    // the first install. Later ones are updates.
+    let awaitingFirstController = !navigator.serviceWorker.controller;
     let isDisposed = false;
 
     const handleControllerChange = () => {
@@ -1089,7 +1091,8 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
         updateReady: false
       }));
 
-      if (!hadControllerOnLoad) {
+      if (awaitingFirstController) {
+        awaitingFirstController = false;
         clearUpdateState();
         setSnapshot((current) => ({
           ...current,

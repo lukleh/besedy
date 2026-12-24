@@ -104,4 +104,45 @@ test.describe('Service worker updates', () => {
       page.getByText(/Update available|Aktualizace dostupná/i),
     ).toHaveCount(0);
   });
+
+  test('reloads from the banner when the page was open before the first worker', async ({
+    context,
+    page,
+  }) => {
+    await context.route('**/api/version', async (route) => {
+      await route.fulfill({
+        json: { webVersion: `web-v2-${'b'.repeat(40)}` },
+      });
+    });
+    let loads = 0;
+    page.on('load', () => {
+      loads += 1;
+    });
+
+    // The first page of a new browser context registers the first worker, so
+    // it always loads without one.
+    await loginAs(page, 'reader');
+    await waitForServiceWorker(page);
+    await waitForPageReady(page);
+    expect(loads, 'the first install must not reload the page').toBe(1);
+
+    // A new script URL is an update too. Do not serve the first worker through
+    // context.route here: the reload below then never finishes in Playwright.
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.register('/sw.js?build=b', {
+        updateViaCache: 'none',
+      });
+    });
+
+    const reloaded = page.waitForEvent('load');
+    await page
+      .getByRole('button', {
+        name: /Refresh to update|Obnovit pro aktualizaci/i,
+      })
+      .click();
+    await reloaded;
+    expect(
+      await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL),
+    ).toMatch(/\/sw\.js\?build=b$/);
+  });
 });
