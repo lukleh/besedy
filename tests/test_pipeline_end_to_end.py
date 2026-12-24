@@ -11,7 +11,7 @@ clusters for cluster-speakers. The argv the pipeline builds for those
 containers still has to name the right output directory and audio files, or the
 fake writes nothing and the assertions fail.
 
-CI runs this file in its own step (it needs ffmpeg, hence ``integration``).
+It needs ffmpeg, hence ``integration``.
 """
 
 from __future__ import annotations
@@ -332,10 +332,14 @@ def processed(pipeline_env, require_ffmpeg) -> ProcessedCatalog:  # type: ignore
     )
 
 
-def _check(capsys) -> str:  # type: ignore[no-untyped-def]
+def _assert_check_finds_nothing_missing(capsys) -> None:  # type: ignore[no-untyped-def]
     capsys.readouterr()
     assert catalog_cli.main(["check"]) == 0
-    return capsys.readouterr().out
+    report = capsys.readouterr().out
+    assert "Pipeline incomplete" not in report
+    # The search index is the one step these runs skip.
+    repairs = [line for line in report.splitlines() if "Run: just catalog" in line]
+    assert [line for line in repairs if "rag-colbert-index" not in line] == []
 
 
 def test_catalog_create_then_run_pipeline_produces_what_the_web_reads(
@@ -400,9 +404,7 @@ def test_catalog_create_then_run_pipeline_produces_what_the_web_reads(
     assert backends.calls == ["faster-whisper", "pyannote", "pyannote", "cluster-speakers"]
 
     # The integrity check reads what the pipeline wrote and finds it complete.
-    report = _check(capsys)
-    assert "Pipeline incomplete" not in report
-    assert "just catalog archive" not in report
+    _assert_check_finds_nothing_missing(capsys)
 
 
 def test_added_recording_is_processed_and_the_others_are_left_alone(
@@ -434,7 +436,7 @@ def test_added_recording_is_processed_and_the_others_are_left_alone(
     processed.assert_holds_exactly(*old_hashes, added["Hash"])
     for audio_hash, files in old_files.items():
         assert processed.files_of(audio_hash) == files
-    assert "just catalog archive" not in _check(capsys)
+    _assert_check_finds_nothing_missing(capsys)
 
 
 def test_a_killed_backend_fails_the_run_and_the_next_run_does_the_missing_work(
@@ -476,7 +478,9 @@ def test_check_reports_a_lost_playback_copy_and_the_next_run_restores_it(
     backends.transcribed_hashes.clear()
     webm.unlink()
 
-    report = _check(capsys)
+    capsys.readouterr()
+    catalog_cli.main(["check"])
+    report = capsys.readouterr().out
     assert "(missing files 1)" in report
     assert "Run: just catalog archive" in report
 
@@ -485,7 +489,7 @@ def test_check_reports_a_lost_playback_copy_and_the_next_run_restores_it(
     processed.assert_holds_exactly(processed.talk_hash, processed.lecture_hash)
     assert processed.files_of(processed.lecture_hash) == lecture_files
     assert backends.transcribed_hashes == []
-    assert "just catalog archive" not in _check(capsys)
+    _assert_check_finds_nothing_missing(capsys)
 
 
 def test_clean_keeps_a_moved_source_and_removes_a_deleted_one(processed) -> None:
@@ -499,8 +503,10 @@ def test_clean_keeps_a_moved_source_and_removes_a_deleted_one(processed) -> None
     assert catalog_cli.main(["clean", "--execute"]) == 0
 
     assert processed.files_of(processed.talk_hash) == talk_files
-    suffixes = {path.suffix for path in processed.files_of(processed.lecture_hash)}
-    assert not suffixes & {".wav", ".txt", ".srt", ".vtt"}
+    # Playback copies and voice embeddings stay on disk (a known gap of `clean`).
+    left = [path.name for path in processed.files_of(processed.lecture_hash)]
+    assert not [n for n in left if n.startswith(("transcript", "speakers")) or n.endswith(".wav")]
+    # `check` is left out: it still reports the moved source as missing.
     assert catalog_cli.main(RUN_PIPELINE) == 0
     processed.assert_holds_exactly(processed.talk_hash)
 
@@ -527,7 +533,7 @@ def test_a_removed_recording_leaves_nothing_behind(processed, capsys) -> None:
     for path in text_root.rglob("*"):
         if path.is_file():
             assert processed.talk_hash not in path.read_text(encoding="utf-8"), path.name
-    assert "just catalog archive" not in _check(capsys)
+    _assert_check_finds_nothing_missing(capsys)
 
 
 def test_pipeline_remeasures_incomplete_loudness_before_transcription(

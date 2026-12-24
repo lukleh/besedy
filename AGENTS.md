@@ -58,11 +58,11 @@ copying command tables or test-user matrices into provider-specific files.
   (`uv run --no-project --python 3.11 python -m compileall -q besedy`).
 - `uv run pytest tests/test_pipeline_end_to_end.py`: `catalog create` →
   `run-pipeline`, then `add`, a killed backend, `check`, `clean` and `remove`,
-  with real ffmpeg and fake backend containers; CI runs it in its
-  own step. When a step's outputs or a backend's argv change, keep its fake
-  (`FakeBackends`) in line. `npm run test:pipeline-output-smoke` (from `web/`)
-  reads the files of one of these tests into the web app; CI runs it in the
-  Postgres job, and the script's header shows how to run it by hand.
+  with real ffmpeg and fake backend containers. When a step's outputs or a
+  backend's argv change, keep its fake (`FakeBackends`) in line. CI's Postgres
+  job also reads the files of one of these tests into the web app with
+  `npm run test:pipeline-output-smoke`; the script's header shows how to run it
+  by hand.
 - `just web-check`: TypeScript + ESLint + web unit tests
 - Always run Python via `uv run python ...` or a `just` wrapper, never plain `python`.
 - Optional pre-commit (Ruff): `uv tool install pre-commit && pre-commit install` (config in `ruff.toml`)
