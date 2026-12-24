@@ -310,8 +310,7 @@ function PlayerTimeline({
   // seek cancels the in-flight audio request, and a burst of them can leave
   // the media element stuck mid-seek. The seek happens once, on commit.
   const [scrubTime, setScrubTime] = useState<number | null>(null);
-  // Key presses commit before they change the value, so a preview set for
-  // them would outlive the seek and freeze the thumb; only drags preview.
+  // Only drags preview; a key press seeks at once.
   const draggingRef = useRef(false);
   const shownTime = scrubTime ?? currentTime;
 
