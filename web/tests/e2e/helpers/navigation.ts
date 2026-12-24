@@ -4,7 +4,7 @@
  * Handles responsive navigation patterns (hamburger menus, sidebars, etc.)
  */
 
-import { Page, Locator, expect } from "@playwright/test";
+import { Page, Locator, Response, expect } from "@playwright/test";
 
 /**
  * Opens the mobile hamburger menu if on a mobile viewport.
@@ -339,6 +339,19 @@ export async function waitForFilterOptions(page: Page, timeout = 10000): Promise
     response => response.url().includes('/recordings/filter-options'),
     { timeout }
   ).catch(() => {});
+}
+
+/**
+ * Whether this is a recording's audio, in any format: WebKit plays the AAC
+ * copy, /audio?format=aac. WebKit also opens and drops a request before it
+ * streams, and reports that one with status 0.
+ */
+export function isAudioResponse(response: Response): boolean {
+  return (
+    /\/api\/catalogs\/[^/]+\/recordings\/[^/]+\/audio$/.test(
+      new URL(response.url()).pathname
+    ) && response.status() !== 0
+  );
 }
 
 /**

@@ -21,7 +21,9 @@ function normalizeAppRelativePath(path: string | null | undefined): string | nul
 
   try {
     const normalized = new URL(path, SANITIZER_BASE_URL);
-    if (normalized.origin !== SANITIZER_BASE_URL) {
+    // Resolving dot segments can itself leave a leading "//", so the result
+    // needs the same check as the input.
+    if (normalized.origin !== SANITIZER_BASE_URL || normalized.pathname.startsWith("//")) {
       return null;
     }
 
