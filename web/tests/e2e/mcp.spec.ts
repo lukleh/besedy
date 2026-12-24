@@ -2,6 +2,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { Pool } from 'pg';
 import { test, expect } from './helpers/base-test';
+import { ROLE_EMAILS, signInWithMockOAuth } from './helpers/auth';
 import { TEST_AUDIO_FILES, TEST_EVENTS, TEST_CATALOG_ID } from '../../prisma/test-data';
 import {
   MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS,
@@ -152,14 +153,14 @@ interface McpSession {
 
 /**
  * Registers a DCR client, signs in through the mock OAuth provider as the
- * given seeded user, accepts consent, and exchanges the code with PKCE. Each
+ * given address, accepts consent, and exchanges the code with PKCE. Each
  * call must use a fresh browser context so the previous user's Besedy session
  * cookie does not short-circuit the sign-in step.
  */
 async function authorizeMcpSession(
   page: Page,
   request: APIRequestContext,
-  mockUserLabel: string,
+  email: string,
 ): Promise<McpSession> {
   const redirectUri = `${BASE_URL}/auth/mcp-signin/test-callback`;
   const verifier = randomBytes(48).toString('base64url');
@@ -172,7 +173,7 @@ async function authorizeMcpSession(
       headers: { Origin: BASE_URL, 'User-Agent': 'besedy-mcp-e2e/1.0' },
       data: {
         application_type: 'native',
-        client_name: `Besedy MCP visibility E2E client (${mockUserLabel})`,
+        client_name: `Besedy MCP visibility E2E client (${email})`,
         grant_types: ['authorization_code'],
         redirect_uris: [redirectUri],
         response_types: ['code'],
@@ -199,8 +200,7 @@ async function authorizeMcpSession(
     resource: MCP_RESOURCE,
   }).toString();
   await page.goto(authorizeUrl.toString());
-  await page.getByRole('button', { name: 'Sign in with Mock OAuth' }).click();
-  await page.getByRole('button', { name: mockUserLabel, exact: true }).click();
+  await signInWithMockOAuth(page, email);
   await page.getByRole('button', { name: 'Allow' }).click();
   await page.waitForURL(`${redirectUri}**`);
 
@@ -350,8 +350,7 @@ test('@smoke MCP OAuth v2 exercises every read tool', async ({
     }).toString();
 
     await page.goto(authorizeUrl.toString());
-    await page.getByRole('button', { name: 'Sign in with Mock OAuth' }).click();
-    await page.getByRole('button', { name: 'Host', exact: true }).click();
+    await signInWithMockOAuth(page, ROLE_EMAILS.host);
     await page.getByRole('button', { name: 'Allow' }).click();
     await page.waitForURL(`${redirectUri}**`);
 
@@ -1254,7 +1253,7 @@ test('@smoke MCP enforces listener visibility and hidden-target semantics', asyn
     const listener = await authorizeMcpSession(
       await listenerContext.newPage(),
       request,
-      'Listener',
+      ROLE_EMAILS.listener,
     );
     sessions.push(listener);
 
@@ -1518,7 +1517,7 @@ test('@smoke MCP enforces listener visibility and hidden-target semantics', asyn
     const noAccess = await authorizeMcpSession(
       await noAccessContext.newPage(),
       request,
-      'No Access',
+      ROLE_EMAILS.noaccess,
     );
     sessions.push(noAccess);
 

@@ -94,11 +94,11 @@ test.describe("Notifications", () => {
     });
 
     test("shows empty state when no notifications", async ({ page }) => {
-      // Event publishing fans notifications out to every catalog-access
-      // user, including the viewer role. Earlier tests in the run may have
-      // released an event, so scrub the viewer's notifications first.
-      await clearEventNotificationsForRole("reader");
-      await loginAs(page, "reader");
+      // Releasing an event notifies everybody with a catalog grant, and other
+      // tests release events at the same time. The admin holds no grant, so
+      // nothing new arrives once the seeded notifications are gone.
+      await clearEventNotificationsForRole("admin");
+      await loginAs(page, "admin");
       await waitForPageReady(page);
 
       // Click bell

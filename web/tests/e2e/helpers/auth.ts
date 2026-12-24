@@ -4,12 +4,12 @@
  * Provides reusable login functions for all test user roles.
  * Test users are seeded by prisma/seed-test.ts.
  *
- * Auth sessions are created directly from tests (DB row + signed cookie),
- * so E2E does not rely on runtime mock-auth endpoints.
+ * Auth sessions are created directly from tests (DB row + signed cookie).
+ * Only signInWithMockOAuth goes through the sign-in itself.
  */
 
 import { Page, expect } from "@playwright/test";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { TEST_CATALOG_ID, TEST_EVENTS } from "../../../prisma/test-data";
 
@@ -159,6 +159,42 @@ export async function clearEventNotificationsForRole(role: UserRole): Promise<vo
 }
 
 /**
+ * Delete a user who signed in for the first time during a test, together with
+ * the invitation they claimed.
+ */
+export async function purgeInvitedUser(email: string): Promise<void> {
+  await pool.query("DELETE FROM users WHERE email = $1", [email]);
+  await pool.query("DELETE FROM pending_catalog_grant WHERE email = $1", [email]);
+  await pool.query("DELETE FROM portal_admission WHERE email = $1", [email]);
+}
+
+/**
+ * Add a recording that belongs to no event and is not published. It plays the
+ * audio files of the given seeded recording under its own hash, which is
+ * returned. Remove it with purgeRecording.
+ */
+export async function addUnpublishedRecording(seededHash: string): Promise<string> {
+  const hash = randomBytes(32).toString("hex");
+  await pool.query(
+    `INSERT INTO catalog_entry (
+       workflow_group_id, audio_hash, compressed_path, compressed_aac_path,
+       duration_hms, has_archived, has_metadata, is_actionable, is_published, updated_at
+     )
+     SELECT workflow_group_id, $1, compressed_path, compressed_aac_path,
+            duration_hms, true, true, true, false, NOW()
+     FROM catalog_entry
+     WHERE workflow_group_id = $2 AND audio_hash = $3`,
+    [hash, TEST_CATALOG_ID, seededHash]
+  );
+  return hash;
+}
+
+export async function purgeRecording(hash: string): Promise<void> {
+  await pool.query("DELETE FROM recording_playback_progress WHERE audio_hash = $1", [hash]);
+  await pool.query("DELETE FROM catalog_entry WHERE audio_hash = $1", [hash]);
+}
+
+/**
  * Reset a catalog event row back to the unreleased state with no primary
  * recording. Useful for mutation tests that toggle release state and would
  * otherwise leave the row in a state that breaks subsequent runs.
@@ -302,6 +338,16 @@ export async function loginAsEmail(page: Page, email: string): Promise<void> {
   if (page.url() !== "about:blank") await page.goto("about:blank");
   await issueSessionForEmail(page, email);
   await page.goto("/catalog", { waitUntil: "domcontentloaded" });
+}
+
+/**
+ * Sign in the way a person does, from an open sign-in page. The mock OAuth
+ * provider stands in for Google and vouches for any address typed into it.
+ */
+export async function signInWithMockOAuth(page: Page, email: string): Promise<void> {
+  await page.getByRole("button", { name: "Sign in with Mock OAuth" }).click();
+  await page.getByPlaceholder("user@example.com").fill(email);
+  await page.getByRole("button", { name: "Sign In", exact: true }).click();
 }
 
 /**
