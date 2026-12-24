@@ -146,7 +146,10 @@ describe("auth client", () => {
 
     await signInForMcpAuthorization(false);
 
-    expect(mocks.signInSocial).toHaveBeenCalledWith({ provider: "google" });
+    expect(mocks.signInSocial).toHaveBeenCalledWith({
+      provider: "google",
+      errorCallbackURL: "/auth/complete?callbackUrl=%2Fcatalog",
+    });
   });
 
   it("submits the MCP consent decision through the OAuth provider client", async () => {
