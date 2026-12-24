@@ -34,6 +34,7 @@ vi.mock("@/lib/auth/session", () => ({
 }));
 vi.mock("@/lib/audit/logger", () => ({
   logLogin: async () => {},
+  logLoginFailed: async () => {},
   logPortalAdmissionEvent: async () => {},
   logPendingCatalogGrantEvent: async () => {},
   logCatalogAccessEvent: async () => {},
@@ -45,7 +46,7 @@ import type { PrismaClient } from "../../src/generated/prisma/client";
 import { TEST_CATALOG_ID } from "../../prisma/test-data";
 
 type UserCreateHooks = {
-  before: (user: { email: string }) => Promise<unknown>;
+  before: (user: { email: string; emailVerified: boolean }) => Promise<unknown>;
   after: (user: { id: string; email?: string | null }) => Promise<unknown>;
 };
 
@@ -85,7 +86,7 @@ async function seed(status: "PENDING" | "BLOCKED" = "PENDING") {
 }
 
 async function createSignupUser(email: string) {
-  const data = { email, name: "Invitation signup" };
+  const data = { email, emailVerified: true, name: "Invitation signup" };
   await userCreateHooks.before(data);
   const user = await db.user.create({ data });
   userIds.push(user.id);

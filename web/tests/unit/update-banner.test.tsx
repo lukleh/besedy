@@ -28,6 +28,7 @@ const messages = {
       connectionDescription: "Waiting for connection",
       audioDescription: "Playback is active",
       downloadDescription: "A download is running",
+      uploadDescription: "An upload is running",
     },
     refresh: "Refresh",
     working: "Updating",
@@ -126,17 +127,20 @@ describe("UpdateBanner", () => {
     expect(screen.queryByText("Update available")).toBeNull();
   });
 
-  it("resurfaces when an automatic update waits for a download, and can be applied by hand", () => {
+  it.each([
+    ["download", "A download is running"],
+    ["upload", "An upload is running"],
+  ] as const)("resurfaces when an automatic update waits for a(n) %s, and can be applied by hand", (kind, text) => {
     setServiceWorkerState({
       updateAvailable: true,
       wasDismissed: true,
       applyState: "blocked",
-      blockedReasons: ["download"],
+      blockedReasons: [kind],
     });
 
     renderBanner();
 
-    expect(screen.getByText("A download is running")).toBeInTheDocument();
+    expect(screen.getByText(text)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
   });
 
