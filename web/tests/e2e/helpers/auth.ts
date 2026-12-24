@@ -266,6 +266,10 @@ export async function loginAs(page: Page, role: UserRole): Promise<void> {
   const email = ROLE_EMAILS[role];
   const expectedUrl = ROLE_REDIRECT_PATTERNS[role];
 
+  // Leave the app before the session changes. A page still open can send a
+  // request between the old cookie and the new one; its 401 starts a redirect
+  // to sign-in, which aborts the navigation below.
+  if (page.url() !== "about:blank") await page.goto("about:blank");
   await issueSessionForEmail(page, email);
   await page.goto("/catalog", { timeout: 30000, waitUntil: "domcontentloaded" });
   await expect(page).toHaveURL(expectedUrl, { timeout: 15000 });
