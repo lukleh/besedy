@@ -110,10 +110,11 @@ describe("catalog event source route", () => {
     return filePath;
   }
 
-  function getSource() {
+  function getSource(init?: ConstructorParameters<typeof NextRequest>[1]) {
     return getEventSource(
       new NextRequest(
-        `http://localhost/api/catalogs/${catalogId}/events/${eventId}/sources/${sourceId}`
+        `http://localhost/api/catalogs/${catalogId}/events/${eventId}/sources/${sourceId}`,
+        init
       ),
       {
         params: Promise.resolve({
@@ -144,6 +145,56 @@ describe("catalog event source route", () => {
       createReadStreamSpy.mockRestore();
     }
   });
+
+  // Next.js answers HEAD by calling GET and never reads the body.
+  it("answers HEAD like GET without opening the file", async () => {
+    grantManagementAccess();
+    fs.writeFileSync(seedFileSource("notes.txt"), "hello");
+    const get = await getSource();
+    await get.text();
+    const createReadStreamSpy = vi.spyOn(fs, "createReadStream");
+
+    try {
+      const head = await getSource({ method: "HEAD" });
+
+      expect(head.status).toBe(200);
+      expect([...head.headers]).toEqual([...get.headers]);
+      expect(head.headers.get("Content-Length")).toBe("5");
+      expect(head.body).toBeNull();
+      expect(createReadStreamSpy).not.toHaveBeenCalled();
+    } finally {
+      createReadStreamSpy.mockRestore();
+    }
+  });
+
+  it("applies the access and missing-file checks to HEAD", async () => {
+    expect((await getSource({ method: "HEAD" })).status).toBe(403);
+    grantManagementAccess();
+    seedFileSource("missing.txt");
+    expect((await getSource({ method: "HEAD" })).status).toBe(404);
+  });
+
+  it.each(["before", "after"])(
+    "closes the file when the client disconnects %s the response is built",
+    async (when) => {
+      grantManagementAccess();
+      fs.writeFileSync(seedFileSource("notes.txt"), "hello");
+      const createReadStreamSpy = vi.spyOn(fs, "createReadStream");
+      const controller = new AbortController();
+
+      try {
+        if (when === "before") controller.abort();
+        const response = await getSource({ signal: controller.signal });
+        expect(response.status).toBe(200);
+        controller.abort();
+
+        const stream = createReadStreamSpy.mock.results[0]?.value as fs.ReadStream;
+        await vi.waitFor(() => expect(stream.closed).toBe(true));
+      } finally {
+        createReadStreamSpy.mockRestore();
+      }
+    }
+  );
 
   it("returns 404 without opening a stream when the file source is missing", async () => {
     grantManagementAccess();

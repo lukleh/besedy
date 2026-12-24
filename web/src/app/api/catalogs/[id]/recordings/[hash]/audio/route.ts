@@ -177,6 +177,10 @@ function attachAudioStreamDiagnostics(
  * diagnostics, all in the same tick so an open error always has a listener
  * (see openReadStream). The response is built first because the diagnostics
  * destroy the stream at once for an already-aborted request.
+ *
+ * HEAD gets the same status and headers without opening the file: Next.js
+ * answers it by calling GET and never reads the body, which would leave the
+ * file open.
  */
 function createAudioStreamResponse(
   request: NextRequest,
@@ -186,6 +190,7 @@ function createAudioStreamResponse(
   context: AudioRouteLogContext,
   startedAtMs: number
 ): NextResponse {
+  if (request.method === "HEAD") return new NextResponse(null, init);
   return openReadStream(filePath, options, (stream) => {
     const response = new NextResponse(stream as unknown as ReadableStream, init);
     attachAudioStreamDiagnostics(request, stream, context, startedAtMs);
@@ -195,6 +200,7 @@ function createAudioStreamResponse(
 
 /**
  * GET /api/catalogs/:id/recordings/:hash/audio - Stream audio file
+ * (Next.js also calls this for HEAD)
  *
  * Supports HTTP Range requests for seeking.
  * Query params:
@@ -469,6 +475,18 @@ export async function GET(
     const ext = path.extname(resolvedAudioPath).toLowerCase();
     const contentType = CONTENT_TYPES[ext] || "application/octet-stream";
 
+    // Await this before opening the file, so a failed audit write leaves no
+    // descriptor open. HEAD delivers no audio, and these entries are counted as
+    // plays and downloads, so it writes none; denied requests are still audited.
+    const auditDelivery = async (range: AudioStreamRange) => {
+      if (request.method === "HEAD") return;
+      if (forceDownload) {
+        await logAudioDownloaded(userId, hash, catalogId, servedSource ?? audioSource, auditFormat);
+      } else {
+        await logAudioStreamed(userId, hash, catalogId, range, auditFormat);
+      }
+    };
+
     if (rangeHeader) {
       // Accept `bytes=N-`, `bytes=N-M`, and suffix ranges `bytes=-N`
       // (last N bytes), per RFC 9110 §14.1.2.
@@ -508,15 +526,7 @@ export async function GET(
 
         const chunkSize = end - start + 1;
 
-        // Log access for range requests with range info. Write the audit entry
-        // before opening the file so a failed audit write leaves no descriptor
-        // open.
-        const range: AudioStreamRange = { start, end, fileSize };
-        if (forceDownload) {
-          await logAudioDownloaded(userId, hash, catalogId, servedSource ?? audioSource, auditFormat);
-        } else {
-          await logAudioStreamed(userId, hash, catalogId, range, auditFormat);
-        }
+        await auditDelivery({ start, end, fileSize });
 
         const response = createAudioStreamResponse(
           request,
@@ -546,9 +556,10 @@ export async function GET(
     }
 
     // Full file request (no Range header)
+    await auditDelivery({ start: 0, end: fileSize - 1, fileSize });
+
     if (forceDownload) {
       // Downloads get the full file
-      await logAudioDownloaded(userId, hash, catalogId, servedSource ?? audioSource, auditFormat);
       const response = createAudioStreamResponse(
         request,
         resolvedAudioPath,
@@ -577,9 +588,6 @@ export async function GET(
     // Without an explicit Range request, return a normal 200 streaming
     // response. Sending a synthetic first chunk as 206 is not reliably
     // interoperable across browsers and can truncate playback.
-    const range: AudioStreamRange = { start: 0, end: fileSize - 1, fileSize };
-    await logAudioStreamed(userId, hash, catalogId, range, auditFormat);
-
     const response = createAudioStreamResponse(
       request,
       resolvedAudioPath,
