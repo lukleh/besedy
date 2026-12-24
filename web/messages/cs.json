@@ -1272,41 +1272,6 @@
         "totalDuration": "Délka",
         "byteRange": "Rozsah bajtů",
         "chunkSize": "Velikost bloku"
-      },
-      "overview": {
-        "title": "Přehled aktivity",
-        "error": "Nepodařilo se načíst data o aktivitě",
-        "timeRange": {
-          "24h": "Den",
-          "7d": "Týden",
-          "30d": "Měsíc",
-          "12m": "Rok"
-        },
-        "audio": {
-          "title": "Poslechy",
-          "description": "Aktivita streamování audia",
-          "plays": "Přehrání",
-          "uniqueUsers": "Unikátní uživatelé",
-          "uniqueTracks": "Unikátní nahrávky",
-          "topUsers": "Nejaktivnější uživatelé",
-          "track": "nahrávka",
-          "tracks": "nahrávek"
-        },
-        "users": {
-          "title": "Aktivita uživatelů",
-          "description": "Přihlášení a registrace",
-          "logins": "Přihlášení",
-          "activeUsers": "Aktivní uživatelé",
-          "newSignups": "Nové registrace",
-          "signups": "Registrace"
-        },
-        "security": {
-          "title": "Bezpečnostní události",
-          "description": "Bezpečnostní aktivita",
-          "failedLogins": "Neúspěšná přihlášení",
-          "accessDenied": "Odepřený přístup",
-          "adminActions": "Admin akce"
-        }
       }
     },
     "clientErrors": {

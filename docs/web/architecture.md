@@ -332,7 +332,6 @@ call it. Endpoints not listed above:
 | POST | `/api/web-update-events` | Web update banner events |
 | POST | `/api/csp-report/client-error` | Client error reports from the error boundary |
 | GET | `/api/admin/catalog-sync` | Latest catalog sync state (POST runs a sync) |
-| GET | `/api/admin/audit/analytics` | Activity analytics for charts |
 | GET | `/api/admin/client-errors` | Client error list |
 | GET | `/api/admin/dashboard/stats` | Dashboard statistics |
 | GET | `/api/admin/corrections` | Correction across the catalog with who did what: every recording's progress, each person's latest activity and recent pace (work in archived checks included), whose first pass waits for a second person, and the oldest disputed spans |

@@ -1272,41 +1272,6 @@
         "totalDuration": "Duration",
         "byteRange": "Byte range",
         "chunkSize": "Chunk size"
-      },
-      "overview": {
-        "title": "Activity Overview",
-        "error": "Failed to load activity data",
-        "timeRange": {
-          "24h": "Day",
-          "7d": "Week",
-          "30d": "Month",
-          "12m": "Year"
-        },
-        "audio": {
-          "title": "Audio Engagement",
-          "description": "Audio streaming activity",
-          "plays": "Plays",
-          "uniqueUsers": "Unique Users",
-          "uniqueTracks": "Unique Tracks",
-          "topUsers": "Top Users",
-          "track": "track",
-          "tracks": "tracks"
-        },
-        "users": {
-          "title": "User Activity",
-          "description": "Login and signup activity",
-          "logins": "Logins",
-          "activeUsers": "Active Users",
-          "newSignups": "New Signups",
-          "signups": "Signups"
-        },
-        "security": {
-          "title": "Security Events",
-          "description": "Security-related activity",
-          "failedLogins": "Failed Logins",
-          "accessDenied": "Access Denied",
-          "adminActions": "Admin Actions"
-        }
       }
     },
     "clientErrors": {
