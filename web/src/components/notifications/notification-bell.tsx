@@ -151,7 +151,6 @@ export function NotificationBell() {
   const prevIsDesktopRef = useRef(isDesktop);
   useEffect(() => {
     if (prevIsDesktopRef.current !== isDesktop && open) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional: close portal on viewport change
       setOpen(false);
     }
     prevIsDesktopRef.current = isDesktop;

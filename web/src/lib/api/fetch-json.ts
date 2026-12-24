@@ -77,12 +77,14 @@ export function redirectToSignIn(): void {
   const { pathname, search } = window.location;
   // Avoid callback recursion on auth pages.
   if (pathname.startsWith("/auth/")) {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full page load drops the expired session's data
     window.location.assign("/auth/signin");
     return;
   }
 
   const callbackUrl = `${pathname}${search}`;
   const params = new URLSearchParams({ callbackUrl });
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full page load drops the expired session's data
   window.location.assign(`/auth/signin?${params.toString()}`);
 }
 

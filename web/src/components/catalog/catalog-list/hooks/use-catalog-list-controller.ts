@@ -231,6 +231,7 @@ export function useCatalogListController({
 
   const [isHydrated, setIsHydrated] = useState(false);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional: tracking hydration state
     setIsHydrated(true);
   }, []);
 
@@ -359,6 +360,7 @@ export function useCatalogListController({
 
   useEffect(() => {
     if (typeof data?.canSeeUnreleased === "boolean") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional: keep the last known permissions while other data loads
       setCanSeeUnreleased(data.canSeeUnreleased);
     }
     if (typeof data?.canManageAccess === "boolean") {
@@ -386,6 +388,7 @@ export function useCatalogListController({
 
   useEffect(() => {
     if (isDesktop && searchOverlayOpen) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional: moving to desktop closes the mobile-only overlay
       setSearchOverlayOpen(false);
     }
   }, [isDesktop, searchOverlayOpen]);

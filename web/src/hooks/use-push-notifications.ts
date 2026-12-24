@@ -56,11 +56,7 @@ export function usePushNotifications(): UsePushNotificationsResult {
 
   // Check current state on mount
   useEffect(() => {
-    if (!isSupported) {
-      setPermission("unsupported");
-      setIsLoading(false);
-      return;
-    }
+    if (!isSupported) return;
 
     const checkState = async () => {
       try {
@@ -166,10 +162,10 @@ export function usePushNotifications(): UsePushNotificationsResult {
   }, [isSupported]);
 
   return {
-    permission,
+    permission: isSupported ? permission : "unsupported",
     isSupported,
     isSubscribed,
-    isLoading,
+    isLoading: isSupported && isLoading,
     error,
     subscribe,
     unsubscribe,
