@@ -30,9 +30,11 @@ self-register.
    with a required role and optional permission extras. Delegated access managers
    can invite through the existing catalog-scoped endpoint within their role and
    extras limits. Both paths require an existing active `BESEDY_ARCHIVE_ID`.
-2. OAuth first signup requires both a `PENDING` portal admission and a `PENDING`
-   grant for that bound catalog. A standalone admission or a grant on another
-   source does not authorize signup.
+2. OAuth first signup requires an e-mail address the provider has verified, and
+   both a `PENDING` portal admission and a `PENDING` grant for that bound
+   catalog. A standalone admission or a grant on another source does not
+   authorize signup. The superadmin bootstrap and linking a provider account to
+   an existing user also need a verified address.
 3. A single transaction conditionally claims the admission, consumes only its
    bound grant, activates the pending user and creates that catalog access with
    the exact authorized role/extras. A competing revoke or claim fails closed;
@@ -185,8 +187,9 @@ must fall within `BESEDY_BASE_DIR` or any additional directories listed in
 
 Audit events are stored in `audit_log`. Admins can query logs in `/admin/audit`;
 non-superadmins see only their own logs. All auth, access, data, and content
-events are tracked. See `AuditAction` enum in `prisma/schema.prisma` for the
-complete list.
+events are tracked. A refused first sign-in is recorded as `LOGIN_FAILED` with
+the reason `not_authorized` or `email_not_verified`. See `AuditAction` enum in
+`prisma/schema.prisma` for the complete list.
 
 ---
 

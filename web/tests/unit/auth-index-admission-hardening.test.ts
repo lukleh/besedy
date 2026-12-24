@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   getGoogleOAuthConfig: vi.fn(() => null),
   fetchCimdClientMetadataResource: vi.fn(),
   logLogin: vi.fn(),
+  logLoginFailed: vi.fn(),
   logPortalAdmissionEvent: vi.fn(),
   mcp: vi.fn(() => ({ id: "mcpPlugin" })),
   cimd: vi.fn(() => ({ id: "cimdPlugin" })),
@@ -64,11 +65,13 @@ vi.mock("@/lib/auth/cimd-fetch", () => ({
 vi.mock("better-auth/api", () => {
   class APIError extends Error {
     code: string;
+    body?: { code?: string; message?: string };
 
-    constructor(code: string, options?: { message?: string }) {
+    constructor(code: string, options?: { code?: string; message?: string }) {
       super(options?.message ?? code);
       this.name = "APIError";
       this.code = code;
+      this.body = options;
     }
   }
 
@@ -98,6 +101,7 @@ vi.mock("@/lib/runtime-config", () => ({
 
 vi.mock("@/lib/audit/logger", () => ({
   logLogin: mocks.logLogin,
+  logLoginFailed: mocks.logLoginFailed,
   logPortalAdmissionEvent: mocks.logPortalAdmissionEvent,
 }));
 
@@ -179,6 +183,7 @@ describe("auth admission hardening", () => {
     });
     mocks.prisma.user.deleteMany.mockResolvedValue({ count: 1 });
     mocks.logLogin.mockResolvedValue(undefined);
+    mocks.logLoginFailed.mockResolvedValue(undefined);
     mocks.logPortalAdmissionEvent.mockResolvedValue(undefined);
 
     await import("@/lib/auth/index");
@@ -214,7 +219,7 @@ describe("auth admission hardening", () => {
     vi.resetModules();
     await import("@/lib/auth/index");
     const beforeHook = getUserCreateBeforeHook();
-    const user = { email: "Invited@Example.com" };
+    const user = { email: "Invited@Example.com", emailVerified: true };
 
     await expect(beforeHook(user)).resolves.toBeUndefined();
 
@@ -224,6 +229,63 @@ describe("auth admission hardening", () => {
       invitedById: "admin-1",
       invitedAt: new Date("2026-03-10T10:00:00.000Z"),
     });
+    expect(mocks.logLoginFailed).not.toHaveBeenCalled();
+  });
+
+  it("refuses and records a first sign-in without an invitation", async () => {
+    const run = getUserCreateBeforeHook()({
+      email: "Stranger@Example.com",
+      emailVerified: true,
+    });
+
+    await expect(run).rejects.toMatchObject({
+      // Better Auth redirects to the app only for errors with a code.
+      body: { code: "not_authorized", message: "not_authorized:stranger@example.com" },
+    });
+    expect(mocks.logLoginFailed).toHaveBeenCalledExactlyOnceWith("stranger@example.com", {
+      reason: "not_authorized",
+    });
+  });
+
+  it.each([false, undefined])(
+    "refuses an invited or superadmin address when emailVerified is %s",
+    async (emailVerified) => {
+      mocks.getSuperadminEmail.mockReturnValue("superadmin@example.com");
+      mocks.findPendingPortalAdmission.mockResolvedValue({
+        id: "portal-1",
+        admittedById: "admin-1",
+        admittedAt: new Date("2026-03-10T10:00:00.000Z"),
+      });
+      const beforeHook = getUserCreateBeforeHook();
+
+      for (const email of ["invited@example.com", "superadmin@example.com"]) {
+        const user = { email, emailVerified };
+        await expect(beforeHook(user)).rejects.toMatchObject({
+          message: `not_authorized:${email}`,
+        });
+        expect(user).not.toHaveProperty("isSuperadmin");
+        expect(mocks.logLoginFailed).toHaveBeenLastCalledWith(email, {
+          reason: "email_not_verified",
+        });
+      }
+    }
+  );
+
+  it("bootstraps the superadmin from a verified address", async () => {
+    mocks.getSuperadminEmail.mockReturnValue("superadmin@example.com");
+    const user = { email: "superadmin@example.com", emailVerified: true };
+
+    await expect(getUserCreateBeforeHook()(user)).resolves.toBeUndefined();
+    expect(user).toMatchObject({ status: "ACTIVE", isSuperadmin: true });
+  });
+
+  it("still refuses when the refusal cannot be recorded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.logLoginFailed.mockRejectedValue(new Error("database unavailable"));
+
+    await expect(
+      getUserCreateBeforeHook()({ email: "stranger@example.com", emailVerified: true })
+    ).rejects.toMatchObject({ message: "not_authorized:stranger@example.com" });
   });
 
   it("uses portal admission claim when creating the user", async () => {
@@ -294,6 +356,9 @@ describe("auth admission hardening", () => {
     });
     expect(mocks.prisma.user.deleteMany).toHaveBeenCalledWith({
       where: { id: "user-1", status: "PENDING" },
+    });
+    expect(mocks.logLoginFailed).toHaveBeenCalledExactlyOnceWith("invited@example.com", {
+      reason: "not_authorized",
     });
   });
 
