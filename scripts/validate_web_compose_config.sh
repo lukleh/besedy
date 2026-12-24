@@ -104,6 +104,14 @@ case "$jobs_api_host" in
     ;;
 esac
 
+# Tests have their own search stand-in (rag-mock). The shared ColBERT service
+# also answers production queries, so a stale test env file must not reach it.
+if [[ "$mode" == test && "$changes_resources" == true ]]; then
+  rag_url="$(jq -r '.services.web.environment.RAG_COLBERT_URL // empty' <<<"$config")"
+  [[ "$rag_url" != *//besedy-colbert[:/]* ]] \
+    || fail "web RAG_COLBERT_URL '$rag_url' names the shared ColBERT service; use http://rag-mock:18192/query"
+fi
+
 invalid_container_names="$(
   jq -r --arg project "$expected_project" '
     .services

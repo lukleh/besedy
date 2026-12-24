@@ -11,6 +11,7 @@ represented by placeholder tests in this extras-free unit suite.
 
 from __future__ import annotations
 
+import argparse
 import ast
 import importlib.util
 import sys
@@ -21,18 +22,37 @@ import yaml
 
 
 @pytest.fixture(scope="module")
-def load_vad_config():
-    """Exercise the actual pure loader without importing NeMo's GPU stack."""
+def nemo_functions():
+    """Load the workflow's pure helpers without importing NeMo's GPU stack."""
     path = Path(__file__).resolve().parents[1] / "besedy/workflows/transcribe_nemo.py"
     tree = ast.parse(path.read_text())
-    function = next(
-        node
-        for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name == "_load_vad_config"
-    )
-    namespace = {"Path": Path, "yaml": yaml}
-    exec(compile(ast.Module(body=[function], type_ignores=[]), str(path), "exec"), namespace)
-    return namespace["_load_vad_config"]
+    names = {"_load_vad_config", "_is_hidden", "collect_audio_files"}
+    functions: list[ast.stmt] = [
+        node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names
+    ]
+    namespace = {"Path": Path, "argparse": argparse, "yaml": yaml}
+    exec(compile(ast.Module(body=functions, type_ignores=[]), str(path), "exec"), namespace)
+    return namespace
+
+
+@pytest.fixture(scope="module")
+def load_vad_config(nemo_functions):
+    return nemo_functions["_load_vad_config"]
+
+
+@pytest.fixture(scope="module")
+def is_hidden(nemo_functions):
+    return nemo_functions["_is_hidden"]
+
+
+@pytest.fixture(scope="module")
+def collect_audio_files(nemo_functions):
+    def collect(audio, audio_dir):
+        return nemo_functions["collect_audio_files"](
+            argparse.Namespace(audio=audio, audio_dir=audio_dir)
+        )
+
+    return collect
 
 
 class TestLoadVadConfig:
@@ -69,205 +89,107 @@ class TestLoadVadConfig:
 
 
 class TestIsHidden:
-    """Tests for hidden path detection.
+    """Tests for hidden path detection."""
 
-    These tests don't require NeMo imports.
-    """
-
-    def _is_hidden(self, path: Path) -> bool:
-        """Check if path contains hidden components."""
-        return any(part.startswith(".") for part in path.parts if part not in ("/", ""))
-
-    def test_hidden_file_detected(self):
+    def test_hidden_file_detected(self, is_hidden):
         """Test hidden file is detected."""
-        assert self._is_hidden(Path("/path/to/.hidden_file.wav")) is True
+        assert is_hidden(Path("/path/to/.hidden_file.wav")) is True
 
-    def test_hidden_directory_detected(self):
+    def test_hidden_directory_detected(self, is_hidden):
         """Test hidden directory in path is detected."""
-        assert self._is_hidden(Path("/path/.hidden_dir/file.wav")) is True
+        assert is_hidden(Path("/path/.hidden_dir/file.wav")) is True
 
-    def test_normal_path_not_hidden(self):
+    def test_normal_path_not_hidden(self, is_hidden):
         """Test normal path is not detected as hidden."""
-        assert self._is_hidden(Path("/path/to/normal_file.wav")) is False
+        assert is_hidden(Path("/path/to/normal_file.wav")) is False
 
-    def test_root_path_not_hidden(self):
+    def test_root_path_not_hidden(self, is_hidden):
         """Test root path is not detected as hidden."""
-        assert self._is_hidden(Path("/file.wav")) is False
+        assert is_hidden(Path("/file.wav")) is False
 
-    def test_relative_hidden_path(self):
+    def test_relative_hidden_path(self, is_hidden):
         """Test relative hidden path."""
-        assert self._is_hidden(Path(".hidden/file.wav")) is True
+        assert is_hidden(Path(".hidden/file.wav")) is True
 
-    def test_dot_in_filename_not_hidden(self):
+    def test_dot_in_filename_not_hidden(self, is_hidden):
         """Test that dots in filenames (not at start) aren't hidden."""
-        assert self._is_hidden(Path("/path/to/file.name.wav")) is False
+        assert is_hidden(Path("/path/to/file.name.wav")) is False
 
 
-class TestCollectAudioFilesLogic:
-    """Tests for audio file collection logic.
+class TestCollectAudioFiles:
+    """Tests for audio file collection."""
 
-    These test the patterns without importing the actual module.
-    """
-
-    def _collect_audio_files(self, audio_list, audio_dir):
-        """Replicate collect_audio_files logic for testing."""
-
-        def _is_hidden(path):
-            return any(part.startswith(".") for part in path.parts if part not in ("/", ""))
-
-        candidates = []
-        if audio_list:
-            candidates.extend(audio_list)
-        if audio_dir and audio_dir.exists():
-            candidates.extend(audio_dir.rglob("*.wav"))
-
-        unique_files = sorted(
-            {
-                resolved
-                for path in candidates
-                if path.exists()
-                and path.is_file()
-                and path.suffix.lower() == ".wav"
-                and not _is_hidden(path)
-                and not _is_hidden(resolved := path.resolve())
-            }
-        )
-
-        if not unique_files:
-            raise ValueError("No audio files found")
-
-        return unique_files
-
-    def test_collect_from_list(self, tmp_path):
+    def test_collect_from_list(self, tmp_path, collect_audio_files):
         """Test collecting files from list."""
         audio_file = tmp_path / "test.wav"
         audio_file.touch()
 
-        result = self._collect_audio_files([audio_file], None)
+        result = collect_audio_files([audio_file], None)
         assert len(result) == 1
         assert result[0] == audio_file.resolve()
 
-    def test_collect_from_directory(self, tmp_path):
+    def test_collect_from_directory(self, tmp_path, collect_audio_files):
         """Test collecting files from directory."""
         (tmp_path / "audio1.wav").touch()
         (tmp_path / "audio2.wav").touch()
         (tmp_path / "subdir").mkdir()
         (tmp_path / "subdir" / "audio3.wav").touch()
 
-        result = self._collect_audio_files(None, tmp_path)
+        result = collect_audio_files(None, tmp_path)
         assert len(result) == 3
 
-    def test_hidden_files_excluded(self, tmp_path):
+    def test_hidden_files_excluded(self, tmp_path, collect_audio_files):
         """Test that hidden files are excluded."""
         (tmp_path / "visible.wav").touch()
         (tmp_path / ".hidden.wav").touch()
         (tmp_path / ".hidden_dir").mkdir()
         (tmp_path / ".hidden_dir" / "audio.wav").touch()
 
-        result = self._collect_audio_files(None, tmp_path)
+        result = collect_audio_files(None, tmp_path)
         assert len(result) == 1
         assert result[0].name == "visible.wav"
 
-    def test_empty_collection_raises(self, tmp_path):
+    def test_empty_collection_raises(self, tmp_path, collect_audio_files):
         """Test that empty collection raises ValueError."""
         with pytest.raises(ValueError, match="No audio files found"):
-            self._collect_audio_files(None, tmp_path)
+            collect_audio_files(None, tmp_path)
 
-    def test_nonexistent_files_filtered(self, tmp_path):
+    def test_nonexistent_files_filtered(self, tmp_path, collect_audio_files):
         """Test that nonexistent files are filtered out."""
         existing = tmp_path / "exists.wav"
         existing.touch()
         nonexistent = tmp_path / "missing.wav"
 
-        result = self._collect_audio_files([existing, nonexistent], None)
+        result = collect_audio_files([existing, nonexistent], None)
         assert len(result) == 1
 
-    def test_duplicates_removed(self, tmp_path):
+    def test_duplicates_removed(self, tmp_path, collect_audio_files):
         """Test that duplicate paths are removed."""
         audio_file = tmp_path / "test.wav"
         audio_file.touch()
 
-        result = self._collect_audio_files([audio_file, audio_file, audio_file], None)
+        result = collect_audio_files([audio_file, audio_file, audio_file], None)
         assert len(result) == 1
 
-    def test_results_sorted(self, tmp_path):
+    def test_results_sorted(self, tmp_path, collect_audio_files):
         """Test that results are sorted."""
         (tmp_path / "z_audio.wav").touch()
         (tmp_path / "a_audio.wav").touch()
         (tmp_path / "m_audio.wav").touch()
 
-        result = self._collect_audio_files(None, tmp_path)
+        result = collect_audio_files(None, tmp_path)
         names = [p.name for p in result]
         assert names == sorted(names)
 
-    def test_non_wav_files_excluded(self, tmp_path):
+    def test_non_wav_files_excluded(self, tmp_path, collect_audio_files):
         """Test that non-WAV files are excluded."""
         (tmp_path / "audio.wav").touch()
         (tmp_path / "audio.mp3").touch()
         (tmp_path / "audio.txt").touch()
 
-        result = self._collect_audio_files(None, tmp_path)
+        result = collect_audio_files(None, tmp_path)
         assert len(result) == 1
         assert result[0].suffix == ".wav"
-
-
-class TestArgumentParsingPatterns:
-    """Tests for argument parsing patterns.
-
-    Uses argparse directly to test argument specifications.
-    """
-
-    def test_basic_argument_parsing(self):
-        """Test basic argument structure."""
-        import argparse
-
-        parser = argparse.ArgumentParser()
-        parser.add_argument("--audio", type=Path, nargs="+")
-        parser.add_argument("--audio-dir", type=Path)
-        parser.add_argument("--source-lang", type=str, default="cs")
-        parser.add_argument("--target-lang", type=str, default="cs")
-        parser.add_argument("--batch-size", type=int, default=1)
-        parser.add_argument("--chunk-length", type=float, default=30.0)
-        parser.add_argument("--device", type=str, default="auto")
-        parser.add_argument("--output-dir", type=Path, default=None)
-        parser.add_argument("--verbose", action="store_true")
-
-        args = parser.parse_args(["--audio", "/path/to/audio.wav"])
-        assert args.audio == [Path("/path/to/audio.wav")]
-        assert args.source_lang == "cs"
-        assert args.target_lang == "cs"
-
-    def test_multiple_audio_files(self):
-        """Test multiple audio files."""
-        import argparse
-
-        parser = argparse.ArgumentParser()
-        parser.add_argument("--audio", type=Path, nargs="+")
-
-        args = parser.parse_args(["--audio", "a.wav", "b.wav", "c.wav"])
-        assert len(args.audio) == 3
-
-    def test_language_options(self):
-        """Test language specification."""
-        import argparse
-
-        parser = argparse.ArgumentParser()
-        parser.add_argument("--audio", type=Path, nargs="+")
-        parser.add_argument("--source-lang", type=str, default="cs")
-        parser.add_argument("--target-lang", type=str, default="cs")
-
-        args = parser.parse_args(
-            [
-                "--audio",
-                "test.wav",
-                "--source-lang",
-                "en",
-                "--target-lang",
-                "de",
-            ]
-        )
-        assert args.source_lang == "en"
-        assert args.target_lang == "de"
 
 
 class TestChunkingDefaults:

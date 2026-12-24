@@ -40,19 +40,6 @@ async function getUnreadBadgeCount(page: Page): Promise<number> {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-async function expectPushCapabilityState(page: Page): Promise<"toggle" | "unavailable"> {
-  const toggle = page.locator("#push-toggle");
-  if (await toggle.count()) {
-    await expect(toggle).toBeVisible({ timeout: 5000 });
-    return "toggle";
-  }
-
-  await expect(page.getByText(PUSH_UNAVAILABLE_LABEL).first()).toBeVisible({
-    timeout: 5000,
-  });
-  return "unavailable";
-}
-
 interface EventListItem {
   id: number;
   title: string | null;
@@ -107,11 +94,11 @@ test.describe("Notifications", () => {
     });
 
     test("shows empty state when no notifications", async ({ page }) => {
-      // Event publishing fans notifications out to every catalog-access
-      // user, including the viewer role. Earlier tests in the run may have
-      // released an event, so scrub the viewer's notifications first.
-      await clearEventNotificationsForRole("reader");
-      await loginAs(page, "reader");
+      // Releasing an event notifies everybody with a catalog grant, and other
+      // tests release events at the same time. The admin holds no grant, so
+      // nothing new arrives once the seeded notifications are gone.
+      await clearEventNotificationsForRole("admin");
+      await loginAs(page, "admin");
       await waitForPageReady(page);
 
       // Click bell
@@ -232,6 +219,7 @@ test.describe("Notifications", () => {
       const firstEvent = TEST_EVENTS[0].title;
       const notificationLink = page.getByRole("link", { name: new RegExp(firstEvent) });
       await notificationLink.click();
+      await expect(page).toHaveURL(/\/event\/\d+/);
 
       // Navigate back
       await page.goBack();
@@ -255,17 +243,17 @@ test.describe("Notifications", () => {
       await expect(pageTitle).toBeVisible({ timeout: 10000 });
     });
 
-    test("shows push notification toggle", async ({ page }) => {
+    // The test stack has no VAPID keys, so the page must say that push is not
+    // available instead of offering a switch that cannot work. Subscribing for
+    // real needs a push service, which the test browsers do not have.
+    test("says when push notifications are not available", async ({ page }) => {
       await loginAs(page, "reader");
       await page.goto("/settings");
       await waitForPageReady(page);
 
-      // Push notifications section should be visible
-      const pushSection = page.getByText(PUSH_NOTIFICATIONS_LABEL).first();
-      await expect(pushSection).toBeVisible({ timeout: 10000 });
-
-      // Depending on browser permission/capabilities we get a switch or unavailable state
-      await expectPushCapabilityState(page);
+      await expect(page.getByText(PUSH_NOTIFICATIONS_LABEL).first()).toBeVisible();
+      await expect(page.getByText(PUSH_UNAVAILABLE_LABEL).first()).toBeVisible();
+      await expect(page.locator("#push-toggle")).toHaveCount(0);
     });
 
     test("shows about section", async ({ page }) => {
@@ -290,61 +278,6 @@ test.describe("Notifications", () => {
 
       // Should navigate to catalog
       await expect(page).toHaveURL(/\/catalog/);
-    });
-
-    test("toggle shows permission state when clicked", async ({ page }) => {
-      await loginAs(page, "reader");
-      await page.goto("/settings");
-      await waitForPageReady(page);
-
-      const capabilityState = await expectPushCapabilityState(page);
-      if (capabilityState === "unavailable") {
-        return;
-      }
-
-      const toggle = page.locator("#push-toggle");
-
-      // Click the toggle - in test environment, this should trigger permission check
-      // The exact behavior depends on browser permissions, but we can check for state change
-      await toggle.click();
-
-      // Should either show a toast (for success/error) or update the toggle state
-      // Wait a moment for async operation
-      await page.waitForTimeout(1000);
-
-      // The toggle should still be in a valid state (not broken)
-      await expect(toggle).toBeVisible({ timeout: 5000 });
-    });
-  });
-
-  test.describe("Push Notification Subscription", () => {
-    /**
-     * Note: Full push notification testing requires browser permission handling
-     * which is complex in E2E tests. These tests verify the UI flow works correctly.
-     */
-
-    test("shows a valid capability state", async ({ page }) => {
-      await loginAs(page, "reader");
-      await page.goto("/settings");
-      await waitForPageReady(page);
-
-      await expectPushCapabilityState(page);
-    });
-
-    test("toggle remains stable after click when available", async ({ page }) => {
-      await loginAs(page, "reader");
-      await page.goto("/settings");
-      await waitForPageReady(page);
-
-      const capabilityState = await expectPushCapabilityState(page);
-      if (capabilityState === "unavailable") {
-        return;
-      }
-
-      const toggle = page.locator("#push-toggle");
-      await toggle.click();
-      await page.waitForTimeout(1000);
-      await expect(toggle).toBeVisible({ timeout: 5000 });
     });
   });
 });

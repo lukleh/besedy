@@ -10,15 +10,21 @@
 import { test, expect } from './helpers/base-test';
 import type { APIRequestContext } from '@playwright/test';
 import type { AudioCacheMeta } from '../../src/lib/offline/audio-cache-format';
-import { loginAs } from './helpers/auth';
+import { createUser, deleteUser, loginAs, loginAsEmail } from './helpers/auth';
 import {
   URLS,
   FIRST_RECORDING,
+  LONG_RECORDING,
   TEST_AUDIO_FILES,
   TEST_CATALOG_ID,
   TEST_EVENTS,
 } from './helpers/fixtures';
-import { isAudioResponse, waitForPageReady } from './helpers/navigation';
+import {
+  dragPlaybackTo,
+  expectPlaybackAdvances,
+  isAudioResponse,
+  waitForPageReady,
+} from './helpers/navigation';
 import {
   clearOfflineStorage,
   downloadButton,
@@ -556,6 +562,47 @@ test.describe('Offline Mode', () => {
           { timeout: 15_000 },
         )
         .toBe(10);
+    });
+
+    test('a long recording seeks offline and shows its transcript', { tag: '@smoke' }, async ({
+      page,
+      context,
+      browserName,
+    }) => {
+      skipOfflineNavigationOnWebKit(browserName);
+      // Only accounts that may keep a transcript get it with the download.
+      const reader = await createUser('reader', ['download_transcripts']);
+      try {
+        await loginAsEmail(page, reader);
+        await page.goto(URLS.recording(LONG_RECORDING.hash));
+        await waitForPageReady(page);
+        await waitForServiceWorker(page);
+        await downloadCurrentRecording(page);
+        await waitForDownloadsShell(page);
+
+        await setOffline(context, true);
+        await page.getByTestId('offline-indicator').click();
+        const card = page.getByTestId(`download-card-${LONG_RECORDING.hash}`);
+        await card.getByRole('link', { name: /open|otevřít/i }).click();
+        await expect(
+          page.getByText('Dobrý den, vítejte u dnešního rozhovoru.').first(),
+        ).toBeVisible({ timeout: 15_000 });
+
+        await expect(page.locator('audio')).toHaveAttribute('src', /[?&]local=1(?:&|$)/);
+        await page.getByTestId('audio-play-button').click();
+        await expectPlaybackAdvances(page);
+        // One seek leaves the first download chunk, the other returns to it.
+        await dragPlaybackTo(page, 0.9);
+        await expectPlaybackAdvances(page);
+        await dragPlaybackTo(page, 0.05);
+        await expectPlaybackAdvances(page);
+
+        // Downloads checks that every piece is still there before saying so.
+        await page.goto('/downloads');
+        await expect(card).toHaveAttribute('data-status', 'complete', { timeout: 15_000 });
+      } finally {
+        await deleteUser(reader);
+      }
     });
 
     test('an offline navigation keeps its URL and explains what is unavailable', async ({

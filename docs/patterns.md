@@ -179,7 +179,6 @@ the same behavior in different words.
 | Marker | When to Use |
 |--------|-------------|
 | `@pytest.mark.integration` | Requires external tools (ffmpeg, etc.) |
-| `@pytest.mark.gpu` | Requires CUDA GPU |
 | `@pytest.mark.slow` | Takes > 30 seconds |
 | `@pytest.mark.e2e` | End-to-end pipeline tests |
 
@@ -204,14 +203,19 @@ by scripts in `web/tests/e2e/scripts/generate-*.ts`.
 ### E2E Auth Helpers
 
 E2E tests create signed sessions directly against the test database and set the
-session cookie in Playwright. No mock-auth UI.
+session cookie in Playwright.
 
 `await loginAs(page, "curator")  // uses helpers/auth.ts`
+
+Only a test about signing in itself uses `signInWithMockOAuth(page, email)`, from
+an open sign-in page: `invitation-sign-in.spec.ts` and `mcp.spec.ts`.
 
 Seeded test users: see `web/prisma/test-data.ts` and
 `web/tests/e2e/helpers/auth.ts`. Accounts: superadmin, admin, one per
 catalog role (catalog_admin, curator, host, corrector, reader, listener),
 downloader (reader + download_audio), noaccess, pending, blocked.
+A test that changes what belongs to one person, such as listening progress,
+makes its own user with `createUser` and removes it with `deleteUser`.
 
 ### Assertion Patterns
 

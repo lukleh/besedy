@@ -92,6 +92,9 @@ The JSON also distinguishes required headers from nonblank cells. The web image
 uses a small runtime copy in `src/lib/catalog-sync/csv-contract.ts`, checked against
 the canonical rules by the same contract suite; Python tests check the rules against
 actual writer output.
+`web/scripts/pipeline-output-smoke.ts` goes further: CI runs the pipeline with fake
+backends, syncs its CSVs into PostgreSQL and opens the transcripts and playback files
+they lead to.
 
 Sync rejects CSV parsing errors, blank or duplicate column names, and sources
 missing any current writer header, including `added_at`, `Hash Algorithm` in
@@ -313,8 +316,9 @@ Development and the E2E test stack connect as the database superuser. CI's
 migration job (`correction-integration` in `.github/workflows/ci.yml`) creates
 both roles with `web/init-db-users.sh`, applies the migrations as
 `besedy_migrator`, applies the same `besedy_app` grants as `just prod-migrate`
-(including the `audit_log` DELETE revoke) and runs the correction smoke check
-as `besedy_app`, so a privilege problem fails there rather than at deploy.
+(including the `audit_log` DELETE revoke) and runs the correction, catalog sync
+and ingest completion checks as `besedy_app`, so a privilege problem fails there
+rather than at deploy.
 
 ### Safety Rules
 

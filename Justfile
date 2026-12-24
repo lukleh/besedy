@@ -688,6 +688,26 @@ prod-apply:
 prod-deploy:
     just prod-build
     just prod-apply
+    just _prod-check-deployed "$(git rev-parse HEAD)"
+
+# Read-only: the public address first, then the services behind it
+# (docs/web/operations.md#live-site-check).
+# Check that the live production site works, optionally at <commit>
+prod-check *commit:
+    bash scripts/check_live_site.sh --host "$@"
+
+# Last step of a deploy or rollback, never inside prod-apply: a failure there
+# would leave the jobs services of a coordinated deploy stopped.
+_prod-check-deployed commit done="The deploy itself has completed and nothing was rolled back.":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just prod-check "$1" && exit 0
+    {
+        echo
+        echo "LIVE SITE CHECK FAILED. $2"
+        echo "Fix the FAIL lines above, then run: just prod-check $1"
+    } >&2
+    exit 1
 
 # Both migrations and restores must exclude submissions racing the first check.
 _prod-quiesce:
@@ -720,6 +740,7 @@ prod-deploy-with-jobs:
     just prod-build
     just jobs-prod-build
     just _prod-apply-with-jobs
+    just _prod-check-deployed "$(git rev-parse HEAD)"
 
 # Create and validate an immediate production database backup. This uses the
 # same credentials and host-mounted backup directory as the scheduled service.
@@ -823,6 +844,7 @@ _prod-rollback commit backup:
     BESEDY_JOBS_IMAGE="besedy-jobs:$commit" just jobs-prod-start
     BESEDY_JOBS_IMAGE="besedy-jobs:$commit" just jobs-prod-deploy
     echo "Rollback complete. Verify web, jobs, and permissions before reopening maintenance."
+    just _prod-check-deployed "$commit" "The rollback itself has completed."
 
 # Remove old production web/jobs image tags, keeping the newest <keep> deployed commits (asks first)
 prod-prune-images keep="5":
@@ -1085,13 +1107,11 @@ mcp-smoke:
       source_config="$repo_root/web/${source_config#./}"
     fi
     fixture_dir="$repo_root/web/tests/e2e/mcp-fixtures"
-    rag_mock="$repo_root/web/tests/e2e/rag-mock/server.mjs"
     export BESEDY_WEB_COMPOSE_INSTANCE="test-mcp-$(date -u +%Y%m%d%H%M%S)-$$"
     export BESEDY_WEB_ALLOW_TEST_OVERRIDES=1
     export WEB_PORT=127.0.0.1:0
     export DB_PORT=127.0.0.1:0
     runtime_dir="$repo_root/web/.playwright-mcp/$BESEDY_WEB_COMPOSE_INSTANCE"
-    rag_container="besedy-mcp-rag-${RANDOM}-$$"
     cleanup() {
       local status=$?
       # The stack and its logs are gone after the teardown below, so show them
@@ -1099,9 +1119,7 @@ mcp-smoke:
       if [[ $status -ne 0 ]]; then
         echo "MCP smoke failed (exit $status); last MCP test stack logs:" >&2
         (cd "$repo_root/web" && bash ../scripts/run_web_compose.sh test logs --no-color --tail 200) >&2 || true
-        docker logs --tail 50 "$rag_container" >&2 || true
       fi
-      docker rm -f "$rag_container" > /dev/null 2>&1 || true
       (cd "$repo_root/web" && bash ../scripts/run_web_compose.sh test down -v --rmi local) > /dev/null 2>&1 || true
       rm -rf "$runtime_dir"
     }
@@ -1118,12 +1136,10 @@ mcp-smoke:
     trap cleanup EXIT
     mkdir -p "$runtime_dir"
     install -m 0644 "$source_config" "$runtime_dir/besedy.docker.toml"
-    chmod a+r "$rag_mock"
     chmod -R a+rX "$fixture_dir"
     export CONFIG_FILE="$runtime_dir/besedy.docker.toml"
     export TEXT_DATA_DIR="$fixture_dir"
     export BESEDY_MCP_ENABLED=true
-    export RAG_COLBERT_URL="http://$rag_container:18192/query"
     export RAG_COLBERT_INDEX_DIR=
     just test-up
     mcp_web_port="$(resolve_mcp_port web 3000)"
@@ -1132,25 +1148,6 @@ mcp-smoke:
     export AUTH_URL="http://127.0.0.1:$mcp_web_port"
     export NEXT_PUBLIC_APP_URL="$AUTH_URL"
     export AUTH_DEV_TRUSTED_ORIGINS="$AUTH_URL,http://localhost:$mcp_web_port"
-    docker run -d \
-      --name "$rag_container" \
-      --network "${BESEDY_INTERNAL_NETWORK:-besedy-internal}" \
-      --mount "type=bind,source=$rag_mock,target=/mock/server.mjs,readonly" \
-      node:24-alpine node /mock/server.mjs > /dev/null
-    rag_ready=false
-    for _ in {1..30}; do
-      if docker exec "$rag_container" node -e \
-        "fetch('http://127.0.0.1:18192/health').then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"; then
-        rag_ready=true
-        break
-      fi
-      sleep 0.1
-    done
-    if [[ "$rag_ready" != true ]]; then
-      echo "MCP RAG mock did not become ready" >&2
-      docker logs "$rag_container" >&2 || true
-      exit 1
-    fi
     just test-rebuild
     export PLAYWRIGHT_BASE_URL="$AUTH_URL"
     export PLAYWRIGHT_DATABASE_URL="postgresql://besedy_test:besedy_test@127.0.0.1:${mcp_db_port}/besedy_test"

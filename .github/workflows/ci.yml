@@ -40,17 +40,17 @@ jobs:
       # before importing packages supplied by an extra.
       - run: >-
           uv run pytest
-          -m "not integration and not external and not gpu and not slow and not e2e and not optional_dependency"
+          -m "not integration and not external and not slow and not e2e and not optional_dependency"
           -q
-      # catalog create -> run-pipeline on generated audio with real ffmpeg; only
-      # the backend containers are faked. Marked integration (it needs ffmpeg),
-      # so it is selected by path here instead of by the filter above. The test
-      # skips without ffmpeg, so fail the step first if ffmpeg is missing.
-      - name: Pipeline end to end
+      # Everything that needs ffmpeg but no optional extra or outside data,
+      # including catalog create -> run-pipeline with only the backend
+      # containers faked. These tests skip without ffmpeg, so fail first if it
+      # is missing. The jobs tests have their own job below.
+      - name: Pipeline end to end and ffmpeg integration
         run: |
           ffmpeg -version >/dev/null
           ffprobe -version >/dev/null
-          uv run pytest tests/test_pipeline_end_to_end.py -q
+          uv run pytest tests -m "(integration or e2e) and not jobs and not external and not slow and not optional_dependency" -q
       # orjson is locked only as a dependency of prefect (the jobs extra). The
       # three ignored advisories (published 2026-12-10) have no fixed release:
       # they list the newest version, 3.13.0, as affected, and 3.13.0 adds a
@@ -194,12 +194,13 @@ jobs:
           key: ${{ steps.next-cache.outputs.cache-primary-key }}
 
   # The main ruleset requires this check name and no other web check, so it
-  # stays and gates every web job, including the build and the correction
-  # integration run. It also gates the Python 3.11 syntax and Compose render
-  # jobs, which the ruleset does not name either. It passes only when all of
-  # them succeeded, and names each one that did not. It runs even when the
-  # run was cancelled: GitHub counts a skipped required check as passing, so
-  # skipping here would let a cancelled run's PR merge without these checks.
+  # stays and gates every web job, including the build, the browser tests and
+  # the correction integration run. It also gates the Python 3.11 syntax and
+  # Compose render jobs, which the ruleset does not name either. It passes only
+  # when all of them succeeded, and names each one that did not. It runs even
+  # when the run was cancelled: GitHub counts a skipped required check as
+  # passing, so skipping here would let a cancelled run's PR merge without
+  # these checks.
   web:
     name: Web type-check + lint + unit
     if: always()
@@ -211,16 +212,51 @@ jobs:
       - correction-integration
       - python-311-syntax
       - compose-render
+      - e2e-needed
+      - e2e
     runs-on: ubuntu-latest
     steps:
       - name: Require every gated job to succeed
         env:
           NEEDS: ${{ toJSON(needs) }}
+        # The browser tests may be skipped, but only when e2e-needed said so.
         run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          needs="$(jq 'if .["e2e-needed"].outputs.run == "false" then del(.e2e) else . end' <<<"$NEEDS")"
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$needs"
           jq -r 'to_entries[] | select(.value.result != "success")
-            | "::error title=\(.key) \(.value.result)::The \(.key) job finished as \(.value.result)"' <<<"$NEEDS"
-          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null
+            | "::error title=\(.key) \(.value.result)::The \(.key) job finished as \(.value.result)"' <<<"$needs"
+          jq -e 'all(.[]; .result == "success")' <<<"$needs" >/dev/null
+
+  # The browser tests build the production image and take several minutes, so
+  # they run only for pull requests that change what the web app is built from
+  # or how its test stack runs. main gets them every night.
+  e2e-needed:
+    name: Decide whether the browser tests run
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A pull request run checks out its merge commit; the first parent is
+          # main, so the difference is exactly what the pull request changes.
+          fetch-depth: 2
+      - id: decide
+        run: |
+          run=false
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            changed="$(git diff --name-only HEAD^1 HEAD)"
+            if grep -v '\.md$' <<<"$changed" | grep -qE '^(web/|contracts/|\.github/|Justfile$|scripts/(.*web.*|docker_network|check_live_site)\.sh$)'; then
+              run=true
+            fi
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+  e2e:
+    name: E2E
+    needs: e2e-needed
+    if: needs.e2e-needed.outputs.run == 'true'
+    uses: ./.github/workflows/e2e-nightly.yml
 
   correction-integration:
     name: Migrations + transcript correction integration
@@ -326,6 +362,10 @@ jobs:
         run: npm run test:catalog-sync-smoke
         env:
           DATABASE_URL: postgresql://besedy_app:app@localhost:5432/besedy_correction_ci
+      - name: Ingest completion and removal check as besedy_app
+        run: npm run test:ingest-complete-smoke
+        env:
+          DATABASE_URL: postgresql://besedy_app:app@localhost:5432/besedy_correction_ci
       # Keep the upgrade fixture separate from the fully migrated smoke DB:
       # each refusal case must start before the audit invariant exists.
       - name: Prepare the canonical audit upgrade database
@@ -347,6 +387,26 @@ jobs:
         run: npx vitest run tests/unit/audit-postgres.test.ts --project=node
         env:
           BESEDY_AUDIT_MIGRATION_TEST_DATABASE_URL: postgresql://besedy_migrator:migrator@localhost:5432/besedy_audit_migration_test
+      # The web app reads what the pipeline really wrote: one pipeline test runs
+      # the catalog commands with real ffmpeg, keeps its files, and the smoke
+      # check syncs and opens them. Without ffmpeg the test would only skip, but
+      # then there is no catalog to read and the smoke check fails.
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: true
+          prune-cache: true
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Run the pipeline and keep its output
+        working-directory: .
+        run: uv run --locked pytest tests/test_pipeline_end_to_end.py -k test_added_recording -q
+        env:
+          BESEDY_PIPELINE_OUTPUT_DIR: ${{ runner.temp }}/pipeline-output
+      - name: Read the pipeline output in the web app as besedy_app
+        run: npm run test:pipeline-output-smoke
+        env:
+          DATABASE_URL: postgresql://besedy_app:app@localhost:5432/besedy_correction_ci
+          BESEDY_PIPELINE_OUTPUT_DIR: ${{ runner.temp }}/pipeline-output
 
   secrets:
     name: Secret scan

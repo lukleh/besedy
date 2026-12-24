@@ -321,6 +321,12 @@ test.describe("transcript correction", () => {
     // playback; the server refuses an approval without a report.
     await spanList.getByRole("button", { name: /^0:00/ }).first().click();
     await expect(page.getByRole("textbox").first()).toHaveValue("Dobrý den, vítejte.");
+    // A repeated run finds its own approval here and takes it back first.
+    const withdraw = page.getByTestId("correction-withdraw");
+    if (await withdraw.isVisible()) {
+      await withdraw.click();
+      await expect(withdraw).toHaveCount(0);
+    }
     const approve = page.getByTestId("correction-approve");
     await expect(approve).toBeDisabled();
     // Selecting a span only prepares it. Start its ten seconds explicitly.

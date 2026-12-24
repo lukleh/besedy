@@ -20,6 +20,9 @@ test.describe("Metadata Audit Logging", () => {
       "Mutation test runs only on Desktop Chrome to avoid parallel DB races"
     );
 
+    // Only entries of this run: earlier ones would pass for a missing one.
+    const since = new Date().toISOString();
+
     // Step 1: Login as curator and edit metadata
     await devLogin(page, "curator");
     await page.goto(URLS.recordingEdit(FIRST_RECORDING.hash));
@@ -42,7 +45,7 @@ test.describe("Metadata Audit Logging", () => {
 
     // Query audit API for METADATA_UPDATED entries
     const response = await page.request.get(
-      `/api/admin/audit?action=METADATA_UPDATED&limit=10`
+      `/api/admin/audit?action=METADATA_UPDATED&limit=10&from=${since}`
     );
     expect(response.status()).toBe(200);
 
@@ -74,6 +77,9 @@ test.describe("Metadata Audit Logging", () => {
       "Mutation test runs only on Desktop Chrome to avoid parallel DB races"
     );
 
+    // Only entries of this run: earlier ones would pass for a missing one.
+    const since = new Date().toISOString();
+
     // Step 1: Login as curator and toggle verification
     await devLogin(page, "curator");
     await page.goto(URLS.recordingEdit(FIRST_RECORDING.hash));
@@ -98,7 +104,7 @@ test.describe("Metadata Audit Logging", () => {
 
     // Query audit API for METADATA_VERIFIED entries
     const response = await page.request.get(
-      `/api/admin/audit?action=METADATA_VERIFIED&limit=10`
+      `/api/admin/audit?action=METADATA_VERIFIED&limit=10&from=${since}`
     );
     expect(response.status()).toBe(200);
 

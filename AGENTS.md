@@ -57,9 +57,12 @@ copying command tables or test-user matrices into provider-specific files.
   example `itertools.batched`) in code they import. CI checks only the syntax
   (`uv run --no-project --python 3.11 python -m compileall -q besedy`).
 - `uv run pytest tests/test_pipeline_end_to_end.py`: `catalog create` →
-  `run-pipeline` with real ffmpeg and fake backend containers; CI runs it in its
-  own step. When a step's outputs or a backend's argv change, keep its fake
-  (`FakeBackends`) in line.
+  `run-pipeline`, then `add`, a killed backend, `check`, `clean` and `remove`,
+  with real ffmpeg and fake backend containers. When a step's outputs or a
+  backend's argv change, keep its fake (`FakeBackends`) in line. CI's Postgres
+  job also reads the files of one of these tests into the web app with
+  `npm run test:pipeline-output-smoke`; the script's header shows how to run it
+  by hand.
 - `just web-check`: TypeScript + ESLint + web unit tests
 - Always run Python via `uv run python ...` or a `just` wrapper, never plain `python`.
 - Optional pre-commit (Ruff): `uv tool install pre-commit && pre-commit install` (config in `ruff.toml`)
@@ -99,13 +102,16 @@ copying command tables or test-user matrices into provider-specific files.
 
 ## Testing Guidelines
 
-- Framework: `pytest` (see markers in `pytest.ini`: `integration`, `gpu`, `slow`, `e2e`).
-- Add unit tests for new behavior; if a test needs ffmpeg/GPU/external data, mark it appropriately.
+- Framework: `pytest` (see markers in `pytest.ini`: `integration`, `slow`, `e2e`, `jobs`).
+- Add unit tests for new behavior; if a test needs ffmpeg or external data, mark it appropriately.
 - Examples: `uv run pytest -m "not slow" -q`, `uv run pytest tests/test_cli_parser.py -v`.
 - Web unit tests: `npm run test` (from `web/`)
-- CI runs `npm run test:e2e:smoke` and `just mcp-smoke` nightly against
-  `web/.env.test.example` (`.github/workflows/e2e-nightly.yml`, also on demand);
-  a change to that workflow file runs it on its own PR.
+- CI runs the whole browser suite (desktop, Pixel 7 and iPhone 14 profiles) and
+  `just mcp-smoke` against `web/.env.test.example` on every pull request that
+  touches the web app or its test stack, and nightly on `main`
+  (`.github/workflows/e2e-nightly.yml`, called from `ci.yml`). The required "web"
+  check waits for it. The nightly run also fails on a test that passed only on a
+  retry.
 
 ### Web E2E Tests (Playwright)
 
@@ -121,7 +127,10 @@ Run these from `web/`:
 - `npm run test:e2e:generate`: regenerate the fixtures in
   `web/tests/e2e/fixtures/` (gitignored; requires `ffmpeg`)
 
-From the repository root: `just mcp-smoke` (isolated MCP fixture + RAG mock),
+Search in the test stack is answered by its `rag-mock` service
+(`web/tests/e2e/rag-mock/`), never by the shared ColBERT container.
+
+From the repository root: `just mcp-smoke` (isolated copy of the test stack),
 `just test-down` (stop, keep data), `just test-down-clean` (also delete volumes).
 Test output goes to `~/.local/state/lukleh/besedy/web/test-output/<timestamp>/`
 by default.
@@ -209,6 +218,9 @@ documentation call the shared content the catalog. See `docs/web/single-archive.
   `web/scripts/worktree-report.sh` lists the removable ones.
 - Deployed web revision: `curl -s https://besedy.org/api/version | jq`
   (local container: `http://localhost:3000/api/version`).
+- Does the live site work: `bash scripts/check_live_site.sh https://besedy.org`
+  from anywhere, `just prod-check` on the production host (both read-only; see
+  `docs/web/operations.md`).
 - Prefer live source files over prose when checking fast-changing facts.
 - Claude Code commands live in `.claude/commands/` and describe themselves in
   their frontmatter `description`; hooks are in `.claude/settings.json`.

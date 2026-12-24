@@ -84,49 +84,25 @@ async function generateFixtures(): Promise<void> {
   const catalogPath = path.join(fixturesDir, "audio_catalog_test.csv");
   const audioDir = path.join(fixturesDir, "audio");
 
-  // Check if fixtures already exist and match expected hashes
+  // Check that the fixtures exist and cover every seeded recording
   let outdated = false;
   try {
-    await fs.access(catalogPath);
     const catalog = await fs.readFile(catalogPath, "utf-8");
-    const expectedFile = TEST_AUDIO_FILES[0];
-    const expectedHash = expectedFile?.hash;
-    const expectedWav = expectedFile?.filename
-      ? path.join(audioDir, expectedFile.filename)
-      : undefined;
-    const expectedCompressed = expectedHash
-      ? path.join(audioDir, "compressed", `${expectedHash}.webm`)
-      : undefined;
-    const transcriptsMarker = path.join(fixturesDir, TEST_TRANSCRIPTS_COMPLETE_MARKER);
-
-    if (
-      expectedHash &&
-      catalog.includes(expectedHash) &&
-      expectedWav &&
-      expectedCompressed
-    ) {
-      const [wavOk, compressedOk, transcriptsOk] = await Promise.all([
-        fs
-          .access(expectedWav)
-          .then(() => true)
-          .catch(() => false),
-        fs
-          .access(expectedCompressed)
-          .then(() => true)
-          .catch(() => false),
-        fs
-          .access(transcriptsMarker)
-          .then(() => true)
-          .catch(() => false),
-      ]);
-      if (wavOk && compressedOk && transcriptsOk) {
-        console.log("Fixtures already exist, skipping generation...");
-        return;
-      }
+    outdated = true;
+    const expectedFiles = [
+      path.join(fixturesDir, TEST_TRANSCRIPTS_COMPLETE_MARKER),
+      ...TEST_AUDIO_FILES.flatMap(({ filename, hash }) => [
+        path.join(audioDir, filename),
+        path.join(audioDir, "compressed", `${hash}.webm`),
+      ]),
+    ];
+    if (TEST_AUDIO_FILES.every(({ hash }) => catalog.includes(hash))) {
+      await Promise.all(expectedFiles.map((file) => fs.access(file)));
+      console.log("Fixtures already exist, skipping generation...");
+      return;
     }
-    outdated = !!expectedHash;
   } catch {
-    // Fixtures don't exist, generate them
+    // Something is missing, generate the fixtures
   }
 
   if (outdated) {
