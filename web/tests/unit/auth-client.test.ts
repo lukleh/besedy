@@ -109,6 +109,30 @@ describe("auth client", () => {
     expect(sanitizePostAuthCallbackPath("/%2e%2e/api/auth/session")).toBe("/catalog");
   });
 
+  it.each([
+    "/.//other.example/page",
+    "/x/..//other.example/page",
+    "/%2e//other.example/page",
+    "/x/%2E%2e//other.example/page",
+    "/.///other.example/page",
+    "/x/..//other.example/api/auth/session",
+  ])("rejects %s, which normalizes to a protocol-relative URL", async (path) => {
+    const { sanitizeAppRelativePath, sanitizePostAuthCallbackPath } = await import(
+      "@/lib/auth/client"
+    );
+
+    expect(sanitizeAppRelativePath(path)).toBe("/catalog");
+    expect(sanitizePostAuthCallbackPath(path)).toBe("/catalog");
+  });
+
+  it("keeps the query and hash of an accepted path", async () => {
+    const { sanitizePostAuthCallbackPath } = await import("@/lib/auth/client");
+
+    expect(sanitizePostAuthCallbackPath("/catalog/./events?q=a//b#t=1//2")).toBe(
+      "/catalog/events?q=a//b#t=1//2"
+    );
+  });
+
   it("surfaces OAuth bootstrap failures", async () => {
     mocks.signInSocial.mockRejectedValueOnce(new Error("boom"));
 
