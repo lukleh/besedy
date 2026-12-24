@@ -330,17 +330,21 @@ describe('download manager', () => {
     // `complete` is published before the job ends. Its last steps, such as
     // the Downloads shell warm-up, must not run during the next test.
     const managers = loadedManagers.splice(0);
-    await waitFor(() =>
-      managers.every((manager) => manager.getSnapshot().activeKey === null),
-    );
-    Reflect.deleteProperty(navigator, 'serviceWorker');
-    // A test may pin the user agent; drop the own property so the
-    // prototype getter is visible again for the next test.
-    Reflect.deleteProperty(navigator, 'userAgent');
-    Reflect.deleteProperty(navigator, 'onLine');
-    Reflect.deleteProperty(navigator, 'locks');
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
+    try {
+      await waitFor(() =>
+        managers.every((manager) => manager.getSnapshot().activeKey === null),
+      );
+    } finally {
+      // Also when a failed test left its job hanging and the wait gives up.
+      Reflect.deleteProperty(navigator, 'serviceWorker');
+      // A test may pin the user agent; drop the own property so the
+      // prototype getter is visible again for the next test.
+      Reflect.deleteProperty(navigator, 'userAgent');
+      Reflect.deleteProperty(navigator, 'onLine');
+      Reflect.deleteProperty(navigator, 'locks');
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
   });
 
   it('does not create a download until a service worker can serve it offline', async () => {
