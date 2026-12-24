@@ -6,7 +6,7 @@ import argparse
 import csv
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -90,7 +90,7 @@ LOUDNESS_COLUMNS = [
 
 
 @contextmanager
-def _cancel_queued_on_error(executor: ThreadPoolExecutor) -> Iterator[None]:
+def _cancel_queued_on_error(executor: ThreadPoolExecutor) -> Generator[None]:
     """Drop analyses not yet started when the run fails or is interrupted.
 
     The executor's own exit waits for every submitted file, and an interrupted

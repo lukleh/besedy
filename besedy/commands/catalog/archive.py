@@ -20,11 +20,11 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Generator, Iterable
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, Iterator
 
 from rich.console import Console
 from rich.markup import escape as rich_escape
@@ -277,7 +277,7 @@ def manifest_lock(path: Path) -> AbstractContextManager[None]:
 
 
 @contextmanager
-def catalog_ingest_lock(archived_csv_path: Path) -> Iterator[None]:
+def catalog_ingest_lock(archived_csv_path: Path) -> Generator[None]:
     """Hold the catalog's ingest lock, the one admin uploads take.
 
     The upload flow (besedy/lib/prefect_jobs/flows/ingest_recording.py) holds
