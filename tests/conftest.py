@@ -240,39 +240,3 @@ def sample_repeated_segments():
         {"text": "Hello", "start": 2.0, "end": 3.0},
         {"text": "World", "start": 3.0, "end": 4.0},
     ]
-
-
-@pytest.fixture
-def sample_words_a():
-    """Sample words for alignment testing - model A."""
-    from besedy.lib.analysis.alignment import Word
-
-    return [
-        Word(start=0.0, end=1.0, text="Hello", confidence=0.95),
-        Word(start=1.1, end=2.0, text="world", confidence=0.90),
-        Word(start=2.2, end=3.0, text="test", confidence=0.85),
-    ]
-
-
-@pytest.fixture
-def sample_words_b():
-    """Sample words for alignment testing - model B (slightly offset)."""
-    from besedy.lib.analysis.alignment import Word
-
-    return [
-        Word(start=0.05, end=1.05, text="Hello", confidence=0.94),
-        Word(start=1.15, end=2.05, text="world", confidence=0.91),
-        Word(start=2.25, end=3.05, text="test", confidence=0.86),
-    ]
-
-
-@pytest.fixture
-def sample_words_misaligned():
-    """Sample words with significant misalignment for testing edge cases."""
-    from besedy.lib.analysis.alignment import Word
-
-    return [
-        Word(start=0.5, end=1.5, text="Hello", confidence=0.94),
-        Word(start=2.0, end=3.0, text="there", confidence=0.91),  # Different word
-        Word(start=3.5, end=4.5, text="test", confidence=0.86),
-    ]
