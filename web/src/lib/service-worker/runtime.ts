@@ -19,8 +19,6 @@ import { normalizeWebVersion } from "@/lib/service-worker/version";
 import { migrateBrowserStorage } from "@/lib/browser-storage";
 import { createClientLogger } from "@/lib/log/client";
 
-const AUTO_APPLY_SW_UPDATES = true;
-const AUTO_APPLY_DELAY_MS = 1000;
 const UPDATE_STATE_STORAGE_KEY = "besedy-sw-update-state";
 const MAX_UPDATE_AGE_MS = 1000 * 60 * 60 * 24;
 const EXPIRED_UPDATE_IDLE_MS = 1000 * 60 * 5;
@@ -176,7 +174,6 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
   let waitingWorker: ServiceWorker | null = null;
   let waitingWorkerVersion: string | null = null;
   let waitingWorkerVersionPromise: Promise<string | null> | null = null;
-  let autoApplyTimeoutId: number | null = null;
   let activationDelayTimeoutId: number | null = null;
   let connectionRetryTimeoutId: number | null = null;
   let waitingWorkerRetryTimeoutId: number | null = null;
@@ -196,7 +193,7 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
   let initialVersionCheckPending = clientVersion !== null;
   let currentUpdateVersion: string | null = null;
   let hasServerVersionMismatch = false;
-  let wasAudioPlayingOnUpdate = false;
+  let blockersClearedAt = 0;
   let applyPromise: Promise<boolean> | null = null;
   let lastSuccessfulVersionProbe: {
     version: string;
@@ -248,13 +245,6 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
       updateAttemptId = createUpdateAttemptId();
       hasActiveUpdateAttempt = true;
       reportedTelemetryEvents.clear();
-    }
-  }
-
-  function clearAutoApplyTimeout() {
-    if (autoApplyTimeoutId !== null) {
-      window.clearTimeout(autoApplyTimeoutId);
-      autoApplyTimeoutId = null;
     }
   }
 
@@ -563,8 +553,6 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
     reportLifecycleEvent("activation_started", { workerReady: true });
     waitingWorker.postMessage({ type: "SKIP_WAITING" });
     scheduleActivationDelayNotice();
-    wasAudioPlayingOnUpdate = false;
-    clearAutoApplyTimeout();
     return true;
   }
 
@@ -704,8 +692,6 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
       logger.info("Applying update with a direct page reload");
       reportLifecycleEvent("reload_fallback", { workerReady: false });
       clearApplyRetries();
-      wasAudioPlayingOnUpdate = false;
-      clearAutoApplyTimeout();
       reloadPage();
       return true;
     })().finally(() => {
@@ -719,6 +705,9 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
     if (autoAppliedExpiredUpdate) return false;
     if (!snapshot.updateAvailable || !currentUpdateVersion) return false;
     if (reloadSafety.automaticBlockerKinds.length > 0) return false;
+    // A paused listener often plays on, also from the lock screen while the
+    // page is hidden, so a pause alone is no moment to reload.
+    if (Date.now() - blockersClearedAt < EXPIRED_UPDATE_IDLE_MS) return false;
 
     const persisted = readPersistedUpdateState();
     if (
@@ -775,25 +764,6 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.clearInterval(intervalId);
     };
-  }
-
-  function syncDeferredAudioAutoApply() {
-    clearAutoApplyTimeout();
-
-    if (!AUTO_APPLY_SW_UPDATES) return;
-    if (!snapshot.updateAvailable) return;
-    if (!mode.isAuthenticatedAppShell) return;
-    if (!wasAudioPlayingOnUpdate) return;
-    if (reloadSafety.automaticBlockerKinds.includes("audio")) {
-      logger.info("Deferring auto-apply while audio is playing");
-      return;
-    }
-
-    logger.info("Audio stopped, scheduling auto-apply update");
-    autoApplyTimeoutId = window.setTimeout(() => {
-      logger.info("Auto-applying update (audio stopped)");
-      void attemptApply("automatic");
-    }, AUTO_APPLY_DELAY_MS);
   }
 
   function syncSilentActivation() {
@@ -876,11 +846,6 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
       if (!snapshot.updateAvailable) {
         setSnapshot((current) => ({ ...current, updateAvailable: true }));
         logger.info("Update available - server web version differs from client build");
-
-        if (AUTO_APPLY_SW_UPDATES && mode.isAuthenticatedAppShell) {
-          wasAudioPlayingOnUpdate = reloadSafety.automaticBlockerKinds.includes("audio");
-          logger.info("Audio playing on update:", wasAudioPlayingOnUpdate);
-        }
       }
       refreshAutomation();
     }
@@ -982,7 +947,6 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
 
   function refreshAutomation() {
     syncSilentActivation();
-    syncDeferredAudioAutoApply();
     syncUpdateDeadlineWatcher();
     syncVersionCheck();
   }
@@ -1057,13 +1021,6 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
     reportLifecycleEvent("worker_ready", { workerReady: true });
 
     void startWaitingWorkerVersionRead(worker);
-
-    if (AUTO_APPLY_SW_UPDATES && mode.isAuthenticatedAppShell) {
-      wasAudioPlayingOnUpdate = reloadSafety.automaticBlockerKinds.includes("audio");
-      logger.info("Audio playing on update:", wasAudioPlayingOnUpdate);
-    } else {
-      wasAudioPlayingOnUpdate = false;
-    }
 
     refreshAutomation();
   }
@@ -1229,7 +1186,6 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("storage", handleStorage);
 
-      clearAutoApplyTimeout();
       clearActivationDelayTimeout();
       clearConnectionRetry();
       clearWaitingWorkerRetry(true);
@@ -1258,6 +1214,12 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
     },
 
     setReloadSafety(nextReloadSafety: ReloadSafetySummary) {
+      if (
+        reloadSafety.automaticBlockerKinds.length > 0 &&
+        nextReloadSafety.automaticBlockerKinds.length === 0
+      ) {
+        blockersClearedAt = Date.now();
+      }
       reloadSafety = {
         automaticBlockerKinds: [...nextReloadSafety.automaticBlockerKinds]
       };

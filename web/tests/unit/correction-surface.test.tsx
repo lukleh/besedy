@@ -416,6 +416,27 @@ describe("CorrectionSurface", () => {
     expect(lastPlayerProps()).toMatchObject({ seekTo: 0, playbackEnd: 10, autoPlayOnSeek: true });
   });
 
+  it("holds back an automatic update only while audio is playing", async () => {
+    serveDraftSpans();
+    const surface = renderSurface(null);
+    await screen.findByDisplayValue("machine 0");
+    const setPlaying = (playing: boolean) =>
+      act(async () => {
+        (lastPlayerProps().onPlayingChange as (playing: boolean) => void)(playing);
+      });
+    const status = screen.getByTestId("reload-safety");
+    expect(status).toHaveTextContent('{"blocksAutomatic":false}');
+
+    await setPlaying(true);
+    expect(status).toHaveTextContent('{"blocksAutomatic":true}');
+    await setPlaying(false);
+    expect(status).toHaveTextContent('{"blocksAutomatic":false}');
+
+    await setPlaying(true);
+    surface.showSurface(false);
+    expect(screen.getByTestId("reload-safety")).toHaveTextContent('{"blocksAutomatic":false}');
+  });
+
   it("shows a queued play as pausable and cancels it on a second span-button click", async () => {
     serveDraftSpans();
     renderSurface(null);
