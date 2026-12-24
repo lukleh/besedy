@@ -1,12 +1,15 @@
-"""catalog create -> run-pipeline on real audio, with only the backend containers faked.
+"""The life of a catalog on real audio, with only the backend containers faked.
 
+``catalog create`` and ``run-pipeline``, then what happens to a catalog later:
+new files, a failed backend, a lost playback copy, a moved source, a removal.
 Every catalog step runs for real (ffprobe/ffmpeg for the catalog, loudness,
 staging and archive; the transcript export in Python). The GPU backends run in
 Docker in production, so ``docker`` invocations are replaced by a fake that
 writes what the container would: a ``transcript.json`` per staged file for
-faster-whisper and a ``speakers.json`` for pyannote. The argv the pipeline
-builds for those containers still has to name the right output directory and
-audio files, or the fake writes nothing and the assertions fail.
+faster-whisper, a ``speakers.json`` for pyannote, and the voice embeddings and
+clusters for cluster-speakers. The argv the pipeline builds for those
+containers still has to name the right output directory and audio files, or the
+fake writes nothing and the assertions fail.
 
 CI runs this file in its own step (it needs ffmpeg, hence ``integration``).
 """
@@ -15,11 +18,14 @@ from __future__ import annotations
 
 import csv
 import json
+import os
+import shutil
 import subprocess
 import sys
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import NamedTuple
 
 import pytest
 
@@ -31,6 +37,8 @@ from besedy.core.paths import (
     resolve_transcripts_parent,
 )
 from besedy.lib.audio import normalize as normalize_module
+from besedy.lib.audio.probe import measure_audio_duration_seconds
+from besedy.lib.audio.quality import analyze_loudness
 from besedy.lib.runtime import backend_runtime
 from besedy.lib.workflow import runner as runner_module
 from besedy.lib.workflow.common import EXIT_ROWS_SKIPPED
@@ -42,7 +50,7 @@ from besedy.lib.workflow.paths import (
     setup_diarization_output_dir,
 )
 from besedy.workflows import transcribe_gemini as gemini_module
-from tests.helpers.audio import create_tone_wav
+from tests.helpers.audio import create_tone_wav, get_wav_info
 from tests.helpers.transcript import (
     create_diarization_json,
     create_transcript_with_words,
@@ -57,6 +65,9 @@ FASTER_WHISPER_SCRIPT = "/besedy/workflows/transcribe_faster_whisper.py"
 GEMINI_SCRIPT = "/besedy/workflows/transcribe_gemini.py"
 PYANNOTE_SCRIPT = "/besedy/workflows/diarize_pyannote.py"
 CLUSTER_SCRIPT = "/besedy/core/cluster_speakers.py"
+
+# On the latest catalog, as an operator runs it.
+RUN_PIPELINE = ["run-pipeline", "--skip-rag-colbert-index"]
 
 PIPELINE_WORKFLOW = """\
 [[transcription_workflows]]
@@ -118,6 +129,7 @@ class FakeBackends:
     def __init__(self) -> None:
         self.calls: list[str] = []
         self.transcribed_hashes: list[str] = []
+        self.kill_next_transcription = False
 
     def run(self, argv: list[str]) -> int:
         if (args := _script_args(argv, FASTER_WHISPER_SCRIPT)) is not None:
@@ -140,6 +152,9 @@ class FakeBackends:
                     bundle_root / require_valid_hash_stem(audio) / "transcript.json",
                     create_transcript_with_words(words=["Dobrý", "den", audio.stem[:8]]),
                 )
+                if self.kill_next_transcription:
+                    self.kill_next_transcription = False
+                    return 137
             return 0
         if (args := _script_args(argv, GEMINI_SCRIPT)) is not None:
             self.calls.append("gemini-transcribe")
@@ -158,14 +173,39 @@ class FakeBackends:
                     encoding="utf-8",
                 )
             return 0
-        if _script_args(argv, CLUSTER_SCRIPT) is not None:
+        if (args := _script_args(argv, CLUSTER_SCRIPT)) is not None:
             self.calls.append("cluster-speakers")
+            speakers = Path(_option(args, "--input-dir")).glob("*/speakers.json")
+            hashes = sorted(path.parent.name for path in speakers)
+            for audio_hash in hashes:
+                # One cache file per recording (besedy/lib/speakers/cache.py).
+                cached = (
+                    Path(_option(args, "--embedding-cache-dir"))
+                    / "embedding"
+                    / "file"
+                    / audio_hash
+                    / "embeddings.json"
+                )
+                if not cached.exists():
+                    cached.parent.mkdir(parents=True)
+                    cached.write_text("{}", encoding="utf-8")
+            clusters = {
+                "metadata": {"num_files": len(hashes)},
+                "speakers": [{"file_id": audio_hash} for audio_hash in hashes],
+            }
+            Path(_option(args, "--output")).write_text(json.dumps(clusters), encoding="utf-8")
             return 0
         raise AssertionError(f"unexpected container run: {argv}")
 
 
 @pytest.fixture
 def pipeline_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):  # type: ignore[no-untyped-def]
+    # Set for one test at a time to keep its files: the web reads them in
+    # web/scripts/pipeline-output-smoke.ts. The catalog CSVs hold absolute
+    # paths, so the test has to run where the files stay.
+    if kept_output := os.environ.get("BESEDY_PIPELINE_OUTPUT_DIR"):
+        tmp_path = Path(kept_output)
+        tmp_path.mkdir(parents=True)
     # Both data roots exist on a real host; the pipeline does not create them.
     text_root = tmp_path / "text"
     audio_root = tmp_path / "audio"
@@ -224,23 +264,86 @@ def _rows(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
-def test_catalog_create_then_run_pipeline_produces_what_the_web_reads(
-    pipeline_env, require_ffmpeg, capsys
-) -> None:  # type: ignore[no-untyped-def]
-    tmp_path, text_root, _audio_root, backends = pipeline_env
-    sources = tmp_path / "sources"
-    sources.mkdir()
-    create_tone_wav(sources / "talk-a.wav", frequency=440.0, duration_seconds=3.0)
-    create_tone_wav(sources / "talk-b.wav", frequency=660.0, duration_seconds=3.0)
+class ProcessedCatalog(NamedTuple):
+    csv: Path
+    talk: Path
+    talk_hash: str
+    lecture: Path
+    lecture_hash: str
+    data_roots: tuple[Path, Path]
 
-    assert catalog_cli.main(["create", str(sources)]) == 0
-    (catalog_csv,) = sorted((text_root / "catalogs").glob("audio_catalog_2*_*[0-9].csv"))
-    timestamp = catalog_csv.stem.removeprefix("audio_catalog_")
+    def derived_csv(self, suffix: str) -> Path:
+        return self.csv.with_name(f"{self.csv.stem}{suffix}.csv")
 
-    assert (
-        catalog_cli.main(["run-pipeline", "--csv", str(catalog_csv), "--skip-rag-colbert-index"])
-        == 0
+    def files_of(self, audio_hash: str) -> dict[Path, tuple[int, bytes]]:
+        """The files the pipeline made for one recording, with their write time and content.
+
+        Playback copies are named by the first 8 characters of the hash.
+        """
+        return {
+            path: (path.stat().st_mtime_ns, path.read_bytes())
+            for root in self.data_roots
+            for path in root.rglob("*")
+            if audio_hash[:8] in str(path) and path.is_file()
+        }
+
+    def assert_holds_exactly(self, *hashes: str) -> None:
+        """Every CSV lists just these recordings, and each has all of its files."""
+        for suffix in ("", "_loudness", "_loudness_normalized", "_loudness_archived"):
+            listed = [row["Hash"] for row in _rows(self.derived_csv(suffix))]
+            assert sorted(listed) == sorted(hashes), suffix
+        for audio_hash in hashes:
+            assert sorted(path.suffix for path in self.files_of(audio_hash)) == [
+                *[".json"] * 3,  # the transcript, its speakers and their voice embeddings
+                *[".m4a", ".srt", ".txt", ".vtt", ".wav", ".webm"],
+            ]
+
+
+@pytest.fixture
+def processed(pipeline_env, require_ffmpeg) -> ProcessedCatalog:  # type: ignore[no-untyped-def]
+    """A catalog of two source folders after its first run.
+
+    The talk is what a recorder leaves: compressed, 44.1 kHz stereo, far below
+    the target level and in a subfolder. The lecture already has the staged format.
+    """
+    tmp_path, text_root, audio_root, _backends = pipeline_env
+    talk = tmp_path / "recorder" / "2026" / "talk.mp3"
+    lecture = tmp_path / "dictaphone" / "lecture.wav"
+    talk.parent.mkdir(parents=True)
+    lecture.parent.mkdir()
+    tone = "sine=frequency=440:sample_rate=44100:duration=3,volume=-30dB"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", tone, "-ac", "2", str(talk)], check=True
     )
+    create_tone_wav(lecture, frequency=660.0, duration_seconds=3.0)
+
+    assert catalog_cli.main(["create", str(tmp_path / "recorder")]) == 0
+    assert catalog_cli.main(["add", str(lecture.parent)]) == 0
+    assert catalog_cli.main(RUN_PIPELINE) == 0
+    (catalog_csv,) = (text_root / "catalogs").glob("audio_catalog_2*_*[0-9].csv")
+    hashes = {row["Full Path"]: row["Hash"] for row in _rows(catalog_csv)}
+    return ProcessedCatalog(
+        csv=catalog_csv,
+        talk=talk,
+        talk_hash=hashes[str(talk)],
+        lecture=lecture,
+        lecture_hash=hashes[str(lecture)],
+        data_roots=(text_root, audio_root),
+    )
+
+
+def _check(capsys) -> str:  # type: ignore[no-untyped-def]
+    capsys.readouterr()
+    assert catalog_cli.main(["check"]) == 0
+    return capsys.readouterr().out
+
+
+def test_catalog_create_then_run_pipeline_produces_what_the_web_reads(
+    pipeline_env, processed, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    *_, backends = pipeline_env
+    catalog_csv = processed.csv
+    timestamp = catalog_csv.stem.removeprefix("audio_catalog_")
 
     # Catalog CSVs carry every column the web sync reads.
     metadata_rows = _rows(catalog_csv)
@@ -262,6 +365,21 @@ def test_catalog_create_then_run_pipeline_produces_what_the_web_reads(
         assert Path(row["Compressed Path"]).is_file()
         assert Path(row["Compressed AAC Path"]).is_file()
 
+    # Whatever the source was, the models get 16 kHz mono and a listener the
+    # whole recording at the target level. A steady tone lands right on -16
+    # LUFS; the accepted -20 to -12 would hide a stereo source ending 3 dB low.
+    source_loudness, _ = analyze_loudness(processed.talk)
+    assert float(source_loudness["integrated_loudness_lufs"] or "nan") < -40
+    for row in normalized:
+        copies = archived[row["Hash"]]
+        staged = get_wav_info(Path(row["Full Path"]))
+        assert (staged.sample_rate, staged.channels) == (16000, 1)
+        for path in (row["Full Path"], copies["Compressed Path"], copies["Compressed AAC Path"]):
+            loudness, error = analyze_loudness(Path(path))
+            assert error is None
+            assert float(loudness["integrated_loudness_lufs"] or "nan") == pytest.approx(-16, abs=1)
+            assert measure_audio_duration_seconds(Path(path)) == pytest.approx(3, abs=0.1)
+
     # Transcripts, their exported sidecars, and diarization per recording.
     transcripts_root = resolve_transcripts_parent() / f"transcripts_{timestamp}"
     (workflow,) = get_transcription_workflows(workflow_id="faster-whisper")
@@ -282,8 +400,134 @@ def test_catalog_create_then_run_pipeline_produces_what_the_web_reads(
     assert backends.calls == ["faster-whisper", "pyannote", "pyannote", "cluster-speakers"]
 
     # The integrity check reads what the pipeline wrote and finds it complete.
-    assert catalog_cli.main(["check", "--csv", str(catalog_csv)]) == 0
-    assert "Pipeline incomplete" not in capsys.readouterr().out
+    report = _check(capsys)
+    assert "Pipeline incomplete" not in report
+    assert "just catalog archive" not in report
+
+
+def test_added_recording_is_processed_and_the_others_are_left_alone(
+    pipeline_env, processed, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    *_, backends = pipeline_env
+    old_hashes = {processed.talk_hash, processed.lecture_hash}
+    old_files = {audio_hash: processed.files_of(audio_hash) for audio_hash in old_hashes}
+    create_tone_wav(processed.talk.with_name("evening.wav"), frequency=880.0, duration_seconds=3.0)
+    copy = processed.lecture.with_name("backup of lecture.wav")
+    shutil.copyfile(processed.lecture, copy)
+
+    # Without a path it scans the source folders the catalog already knows.
+    assert catalog_cli.main(["add"]) == 0
+    (added,) = [row for row in _rows(processed.csv) if row["Hash"] not in old_hashes]
+    assert added["Filename"] == "evening.wav"
+    (duplicate,) = _rows(processed.derived_csv("_duplicates"))
+    assert duplicate["Hash"] == processed.lecture_hash
+    assert duplicate["Original Path"] == str(processed.lecture)
+    assert duplicate["Duplicate Path"] == str(copy)
+
+    csvs = {path: path.read_bytes() for path in processed.csv.parent.glob("*.csv")}
+    assert catalog_cli.main(["add"]) == 0
+    assert {path: path.read_bytes() for path in processed.csv.parent.glob("*.csv")} == csvs
+
+    backends.transcribed_hashes.clear()
+    assert catalog_cli.main(RUN_PIPELINE) == 0
+    assert backends.transcribed_hashes == [added["Hash"]]
+    processed.assert_holds_exactly(*old_hashes, added["Hash"])
+    for audio_hash, files in old_files.items():
+        assert processed.files_of(audio_hash) == files
+    assert "just catalog archive" not in _check(capsys)
+
+
+def test_a_killed_backend_fails_the_run_and_the_next_run_does_the_missing_work(
+    pipeline_env, processed
+) -> None:  # type: ignore[no-untyped-def]
+    *_, backends = pipeline_env
+    for name, frequency in (("morning", 770.0), ("evening", 880.0)):
+        source = processed.talk.with_name(f"{name}.wav")
+        create_tone_wav(source, frequency=frequency, duration_seconds=3.0)
+    assert catalog_cli.main(["add"]) == 0
+    hashes = {row["Hash"] for row in _rows(processed.csv)}
+    backends.calls.clear()
+    backends.transcribed_hashes.clear()
+
+    # Killed after its first transcript, as when the host runs out of memory.
+    backends.kill_next_transcription = True
+    assert catalog_cli.main(RUN_PIPELINE) == 1
+    assert backends.calls == ["faster-whisper"]
+    (finished,) = backends.transcribed_hashes
+    kept_files = {audio_hash: processed.files_of(audio_hash) for audio_hash in hashes}
+
+    assert catalog_cli.main(RUN_PIPELINE) == 0
+    assert set(backends.transcribed_hashes[1:]) == hashes - {
+        finished,
+        processed.talk_hash,
+        processed.lecture_hash,
+    }
+    processed.assert_holds_exactly(*hashes)
+    for audio_hash, files in kept_files.items():
+        assert files.items() <= processed.files_of(audio_hash).items()
+
+
+def test_check_reports_a_lost_playback_copy_and_the_next_run_restores_it(
+    pipeline_env, processed, capsys
+) -> None:  # type: ignore[no-untyped-def]
+    *_, backends = pipeline_env
+    (webm,) = [path for path in processed.files_of(processed.talk_hash) if path.suffix == ".webm"]
+    lecture_files = processed.files_of(processed.lecture_hash)
+    backends.transcribed_hashes.clear()
+    webm.unlink()
+
+    report = _check(capsys)
+    assert "(missing files 1)" in report
+    assert "Run: just catalog archive" in report
+
+    assert catalog_cli.main(RUN_PIPELINE) == 0
+    assert measure_audio_duration_seconds(webm) == pytest.approx(3, abs=0.1)
+    processed.assert_holds_exactly(processed.talk_hash, processed.lecture_hash)
+    assert processed.files_of(processed.lecture_hash) == lecture_files
+    assert backends.transcribed_hashes == []
+    assert "just catalog archive" not in _check(capsys)
+
+
+def test_clean_keeps_a_moved_source_and_removes_a_deleted_one(processed) -> None:
+    moved = processed.talk.parent.with_name("sorted") / processed.talk.name
+    moved.parent.mkdir()
+    processed.talk.rename(moved)
+    processed.lecture.unlink()
+    talk_files = processed.files_of(processed.talk_hash)
+
+    assert catalog_cli.main(["add"]) == 0
+    assert catalog_cli.main(["clean", "--execute"]) == 0
+
+    assert processed.files_of(processed.talk_hash) == talk_files
+    suffixes = {path.suffix for path in processed.files_of(processed.lecture_hash)}
+    assert not suffixes & {".wav", ".txt", ".srt", ".vtt"}
+    assert catalog_cli.main(RUN_PIPELINE) == 0
+    processed.assert_holds_exactly(processed.talk_hash)
+
+
+def test_a_removed_recording_leaves_nothing_behind(processed, capsys) -> None:
+    # The duplicates CSV names the recording too.
+    shutil.copyfile(processed.talk, processed.talk.with_name("backup of talk.mp3"))
+    assert catalog_cli.main(["add"]) == 0
+    lecture_files = processed.files_of(processed.lecture_hash)
+
+    remove = ["remove", "--hash", processed.talk_hash, "--delete-source", "--execute"]
+    assert catalog_cli.main(remove) == 0
+
+    assert not processed.talk.exists()
+    assert processed.files_of(processed.talk_hash) == {}
+    for path in processed.csv.parent.glob("*.csv"):
+        assert processed.talk_hash[:8] not in path.read_text(encoding="utf-8"), path.name
+    assert processed.files_of(processed.lecture_hash) == lecture_files
+
+    # The speaker clusters named it until this run built them again.
+    assert catalog_cli.main(RUN_PIPELINE) == 0
+    processed.assert_holds_exactly(processed.lecture_hash)
+    text_root, _audio_root = processed.data_roots
+    for path in text_root.rglob("*"):
+        if path.is_file():
+            assert processed.talk_hash not in path.read_text(encoding="utf-8"), path.name
+    assert "just catalog archive" not in _check(capsys)
 
 
 def test_pipeline_remeasures_incomplete_loudness_before_transcription(
