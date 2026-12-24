@@ -607,6 +607,12 @@ export function AudioPlayer({
     audio.addEventListener('stalled', handleStalled);
     audio.addEventListener('seeking', handleSeeking);
 
+    // handleError changes with isPlaying, so this effect runs again right
+    // after playback starts, and its cleanup drops the check handlePlay began.
+    if (isPlaying && playbackEndRef.current !== null) {
+      endFrame = requestAnimationFrame(watchExcerptEnd);
+    }
+
     return () => {
       stopWatchingExcerptEnd();
       audio.removeEventListener('timeupdate', handleTimeUpdate);
@@ -628,6 +634,7 @@ export function AudioPlayer({
     onDurationChange,
     onPlayingChange,
     onEnded,
+    isPlaying,
     handleError,
     handleRecoveryCanPlay,
     handleRecoveryLoadedMetadata,
