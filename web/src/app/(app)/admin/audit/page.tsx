@@ -16,7 +16,6 @@ import { Input } from "@/components/ui/input";
 import { useAdminStatus } from "@/hooks/use-admin-status";
 import { fetchJson } from "@/lib/api/fetch-json";
 import { FIVE_MINUTE_QUERY_PROFILE } from "@/lib/query/profiles";
-import { ActivityOverview } from "@/components/admin/audit/activity-overview";
 import type { UserOption } from "./types";
 import { ALL_ACTIONS, formatDomainLabel } from "./utils";
 import { useAuditLoadMore } from "./hooks/use-audit-load-more";
@@ -103,8 +102,6 @@ export default function AuditPage() {
           </Button>
         </div>
       </div>
-
-      <ActivityOverview />
 
       <div className="rounded-2xl border bg-background p-4 shadow-sm">
         <div className="mb-4 flex items-center gap-2 text-sm font-medium">

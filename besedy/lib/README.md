@@ -20,9 +20,8 @@ Keep argument parsing in `besedy/cli/` and `besedy/commands/`; use
 | Build and launch workflow commands | `workflow/runner.py` | `build_workflows()`, `launch_workflows()` |
 | Compare transcript intervals across backends | `analysis/comparison.py` | `compare_transcripts()` |
 | Detect repeated transcript text | `analysis/repetition.py` | `detect_all_repetitions()` |
-| Align words across transcripts | `analysis/alignment.py` | `analyse_word_overlap()` |
 | Build subtitle sidecars | `analysis/subtitles.py` | `render_srt()`, `render_vtt()` |
-| Extract timeline summaries | `analysis/timeline.py` | `extract_segments()`, `summarize_intervals()` |
+| Extract timed segments | `analysis/timeline.py` | `extract_segments()` |
 | Build and query the ColBERT RAG index | `rag_colbert.py` | `build_colbert_index()`, `query_colbert_index()` |
 | Cluster or match speakers across files | `speakers/` | `cache.py`, `embeddings.py`, `matching.py`, `utils.py` |
 

@@ -332,7 +332,6 @@ call it. Endpoints not listed above:
 | POST | `/api/web-update-events` | Web update banner events |
 | POST | `/api/csp-report/client-error` | Client error reports from the error boundary |
 | GET | `/api/admin/catalog-sync` | Latest catalog sync state (POST runs a sync) |
-| GET | `/api/admin/audit/analytics` | Activity analytics for charts |
 | GET | `/api/admin/client-errors` | Client error list |
 | GET | `/api/admin/dashboard/stats` | Dashboard statistics |
 | GET | `/api/admin/corrections` | Correction across the catalog with who did what: every recording's progress, each person's latest activity and recent pace (work in archived checks included), whose first pass waits for a second person, and the oldest disputed spans |
@@ -423,13 +422,16 @@ Behavior with non-obvious rules (UI in `components/pwa/install-banner.tsx`,
   available and not dismissed. **Logged-out sessions never see it and
   auto-apply updates** (SKIP_WAITING) to avoid stale sign-in pages.
 - **Updates auto-apply after a deadline** (default 24h from detection) once the
-  tab is hidden or the user is idle (default 5min, checked every 30s). An update
-  arriving mid-playback waits until audio stops (1s delay), and one arriving
-  during an offline download waits for it; these blockers are shared across
-  tabs through `BroadcastChannel` and hold back automatic updates only. An
-  update the user asks for is never held back, and unsaved edits do not block
-  updates: correction drafts are kept in `localStorage` and survive the
-  reload. Every activation first proves
+  tab is hidden or the user is idle (default 5min, checked every 30s). They
+  wait while audio plays on a recording or correction page, during an offline
+  download and during an admin recording upload, and for 5 more minutes after
+  the last of these ends, so a pause does not reload the page. These blockers
+  are shared across tabs through `BroadcastChannel` and hold back automatic
+  updates only. An update that has already started (activated from another tab,
+  or waiting for the connection) continues as soon as the blockers clear, and
+  the banner says so. An update the user asks for is never held back, and
+  unsaved edits do not block updates: correction drafts are kept in
+  `localStorage` and survive the reload. Every activation first proves
   `/api/version` is reachable instead of trusting `navigator.onLine`, and a
   failed probe retries every 30 seconds. A manually requested retry falls back
   to automatic blocker policy until the user explicitly requests it again; the

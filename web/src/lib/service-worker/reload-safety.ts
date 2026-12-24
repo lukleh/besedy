@@ -6,9 +6,15 @@
 export type ReloadBlockerKind =
   | "audio"
   /** An offline download is in flight; an automatic reload would interrupt it. */
-  | "download";
+  | "download"
+  /** An administrator is uploading recordings; a reload would lose the files. */
+  | "upload";
 
-export const RELOAD_BLOCKER_KINDS: readonly ReloadBlockerKind[] = ["audio", "download"];
+export const RELOAD_BLOCKER_KINDS: readonly ReloadBlockerKind[] = [
+  "audio",
+  "download",
+  "upload",
+];
 
 export function isReloadBlockerKind(value: unknown): value is ReloadBlockerKind {
   return typeof value === "string" && (RELOAD_BLOCKER_KINDS as readonly string[]).includes(value);

@@ -35,6 +35,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { useReloadSafety } from "@/contexts/reload-safety-context";
 import { useToast } from "@/hooks/use-toast";
 import { useArchive } from "@/hooks/use-archive";
 import { useLocations, useRecorders } from "@/hooks/use-metadata-enums";
@@ -127,6 +128,7 @@ export default function IngestContent() {
   const tCommon = useTranslations("common");
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const { registerBlocker } = useReloadSafety();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [uploads, setUploads] = useState<UploadItem[]>([]);
@@ -181,6 +183,10 @@ export default function IngestContent() {
   });
 
   const uploadMutation = useMutation({
+    // Held by the mutation, not the page: the upload goes on after the
+    // administrator moves to another page of the app.
+    onMutate: () =>
+      registerBlocker({ id: `upload:${newUploadBatchId()}`, kind: "upload" }),
     mutationFn: async ({
       items,
       event,
@@ -236,7 +242,10 @@ export default function IngestContent() {
       }
       return results;
     },
-    onSettled: () => queryClient.invalidateQueries({ queryKey: INTAKES_QUERY_KEY }),
+    onSettled: (_results, _error, _variables, releaseBlocker) => {
+      releaseBlocker?.();
+      return queryClient.invalidateQueries({ queryKey: INTAKES_QUERY_KEY });
+    },
     onSuccess: (results, { items }) => {
       if (results.length > 0) {
         // The next upload is usually another talk; never carry its details over.
