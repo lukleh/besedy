@@ -316,8 +316,9 @@ Development and the E2E test stack connect as the database superuser. CI's
 migration job (`correction-integration` in `.github/workflows/ci.yml`) creates
 both roles with `web/init-db-users.sh`, applies the migrations as
 `besedy_migrator`, applies the same `besedy_app` grants as `just prod-migrate`
-(including the `audit_log` DELETE revoke) and runs the correction smoke check
-as `besedy_app`, so a privilege problem fails there rather than at deploy.
+(including the `audit_log` DELETE revoke) and runs the correction, catalog sync
+and ingest completion checks as `besedy_app`, so a privilege problem fails there
+rather than at deploy.
 
 ### Safety Rules
 

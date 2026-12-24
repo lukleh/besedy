@@ -45,8 +45,8 @@ export const unknownSeriesDash = '4 3';
 
 export const tooltipStyle = {
   contentStyle: {
-    backgroundColor: "hsl(var(--card))",
-    border: "1px solid hsl(var(--border))",
+    backgroundColor: "var(--card)",
+    border: "1px solid var(--border)",
     borderRadius: "var(--radius)",
     fontSize: "12px",
   },

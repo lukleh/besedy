@@ -317,6 +317,9 @@ export function useAudioRecovery({
     } else {
       setHasMediaError(true);
       setIsBuffering(false);
+      // WebKit leaves a failed element unpaused and fires no `pause`. Chromium
+      // has paused it by now, and its `pause` event reports the stop.
+      if (!audio.paused) onPlaybackInterrupted();
       logDebugEvent(
         'error',
         'Media error',

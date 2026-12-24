@@ -13,7 +13,7 @@ For shared repo workflow and justfile commands see `AGENTS.md`.
 | Environment | Web Port | DB Port | Preferred Command | Compose Overlay                                                                  |
 | ----------- | -------- | ------- | ----------------- | -------------------------------------------------------------------------------- |
 | Development | 3001     | 5433    | `just dev-up`     | `docker-compose.dev.yml` + `mock-oauth` profile                                  |
-| Test (E2E)  | 3002     | 5434    | `just test-up`    | `docker-compose.secure.yml` (production-style)                                   |
+| Test (E2E)  | 3002     | 5434    | `just test-up`    | `docker-compose.secure.yml` + `mock-oauth`, `mock-rag` profiles                  |
 | Production  | 3000     | 5432    | `just prod-up`    | `docker-compose.secure.yml` + `docker-compose.production.yml` + `backup` profile |
 
 All three stacks can run simultaneously -- they use separate ports, volumes, and

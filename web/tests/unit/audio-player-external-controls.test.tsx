@@ -68,6 +68,13 @@ function setup(props: Partial<AudioPlayerProps> = {}) {
       setError({ code });
       audio.dispatchEvent(new Event("error"));
     },
+    // The source fails before metadata, while a play waits for it.
+    failFirstLoad: (browser: "Chromium" | "WebKit") => {
+      if (browser === "Chromium") paused = true;
+      setError({ code: 4 });
+      audio.dispatchEvent(new Event("error"));
+      if (browser === "Chromium") audio.dispatchEvent(new Event("pause"));
+    },
     rejectPlay: (value: boolean) => { rejectPlay = value; },
     rerenderPlayer: (nextProps: Partial<AudioPlayerProps>) => view.rerender(tree({ ...props, ...nextProps })),
   };
@@ -472,6 +479,35 @@ describe("AudioPlayer custom segment controls", () => {
     expect(audio.currentTime).toBe(14.5);
     expect(audio.paused).toBe(true);
     expect(audio.play).toHaveBeenCalledTimes(1);
+  });
+
+  // Chromium pauses the failed element and fires `pause` after `error`; WebKit
+  // does neither.
+  it.each(["Chromium", "WebKit"] as const)("reports once that a first play failed to load in %s, and plays after Retry", async (browser) => {
+    const onPlayingChange = vi.fn();
+    const { audio, handle, metadata, failFirstLoad, controls } = setupCustom({
+      seekTo: 10,
+      playbackRange: { start: 10, end: 20 },
+      onPlayingChange,
+    });
+    await act(async () => handle().play());
+    expect(onPlayingChange.mock.calls).toEqual([[true]]);
+
+    act(() => failFirstLoad(browser));
+    expect(onPlayingChange.mock.calls).toEqual([[true], [false]]);
+    expect(controls().hasError).toBe(true);
+    expect(controls().isReconnecting).toBe(false);
+
+    act(() => controls().retry());
+    expect(audio.load).toHaveBeenCalledTimes(1);
+    expect(controls().hasError).toBe(false);
+    act(metadata);
+    act(() => fireEvent.canPlay(audio));
+    expect(audio.paused).toBe(true);
+    await act(async () => handle().play());
+    expect(audio.paused).toBe(false);
+    expect(audio.currentTime).toBe(10);
+    expect(onPlayingChange).toHaveBeenLastCalledWith(true);
   });
 
   it("exposes exhausted retries as an error and allows a fresh paused retry", async () => {

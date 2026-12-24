@@ -406,7 +406,7 @@ validates the audience-bound JWT, exercises stored-token issue and revocation,
 sends MCP 2026-07-28 `tools/list`, and calls every corpus tool. It verifies
 configured catalog binding, uniform MCP tool availability, listener-scoped
 metadata reads, complete transcript retrieval, exact result key sets, and a
-grounded RAG result from a deterministic test-only ColBERT mock. Catalog-scoped
+grounded RAG result from the test stack's deterministic ColBERT mock. Catalog-scoped
 calls do not supply `catalogId`, and retired selection arguments are rejected.
 
 The second enforces the access matrix. It signs in as the seeded `listener` and
