@@ -179,8 +179,8 @@ section in the order of a whole new host, GPU backends and ingest included.
    ```
 
    The [live site check](#live-site-check) at the end of `prod-deploy` fails
-   here until the tunnel, the jobs runtime and search are set up too. Run
-   `just prod-check` again after that.
+   here until the tunnel, the jobs runtime and search are set up and a first
+   recording is published. Run `just prod-check` again after that.
 
    On a fresh host `prod-apply` starts the database, backs up the empty
    database, applies every migration, and then starts web and the scheduled
@@ -360,7 +360,9 @@ by the host CLI, the host ingest worker, and the RAG services; upgrade the file 
 2. Remove the retired sections and key from the host `besedy.toml`.
 3. `just prod-deploy`, then `just jobs-prod-rebuild && just jobs-prod-deploy`,
    then `just ingest-worker-deploy <rev>` with the commit production web runs
-   (it starts the stopped worker on that revision).
+   (it starts the stopped worker on that revision). The
+   [live site check](#live-site-check) at the end of `prod-deploy` fails here,
+   because the jobs API is still stopped; run `just prod-check` after step 4.
 4. Restart the RAG services from the updated checkout, which they mount.
 
 A runtime left on the other revision fails to load the configuration.

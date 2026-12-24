@@ -185,7 +185,7 @@ check_sign_in_page() {
 
 # Every file the page in $tmp/body refers to, in tags and in inline data alike.
 check_static_files() {
-  local file code type expected count=0 loaded=0 bad="" transfers=()
+  local file code exit_code type expected count=0 loaded=0 bad="" transfers=()
   while IFS= read -r file; do
     count=$((count + 1))
     transfers+=(-o /dev/null "$base_url$file")
@@ -194,20 +194,21 @@ check_static_files() {
     fail "static files: the sign-in page refers to none"
     return
   fi
-  while read -r code file type; do
+  while read -r code exit_code file type; do
     case "$file" in
       *.js) expected=javascript ;;
       *.css) expected=text/css ;;
       *.woff2) expected=font/woff2 ;;
       *) expected="" ;;
     esac
-    if [[ "$code" == 200 && "$type" == *"$expected"* ]]; then
+    # A transfer that breaks off has already received its 200.
+    if [[ "$code $exit_code" == "200 0" && "$type" == *"$expected"* ]]; then
       loaded=$((loaded + 1))
     else
-      bad+=" $file (HTTP $code $type)"
+      bad+=" $file (HTTP $code $type, curl exit $exit_code)"
     fi
   done < <(curl -sS --globoff --connect-timeout 5 --max-time 20 --retry 2 \
-    -w '%{http_code} %{url_effective} %{content_type}\n' "${transfers[@]}" 2>/dev/null)
+    -w '%{http_code} %{exitcode} %{url_effective} %{content_type}\n' "${transfers[@]}" 2>/dev/null)
   if (( loaded == count )); then
     ok "all $count static files of the sign-in page load"
   else
@@ -267,6 +268,8 @@ check_oauth_document() {
   value="$(body_field "$2")"
   if [[ "$status" == 200 && "$value" == "$3" ]]; then
     ok "MCP metadata $1 names $value"
+  elif [[ "$status" == 404 && "$mcp" == unknown ]]; then
+    ok "MCP metadata $1 is absent, which is right only if MCP is off"
   elif [[ "$status" == 404 && "$mcp" != true ]]; then
     ok "MCP metadata $1 is absent, MCP is off"
   else
@@ -395,7 +398,8 @@ JS
 }
 
 check_host() {
-  local line lines=0
+  local line lines=0 expected=3
+  [[ "$stack" != test ]] || expected=1
   while IFS= read -r line; do
     case "$line" in
       "ok    "*) ok "${line#ok    }" ;;
@@ -405,7 +409,9 @@ check_host() {
     lines=$((lines + 1))
   done < <(container_checks | bash "$script_dir/run_web_compose.sh" "$stack" \
     exec -T web node - "$stack" "$wait_seconds")
-  (( lines > 0 )) || fail "checks inside the web container could not run"
+  # Fewer lines mean that the container stopped before every check had answered.
+  (( lines == expected )) ||
+    fail "checks inside the web container: $lines of $expected finished"
 }
 
 mcp=unknown

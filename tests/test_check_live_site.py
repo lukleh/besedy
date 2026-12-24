@@ -32,6 +32,8 @@ class Site:
 
     def __init__(self) -> None:
         self.pages: dict[str, tuple[int, dict[str, str], str]] = {}
+        # Answers given once, before the ones in `pages`.
+        self.first: dict[str, tuple[int, dict[str, str], str]] = {}
         self.requests: list[tuple[str, str]] = []
         site = self
 
@@ -39,11 +41,11 @@ class Site:
             def do_GET(self) -> None:  # noqa: N802
                 site.requests.append((self.command, self.path))
                 self.rfile.read(int(self.headers.get("Content-Length") or 0))
-                status, headers, body = site.pages.get(self.path, (404, {}, "{}"))
+                status, headers, body = site.first.pop(
+                    self.path, None) or site.pages.get(self.path, (404, {}, "{}"))
                 self.send_response(status)
-                for name, value in headers.items():
+                for name, value in {"Content-Length": str(len(body.encode())), **headers}.items():
                     self.send_header(name, value)
-                self.send_header("Content-Length", str(len(body.encode())))
                 self.end_headers()
                 self.wfile.write(body.encode())
 
@@ -147,10 +149,16 @@ BREAKAGES: dict[str, tuple[Callable[[Site], None], str]] = {
         f"deployed commit is '{'c' * 40}', expected {COMMIT}"),
     "missing static file": (
         lambda site: site.set(SCRIPT_FILE, "Not Found", "text/plain", status=404),
-        "static files of the sign-in page: 1 of 2 load, not {url}" + SCRIPT_FILE + " (HTTP 404 text/plain)"),
+        "static files of the sign-in page: 1 of 2 load, not {url}" + SCRIPT_FILE
+        + " (HTTP 404 text/plain, curl exit 0)"),
     "error page in place of a static file": (
         lambda site: site.set(SCRIPT_FILE, "<html>", "text/html"),
-        "static files of the sign-in page: 1 of 2 load, not {url}" + SCRIPT_FILE + " (HTTP 200 text/html)"),
+        "static files of the sign-in page: 1 of 2 load, not {url}" + SCRIPT_FILE
+        + " (HTTP 200 text/html, curl exit 0)"),
+    "static file that breaks off": (
+        lambda site: site.set(SCRIPT_FILE, "half", "application/javascript", Content_Length="1000"),
+        "static files of the sign-in page: 1 of 2 load, not {url}" + SCRIPT_FILE
+        + " (HTTP 200 application/javascript, curl exit 18)"),
     "service worker of an older build": (
         lambda site: site.set("/sw.js", 'self.__BESEDY_WEB_VERSION = "web-v2-old";',
                               "application/javascript"),
@@ -181,6 +189,18 @@ def test_each_breakage_is_the_only_new_failure(site: Site, breakage: str) -> Non
     # The first failure is the plain http address of this server.
     assert failures(lines)[1:] == [expected.replace("{url}", site.url)]
     assert code == 1
+
+
+def test_waits_for_a_site_that_has_just_started(site: Site) -> None:
+    ready = site.pages["/api/health"]
+    site.set("/api/health", {"status": "ok", "catalogProjection": {"status": "running"}})
+    site.first["/api/health"] = site.pages["/api/health"]
+    site.pages["/api/health"] = ready
+
+    _, lines = run_check(site.url, "--wait", "20")
+
+    assert "ok    health is ok, catalog projection ready" in lines
+    assert site.requests[:2] == [("GET", "/api/health")] * 2
 
 
 def test_unreachable_site_fails_every_check(site: Site) -> None:
@@ -306,7 +326,17 @@ def test_host_part_fails_when_the_web_container_cannot_be_entered(
 ) -> None:
     (tmp_path / "scripts" / "run_web_compose.sh").write_text("exit 1\n")
 
-    assert failures(host())[-1] == "checks inside the web container could not run"
+    assert failures(host())[-1] == "checks inside the web container: 0 of 3 finished"
+
+
+def test_host_part_fails_when_the_web_container_stops_halfway(
+    host: Callable[[], list[str]], tmp_path: Path
+) -> None:
+    (tmp_path / "scripts" / "run_web_compose.sh").write_text(
+        "echo 'ok    jobs API is ready'\nexit 137\n"
+    )
+
+    assert failures(host())[-1] == "checks inside the web container: 1 of 3 finished"
 
 
 @pytest.mark.skipif(shutil.which("just") is None, reason="requires just")
