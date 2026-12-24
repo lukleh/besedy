@@ -9,7 +9,7 @@
  */
 
 import { Page, expect } from "@playwright/test";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { TEST_CATALOG_ID, TEST_EVENTS } from "../../../prisma/test-data";
 
@@ -166,6 +166,32 @@ export async function purgeInvitedUser(email: string): Promise<void> {
   await pool.query("DELETE FROM users WHERE email = $1", [email]);
   await pool.query("DELETE FROM pending_catalog_grant WHERE email = $1", [email]);
   await pool.query("DELETE FROM portal_admission WHERE email = $1", [email]);
+}
+
+/**
+ * Add a recording that belongs to no event and is not published. It plays the
+ * audio files of the given seeded recording under its own hash, which is
+ * returned. Remove it with purgeRecording.
+ */
+export async function addUnpublishedRecording(seededHash: string): Promise<string> {
+  const hash = randomBytes(32).toString("hex");
+  await pool.query(
+    `INSERT INTO catalog_entry (
+       workflow_group_id, audio_hash, compressed_path, compressed_aac_path,
+       duration_hms, has_archived, has_metadata, is_actionable, is_published, updated_at
+     )
+     SELECT workflow_group_id, $1, compressed_path, compressed_aac_path,
+            duration_hms, true, true, true, false, NOW()
+     FROM catalog_entry
+     WHERE workflow_group_id = $2 AND audio_hash = $3`,
+    [hash, TEST_CATALOG_ID, seededHash]
+  );
+  return hash;
+}
+
+export async function purgeRecording(hash: string): Promise<void> {
+  await pool.query("DELETE FROM recording_playback_progress WHERE audio_hash = $1", [hash]);
+  await pool.query("DELETE FROM catalog_entry WHERE audio_hash = $1", [hash]);
 }
 
 /**
