@@ -110,11 +110,13 @@ export function UpdateBanner() {
         : applyState === "waiting-for-connection"
           ? "update.banner.connectionDescription"
           : applyState === "blocked"
-            // Only an automatic update waits, for playback or a download;
-            // the button applies it at once.
+            // Only an automatic update waits, for playback, an upload or a
+            // download; the button applies it at once.
             ? blockedReasons.includes("audio")
               ? "update.banner.audioDescription"
-              : "update.banner.downloadDescription"
+              : blockedReasons.includes("upload")
+                ? "update.banner.uploadDescription"
+                : "update.banner.downloadDescription"
             : updateReady
               ? "update.banner.readyDescription"
               : "update.banner.description";

@@ -443,6 +443,76 @@ describe("ServiceWorkerProvider", () => {
     });
   });
 
+  it.each([
+    { deadline: "ahead", age: -60 * 60 * 1000, appliesLater: false },
+    { deadline: "passed", age: 1000, appliesLater: true }
+  ])(
+    "does not reload when playback pauses with the update deadline $deadline",
+    async ({ age, appliesLater }) => {
+      vi.useFakeTimers();
+      vi.stubEnv("NEXT_PUBLIC_WEB_VERSION", "web-v2-8cd2becee79a5bda17181cca450835451f6e048f");
+      const webVersion = "web-v2-a0579c5ea5cfb3e8d67eea3865751aff64ff6326";
+      const waitingWorker = { postMessage: vi.fn() };
+      Object.defineProperty(navigator, "serviceWorker", {
+        value: {
+          controller: {},
+          register: vi.fn().mockResolvedValue({
+            waiting: waitingWorker,
+            active: {},
+            update: vi.fn().mockResolvedValue(undefined),
+            addEventListener: vi.fn()
+          }),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn()
+        },
+        configurable: true
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: vi.fn().mockResolvedValue({ webVersion })
+        })
+      );
+      const deadline = Date.now() - age;
+      vi.mocked(window.localStorage.getItem).mockImplementation((key: string) =>
+        key === UPDATE_STATE_STORAGE_KEY
+          ? JSON.stringify({ version: webVersion, dismissed: false, deadline })
+          : null
+      );
+      // Paused from the lock screen, with the page in the background.
+      Object.defineProperty(document, "visibilityState", {
+        value: "hidden",
+        configurable: true
+      });
+
+      const runtime = createServiceWorkerRuntime();
+      runtime.setReloadSafety({ automaticBlockerKinds: ["audio"] });
+      runtime.setAppShellMode({
+        isAuthenticatedAppShell: true,
+        shouldSilentlyActivateWaitingWorker: false
+      });
+      const stop = runtime.start();
+      await vi.advanceTimersByTimeAsync(0);
+      notifyWebVersionObserver(webVersion);
+      expect(runtime.getSnapshot().updateAvailable).toBe(true);
+
+      runtime.setReloadSafety({ automaticBlockerKinds: [] });
+      await vi.advanceTimersByTimeAsync(4 * 60 * 1000);
+      expect(waitingWorker.postMessage).not.toHaveBeenCalledWith({ type: "SKIP_WAITING" });
+      expect(runtime.getSnapshot().applyState).toBe("idle");
+
+      await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
+      if (appliesLater) {
+        expect(waitingWorker.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" });
+      } else {
+        expect(waitingWorker.postMessage).not.toHaveBeenCalledWith({ type: "SKIP_WAITING" });
+      }
+      stop();
+    }
+  );
+
   it("uses real version reachability rather than navigator.onLine", async () => {
     vi.stubEnv("NEXT_PUBLIC_WEB_VERSION", "web-v2-8cd2becee79a5bda17181cca450835451f6e048f");
     const waitingWorker = { postMessage: vi.fn() };

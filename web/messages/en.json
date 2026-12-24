@@ -2206,7 +2206,8 @@
       "delayedDescription": "The update is taking longer than expected. You can close this message and continue; the app will reload when ready.",
       "connectionDescription": "The update server cannot be reached yet. We will retry when the connection returns.",
       "audioDescription": "Playback is active in this or another tab. The update will continue when it stops.",
-      "downloadDescription": "A download is in progress in this or another tab. The update will continue when it finishes."
+      "downloadDescription": "A download is in progress in this or another tab. The update will continue when it finishes.",
+      "uploadDescription": "Recordings are being uploaded in this or another tab. The update will continue when the upload finishes."
     }
   }
 }

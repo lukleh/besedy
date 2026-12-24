@@ -1,3 +1,4 @@
+import { isReloadBlockerKind } from "@/lib/service-worker/reload-safety";
 import { normalizeWebVersion } from "@/lib/service-worker/version";
 import { NextRequest, NextResponse } from "next/server";
 import { WebUpdateEventType } from "@/generated/prisma/enums";
@@ -23,7 +24,6 @@ const ROUTE_GROUPS = new Set([
   "auth",
   "other",
 ]);
-const BLOCKER_KINDS = new Set(["audio", "download"]);
 let nextRetentionCleanupAt = 0;
 
 const EVENT_TYPES: Record<string, WebUpdateEventType> = {
@@ -101,13 +101,7 @@ export async function POST(request: NextRequest) {
   }
 
   const blockerKinds = Array.isArray(body.blockerKinds)
-    ? Array.from(
-        new Set(
-          body.blockerKinds.filter(
-            (kind): kind is string => typeof kind === "string" && BLOCKER_KINDS.has(kind)
-          )
-        )
-      )
+    ? Array.from(new Set(body.blockerKinds.filter(isReloadBlockerKind)))
     : [];
   const routeGroup =
     typeof body.routeGroup === "string" && ROUTE_GROUPS.has(body.routeGroup)
