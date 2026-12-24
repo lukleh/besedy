@@ -94,6 +94,7 @@ export function Combobox({
 
   // Reset highlight when options change
   React.useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional: new options start at the first item
     setHighlightedIndex(0);
   }, [options, showInviteOption]);
 

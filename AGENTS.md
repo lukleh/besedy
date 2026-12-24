@@ -83,8 +83,9 @@ copying command tables or test-user matrices into provider-specific files.
 - Next.js 16 uses `web/src/proxy.ts` instead of `middleware.ts`; keep auth/request interception there and use `proxy*` config keys in `web/next.config.ts`.
 
 ### Web Dependency Compatibility
-- Keep ESLint on major 9 until `eslint-config-next`'s React plugin supports
-  ESLint 10.
+- ESLint is on major 10. The React, import and jsx-a11y plugins brought in by
+  `eslint-config-next` do not list it in their peer ranges yet, so
+  `npm ls eslint` reports them as invalid; their rules work.
 - Before adopting TypeScript 6.1 or newer, confirm the parser brought in by
   `eslint-config-next` has a compatible peer range.
 - Do not encode these compatibility notes as Dependabot `ignore` rules:

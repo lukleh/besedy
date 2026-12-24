@@ -163,7 +163,7 @@ export function TranscriptViewer({
       clock &&
       clock.get() > 0
     ) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- restore the visible playhead after changing transcript source
+      // Restore the visible playhead after changing transcript source.
       setScrollToTime(clock.get());
     }
     prevBackendRef.current = effectiveBackend;

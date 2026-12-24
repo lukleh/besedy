@@ -231,5 +231,6 @@ export async function signOutAndRedirect() {
   clearLastRoute();
   // Notify other tabs to redirect to sign-in page
   broadcastAuthEvent({ type: "signout" });
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full page load drops the signed-out user's data
   window.location.assign("/auth/signin");
 }

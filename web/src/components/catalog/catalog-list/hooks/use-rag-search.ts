@@ -3,6 +3,7 @@
 import {
   useState,
   useEffect,
+  useLayoutEffect,
   useRef,
   useCallback,
   type FormEvent,
@@ -193,17 +194,20 @@ export function useRagSearch({
 
   // Stable refs to avoid callback identity in effect deps.
   const exitRagModeRef = useRef(exitRagMode);
-  exitRagModeRef.current = exitRagMode;
   const executeRagSearchRef = useRef(executeRagSearch);
-  executeRagSearchRef.current = executeRagSearch;
   const onSessionRestoreRef = useRef(onSessionRestore);
-  onSessionRestoreRef.current = onSessionRestore;
+  useLayoutEffect(() => {
+    exitRagModeRef.current = exitRagMode;
+    executeRagSearchRef.current = executeRagSearch;
+    onSessionRestoreRef.current = onSessionRestore;
+  }, [exitRagMode, executeRagSearch, onSessionRestore]);
 
   // Reset state on catalog change.
   // Keep this effect before the restore effect so restored state is not
   // immediately cleared when both effects run in the same commit.
   useEffect(() => {
     ragRestoreDoneRef.current = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional: drop the previous catalog's search
     setRagQuery("");
     setRagSubmittedQuery("");
     setRagResults([]);
@@ -227,6 +231,7 @@ export function useRagSearch({
     const savedQuery = parseStoredRagQuery(raw, ragSessionKey);
     if (!savedQuery) return;
     onSessionRestoreRef.current?.(savedQuery);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional: syncing from sessionStorage
     setRagQuery(savedQuery);
     void executeRagSearchRef.current(savedQuery);
   }, [dataLoaded, canUseRagSearch, ragSessionKey]);

@@ -374,7 +374,6 @@ function useFollowPlayback<T extends Element | number>({
     );
   }, [idlePlayheadIndex]);
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- measures layout after the playhead row changes
     measurePlayhead();
     if (!scroller || idlePlayheadIndex < 0) return;
     scroller.addEventListener("scroll", measurePlayhead, { passive: true });
