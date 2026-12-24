@@ -144,6 +144,11 @@ test.describe("transcript correction", () => {
       const linkedAudio = linkedPage.locator("audio").first();
       await expect.poll(() => linkedAudio.evaluate((element: HTMLAudioElement) => element.paused)).toBe(true);
       await expect.poll(() => linkedAudio.evaluate((element: HTMLAudioElement) => element.currentTime)).toBe(spans[1].startSeconds);
+      // Seeking away and back before the first seek is done can leave Chromium
+      // seeking forever on a page that has just loaded. These keys come faster
+      // than a person's, so each seek is left to finish first.
+      const seekDone = () => expect.poll(() => linkedAudio.evaluate((element: HTMLAudioElement) => element.seeking)).toBe(false);
+      await seekDone();
 
       // Space restarts a finished segment, and seeking to its end while
       // playing still stops there instead of spilling into another segment.
@@ -151,10 +156,12 @@ test.describe("transcript correction", () => {
       await linkedSeek.focus();
       await linkedSeek.press("End");
       await expect.poll(() => linkedAudio.evaluate((element: HTMLAudioElement) => element.currentTime)).toBe(spans[1].endSeconds);
+      await seekDone();
       await linkedSeek.blur();
       await linkedPage.keyboard.press("Space");
       await expect.poll(() => linkedAudio.evaluate((element: HTMLAudioElement) => element.paused)).toBe(false);
       await expect.poll(() => linkedAudio.evaluate((element: HTMLAudioElement) => element.currentTime)).toBeLessThan(spans[1].startSeconds + 1);
+      await seekDone();
       await linkedSeek.focus();
       await linkedSeek.press("End");
       await expect.poll(() => linkedAudio.evaluate((element: HTMLAudioElement) => element.paused)).toBe(true);
