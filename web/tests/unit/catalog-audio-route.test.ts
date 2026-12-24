@@ -389,6 +389,66 @@ describe("catalog audio route", () => {
     }
   });
 
+  // Next.js answers HEAD by calling GET and never reads the body.
+  describe("HEAD", () => {
+    const send = (method: "GET" | "HEAD", query: string, range: string | null) =>
+      getAudio(
+        new NextRequest(
+          `http://localhost/api/catalogs/${CATALOG_ID}/recordings/${HASH}/audio${query}`,
+          { method, headers: range ? { range } : undefined }
+        ),
+        { params: Promise.resolve({ id: CATALOG_ID, hash: HASH }) }
+      );
+
+    it.each([
+      { label: "full stream", query: "", range: null, status: 200 },
+      { label: "range stream", query: "", range: "bytes=100-199", status: 206 },
+      { label: "full download", query: "?download=true", range: null, status: 200 },
+      { label: "range download", query: "?download=true", range: "bytes=-50", status: 206 },
+    ])("matches GET without opening the file or auditing a delivery ($label)", async ({ query, range, status }) => {
+      const get = await send("GET", query, range);
+      await get.arrayBuffer();
+      vi.clearAllMocks();
+      const createReadStreamSpy = vi.spyOn(fs, "createReadStream");
+
+      try {
+        const head = await send("HEAD", query, range);
+
+        expect(head.status).toBe(status);
+        expect(head.status).toBe(get.status);
+        expect([...head.headers]).toEqual([...get.headers]);
+        expect(head.headers.get("Content-Length")).not.toBeNull();
+        expect(head.body).toBeNull();
+        expect(createReadStreamSpy).not.toHaveBeenCalled();
+        expect(mockRequireCatalogRecordingAccess).toHaveBeenCalledTimes(1);
+        expect(mockLogAudioStreamed).not.toHaveBeenCalled();
+        expect(mockLogAudioDownloaded).not.toHaveBeenCalled();
+      } finally {
+        createReadStreamSpy.mockRestore();
+      }
+    });
+
+    it("returns 416 for an unsatisfiable range", async () => {
+      const response = await send("HEAD", "", `bytes=${FILE_SIZE}-`);
+      expect(response.status).toBe(416);
+      expect(response.headers.get("Content-Range")).toBe(`bytes */${FILE_SIZE}`);
+    });
+
+    it("returns 404 when the file is missing", async () => {
+      fs.rmSync(audioPath);
+      expect((await send("HEAD", "", null)).status).toBe(404);
+    });
+
+    it("applies the recording and download access checks", async () => {
+      const denied = () => NextResponse.json({ error: "denied" }, { status: 403 });
+      mockRequireCatalogRecordingDownload.mockResolvedValue(denied());
+      expect((await send("HEAD", "?download=true", null)).status).toBe(403);
+      mockRequireCatalogRecordingAccess.mockResolvedValue(denied());
+      expect((await send("HEAD", "", null)).status).toBe(403);
+      expect(mockGetCatalogEntry).not.toHaveBeenCalled();
+    });
+  });
+
   it("returns 416 without an audit entry for an inverted range", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
 

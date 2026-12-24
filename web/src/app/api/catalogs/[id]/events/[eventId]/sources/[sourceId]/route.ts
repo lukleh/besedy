@@ -72,8 +72,9 @@ async function requireEvent(catalogId: string, eventId: number): Promise<boolean
 
 /**
  * GET /api/catalogs/:id/events/:eventId/sources/:sourceId - Open URL/file
+ * (Next.js also calls this for HEAD)
  */
-export async function GET(_request: NextRequest, { params }: RouteParams) {
+export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
     const rawParams = await params;
     const paramsResult = validateParams(
@@ -144,19 +145,29 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     const contentType = fileSource.mimeType || "application/octet-stream";
     const downloadName = fileSource.originalName || fileSource.storedName;
 
+    const init = {
+      status: 200,
+      headers: {
+        "Content-Type": contentType,
+        "Content-Length": String(fileCheck.stat.size),
+        "Content-Disposition": getContentDisposition(downloadName),
+        "Cache-Control": "private, max-age=3600",
+      },
+    };
+    // Next.js never reads the body for HEAD, which would leave the file open.
+    if (request.method === "HEAD") return new NextResponse(null, init);
+
     return openReadStream(pathValidation.resolvedPath, undefined, (stream) => {
       stream.on("error", (error) => {
         console.error(`Error streaming event source ${pathValidation.resolvedPath}:`, error);
       });
-      return new NextResponse(stream as unknown as ReadableStream, {
-        status: 200,
-        headers: {
-          "Content-Type": contentType,
-          "Content-Length": String(fileCheck.stat.size),
-          "Content-Disposition": getContentDisposition(downloadName),
-          "Cache-Control": "private, max-age=3600",
-        },
-      });
+      // Built first: a response cannot wrap a stream that is already destroyed.
+      const response = new NextResponse(stream as unknown as ReadableStream, init);
+      // Cancelling a body that was never read does not close the file, so a
+      // client that disconnects early has to close it here.
+      if (request.signal.aborted) stream.destroy();
+      else request.signal.addEventListener("abort", () => stream.destroy(), { once: true });
+      return response;
     });
   } catch (error) {
     if (isAuthError(error)) {
