@@ -128,10 +128,10 @@ test.describe('Header back navigation', () => {
       '/downloads?backTo=%2Fsettings',
     );
     const settingsItem = page.getByRole('menuitem', { name: /^settings|^nastavení/i });
-    await expect(async () => {
-      await page.getByTestId('user-menu-trigger').filter({ visible: true }).first().click();
-      await expect(settingsItem).toBeVisible({ timeout: 2_000 });
-    }).toPass();
+    // The menu used above still takes outside clicks while it fades out, so a
+    // click on the trigger now would open it and close it again.
+    await expect(settingsItem).toHaveCount(0);
+    await page.getByTestId('user-menu-trigger').filter({ visible: true }).first().click();
     await expect(settingsItem).toHaveAttribute(
       'href',
       `/settings?backTo=${encodeURIComponent(recording)}`,
