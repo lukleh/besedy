@@ -1282,7 +1282,7 @@ test('@smoke MCP enforces listener visibility and hidden-target semantics', asyn
 
     // Lookup tools must not leak metadata that only hidden content uses. The
     // unreleased seeded event is the only event at its location, and the
-    // recording linked to it is one of two seeded recordings by its recorder.
+    // recording linked to it is one of three seeded recordings by its recorder.
     const locations = await callMcpTool<{
       locations: Array<{ name: string; eventCount: number }>;
     }>(request, listener, 'list_locations', {});

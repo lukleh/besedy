@@ -461,6 +461,12 @@ async function main() {
         album: "Notes",
         date: "2024",
       },
+      {
+        title: "Ten Minute Talk",
+        artist: "Recorder B",
+        album: "Sessions",
+        date: "2024",
+      },
     ];
 
     let catalogEntryCount = 0;

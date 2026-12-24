@@ -103,6 +103,7 @@ export async function generateMetadataCatalog(fixturesDir: string): Promise<stri
     { title: "Short Clip", artist: "Recorder A", album: "Clips", date: "2023", genre: "Speech" },
     { title: "Extended Session", artist: "Recorder B", album: "Sessions", date: "2024", genre: "Discussion" },
     { title: "Quick Note", artist: "Recorder A", album: "Notes", date: "2024", genre: "Memo" },
+    { title: "Ten Minute Talk", artist: "Recorder B", album: "Sessions", date: "2024", genre: "Speech" },
   ];
 
   const rows = TEST_AUDIO_FILES.map((file, i) => ({

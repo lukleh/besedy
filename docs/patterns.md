@@ -214,6 +214,8 @@ Seeded test users: see `web/prisma/test-data.ts` and
 `web/tests/e2e/helpers/auth.ts`. Accounts: superadmin, admin, one per
 catalog role (catalog_admin, curator, host, corrector, reader, listener),
 downloader (reader + download_audio), noaccess, pending, blocked.
+A test that changes what belongs to one person, such as listening progress,
+makes its own user with `createUser` and removes it with `deleteUser`.
 
 ### Assertion Patterns
 
