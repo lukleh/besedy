@@ -1497,6 +1497,59 @@ describe("ServiceWorkerProvider", () => {
     stop();
   });
 
+  // After a hard reload, no open page uses the old worker, so an update
+  // activates on its own and claims the page without the banner.
+  it.each([
+    { label: "a hard-reloaded page reloads for an update", activeState: "activated", reloads: 1 },
+    { label: "a first install that is still activating does not reload", activeState: "activating", reloads: 0 }
+  ])("$label", async ({ activeState, reloads }) => {
+    const listeners = new Map<string, Set<() => void>>();
+    const registrationMock = {
+      waiting: null,
+      installing: null,
+      active: { state: activeState },
+      update: vi.fn().mockResolvedValue(undefined),
+      addEventListener: vi.fn()
+    };
+    const serviceWorkerMock = {
+      controller: null as unknown,
+      register: vi.fn().mockResolvedValue(registrationMock),
+      addEventListener: vi.fn((event: string, handler: () => void) => {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)?.add(handler);
+      }),
+      removeEventListener: vi.fn()
+    };
+    Object.defineProperty(navigator, "serviceWorker", {
+      value: serviceWorkerMock,
+      configurable: true
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: vi.fn().mockResolvedValue({ webVersion: "web-v2-a0579c5ea5cfb3e8d67eea3865751aff64ff6326" })
+      })
+    );
+    const reloadPage = vi.fn();
+    const runtime = createServiceWorkerRuntime({ reloadPage });
+    runtime.setAppShellMode({
+      isAuthenticatedAppShell: true,
+      shouldSilentlyActivateWaitingWorker: false
+    });
+    const stop = runtime.start();
+    await waitFor(() => expect(runtime.getSnapshot().isRegistered).toBe(true));
+
+    serviceWorkerMock.controller = {};
+    await act(async () => {
+      listeners.get("controllerchange")?.forEach((handler) => handler());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(reloadPage).toHaveBeenCalledTimes(reloads);
+    stop();
+  });
+
   it("does not reload when the app leaves the authenticated shell during the probe", async () => {
     const listeners = new Map<string, Set<() => void>>();
     const waitingWorker = { postMessage: vi.fn() };
