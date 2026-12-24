@@ -20,6 +20,15 @@ interface EventListItem {
   title: string | null;
 }
 
+const formatSeededDate = (spec: (typeof TEST_EVENTS)[number]): string =>
+  new Intl.DateTimeFormat("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  }).format(
+    new Date(spec.dateYear, (spec.dateMonth ?? 1) - 1, spec.dateDay ?? 1)
+  );
+
 async function getEventIdByTitle(
   request: APIRequestContext,
   title: string
@@ -128,14 +137,6 @@ test.describe("Event Catalog", () => {
     // The events list identifies events by date + location; titles are not
     // rendered in the list. The list is duplicated in DOM for desktop/mobile
     // layouts (container-query toggled), so pick the visible copy.
-    const formatSeededDate = (spec: (typeof TEST_EVENTS)[number]): string =>
-      new Intl.DateTimeFormat("en-US", {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-      }).format(
-        new Date(spec.dateYear, (spec.dateMonth ?? 1) - 1, spec.dateDay ?? 1)
-      );
     const firstDate = formatSeededDate(TEST_EVENTS[0]);
     const secondDate = formatSeededDate(TEST_EVENTS[1]);
     await expect(
@@ -148,16 +149,21 @@ test.describe("Event Catalog", () => {
 
   test("event detail shows primary section and edit link", async ({ page }) => {
     await devLogin(page, "admin");
-    const eventId = await getEventIdByTitle(page.request, TEST_EVENTS[0].title);
+    const event = TEST_EVENTS[0];
+    const eventId = await getEventIdByTitle(page.request, event.title);
 
     await page.goto(URLS.event(eventId));
     await waitForPageReady(page);
 
-    // The event detail page embeds the primary recording's player and
-    // surfaces the event metadata in a side panel. Verify the seeded event
-    // title is present as metadata and the edit menu leads to the editor.
+    // The event page shows the primary recording under a heading made of the
+    // event's date and location (joined by a dot except on phones); the event
+    // title is not rendered there. Verify the heading, and that the edit menu
+    // leads to the editor.
     await expect(
-      page.getByText(TEST_EVENTS[0].title).filter({ visible: true }).first()
+      page.getByRole("heading", {
+        level: 1,
+        name: new RegExp(`^${formatSeededDate(event)}.*${event.location}$`),
+      })
     ).toBeVisible({ timeout: 10000 });
     await page
       .getByRole("button", { name: /edit event/i })

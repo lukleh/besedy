@@ -16,6 +16,7 @@ import {
   TEST_AUDIO_FILES,
 } from "./helpers/fixtures";
 import {
+  isAudioResponse,
   openFirstPlayableCatalogItem,
   waitForAudioState,
   waitForPageReady,
@@ -49,13 +50,7 @@ test.describe("User Workflows", () => {
     await expect(playButton).toBeVisible({ timeout: 15000 });
 
     const audioResponsePromise = page
-      .waitForResponse(
-        (response) =>
-          response.url().includes("/api/catalogs/") &&
-          response.url().includes("/recordings/") &&
-          response.url().includes("/audio"),
-        { timeout: 5000 }
-      )
+      .waitForResponse(isAudioResponse, { timeout: 5000 })
       .catch(() => null);
 
     // Verify audio playback works - click play and verify state changes
@@ -274,8 +269,10 @@ test.describe("User Workflows", () => {
     await expect(page.getByTestId("audio-play-button")).toBeVisible({
       timeout: 10000,
     });
+    // Exact: once events.spec.ts has made this a primary recording, the page
+    // also has a "Transcript check has not started" heading.
     await expect(
-      page.getByRole("heading", { name: /transcript/i })
+      page.getByRole("heading", { name: "Transcript", exact: true })
     ).toBeVisible({ timeout: 10000 });
   });
 
