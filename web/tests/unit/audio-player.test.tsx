@@ -381,40 +381,82 @@ describe("AudioPlayer bounded playback", () => {
     expect(pauseMock).toHaveBeenCalledTimes(1);
   });
 
-  it("stops at the linked end between timeupdates, checking every frame while playing", async () => {
-    const frames: FrameRequestCallback[] = [];
-    vi.stubGlobal(
-      "requestAnimationFrame",
-      vi.fn((callback: FrameRequestCallback) => frames.push(callback))
-    );
-    vi.stubGlobal("cancelAnimationFrame", vi.fn());
-    try {
-      const { audio } = renderPlayer({ playbackEnd: 20 });
+  describe("between timeupdates, with a check every frame while playing", () => {
+    // Pending frames by id. Cancelling removes one, as in a browser: a check
+    // that is dropped and not restarted must leave nothing here.
+    const frames = new Map<number, FrameRequestCallback>();
+
+    beforeEach(() => {
+      let lastId = 0;
+      vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+        frames.set(++lastId, callback);
+        return lastId;
+      });
+      vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      frames.clear();
+    });
+
+    function runFrame() {
+      const pending = [...frames.values()];
+      frames.clear();
+      act(() => pending.forEach((callback) => callback(0)));
+    }
+
+    async function startPlaying() {
+      const { audio, unmount } = renderPlayer({ playbackEnd: 20 });
       const setPaused = mockPaused(audio, false);
       const pauseMock = vi.fn(() => setPaused(true));
       audio.pause = pauseMock;
-
+      frames.clear();
+      audio.currentTime = 19.9;
       await act(async () => {
         audio.dispatchEvent(new Event("play"));
       });
-      expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+      return { audio, unmount, setPaused, pauseMock };
+    }
 
-      // Still short of the end: the watch asks for the next frame.
-      audio.currentTime = 19.9;
-      act(() => frames.shift()?.(0));
+    it("stops at the linked end", async () => {
+      const { audio, pauseMock } = await startPlaying();
+      expect(frames.size).toBe(1);
+
+      // Still short of the end: the check asks for the next frame.
+      runFrame();
       expect(pauseMock).not.toHaveBeenCalled();
-      expect(requestAnimationFrame).toHaveBeenCalledTimes(2);
+      expect(frames.size).toBe(1);
 
-      // The audio runs past the end before the next timeupdate.
+      // The audio runs past the end before the first timeupdate.
       audio.currentTime = 20.05;
-      act(() => frames.shift()?.(0));
+      runFrame();
       expect(pauseMock).toHaveBeenCalledTimes(1);
       expect(audio.currentTime).toBe(20);
-      expect(requestAnimationFrame).toHaveBeenCalledTimes(2);
-      expect(frames).toHaveLength(0);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+      await act(async () => {
+        audio.dispatchEvent(new Event("pause"));
+      });
+      expect(frames.size).toBe(0);
+    });
+
+    it("stops checking when paused", async () => {
+      const { audio, setPaused } = await startPlaying();
+      expect(frames.size).toBe(1);
+
+      setPaused(true);
+      await act(async () => {
+        audio.dispatchEvent(new Event("pause"));
+      });
+      expect(frames.size).toBe(0);
+    });
+
+    it("stops checking when the player unmounts", async () => {
+      const { unmount } = await startPlaying();
+      expect(frames.size).toBe(1);
+
+      unmount();
+      expect(frames.size).toBe(0);
+    });
   });
 
   it("stops again when the same excerpt is requested again", () => {
