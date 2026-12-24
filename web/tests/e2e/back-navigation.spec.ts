@@ -20,6 +20,7 @@ import { waitForPageReady } from './helpers/navigation';
 import {
   clearOfflineStorage,
   setOffline,
+  waitForDownloadsShell,
   waitForOfflineIndicator,
   waitForServiceWorker,
 } from './helpers/offline';
@@ -176,14 +177,7 @@ test.describe('Header back navigation', () => {
     await expect(eventDownload).toHaveAttribute('data-status', 'complete', {
       timeout: 120_000,
     });
-    await expect
-      .poll(() =>
-        page.evaluate(async () => {
-          const cache = await caches.open('besedy-offline-shell-v1');
-          return Boolean(await cache.match('/downloads'));
-        }),
-      )
-      .toBe(true);
+    await waitForDownloadsShell(page);
 
     // Playwright's offline emulation leaves navigator.onLine true in documents
     // loaded while offline; a real offline browser reports false.

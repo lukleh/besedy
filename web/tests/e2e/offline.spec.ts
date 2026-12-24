@@ -9,6 +9,7 @@
 
 import { test, expect } from './helpers/base-test';
 import type { APIRequestContext } from '@playwright/test';
+import type { AudioCacheMeta } from '../../src/lib/offline/audio-cache-format';
 import { loginAs } from './helpers/auth';
 import {
   URLS,
@@ -17,13 +18,14 @@ import {
   TEST_CATALOG_ID,
   TEST_EVENTS,
 } from './helpers/fixtures';
-import { waitForPageReady } from './helpers/navigation';
+import { isAudioResponse, waitForPageReady } from './helpers/navigation';
 import {
   clearOfflineStorage,
   downloadButton,
   downloadCurrentRecording,
   expectDownloadStatus,
   setOffline,
+  waitForDownloadsShell,
   waitForOfflineIndicator,
   waitForOfflineIndicatorGone,
   waitForServiceWorker,
@@ -137,28 +139,28 @@ test.describe('Offline Mode', () => {
       await waitForPageReady(page);
       await waitForServiceWorker(page);
 
-      const playButton = page.getByTestId('audio-play-button');
-      await expect(playButton).toBeVisible();
-
-      const audioResponsePromise = page.waitForResponse(
-        (response) =>
-          response.url().includes('/api/catalogs/') &&
-          response.url().includes('/recordings/') &&
-          response.url().endsWith('/audio'),
-        { timeout: 10_000 },
-      );
-
-      await playButton.click();
-
+      // Load the page again under the worker, and listen from the start:
+      // WebKit fetches this short recording as the page loads and requests
+      // nothing more on play.
+      const audioResponsePromise = page.waitForResponse(isAudioResponse, {
+        timeout: 10_000,
+      });
+      await page.reload();
+      await waitForPageReady(page);
       const audioResponse = await audioResponsePromise;
-      expect(audioResponse.status()).not.toBe(403);
-      await expect(playButton).toHaveAttribute(
-        'aria-label',
-        /pause|buffering|reconnecting/i,
-        {
-          timeout: 10_000,
-        },
+      expect([200, 206]).toContain(audioResponse.status());
+
+      const audio = page.locator('audio');
+      const positionBeforePlay = await audio.evaluate(
+        (element: HTMLAudioElement) => element.currentTime,
       );
+      await page.getByTestId('audio-play-button').click();
+      await expect
+        .poll(
+          () => audio.evaluate((element: HTMLAudioElement) => element.currentTime),
+          { timeout: 10_000 },
+        )
+        .toBeGreaterThan(positionBeforePlay + 0.5);
     });
   });
 
@@ -282,15 +284,27 @@ test.describe('Offline Mode', () => {
         timeout: 120_000,
       });
 
+      // The player switches to the downloaded package by itself; every browser
+      // plays it through the worker (#162). Playwright's WebKit refuses to
+      // start any load while offline, even one the worker answers, so let the
+      // package and the Downloads page finish loading first.
+      const audio = page.locator('audio');
+      await expect
+        .poll(
+          () =>
+            audio.evaluate(
+              (element: HTMLAudioElement) =>
+                /[?&]local=1(?:&|$)/.test(element.currentSrc) &&
+                element.readyState >= HTMLMediaElement.HAVE_METADATA,
+            ),
+          { timeout: 15_000 },
+        )
+        .toBe(true);
+      await waitForDownloadsShell(page);
+
       // The page is already open; only the network goes away.
       await setOffline(context, true);
       await waitForOfflineIndicator(page);
-
-      const audio = page.locator('audio');
-      // Every browser plays the package through the worker (#162).
-      await expect(audio).toHaveAttribute('src', /[?&]local=1(?:&|$)/, {
-        timeout: 15_000,
-      });
       await page.getByTestId('audio-play-button').click();
       await expect
         .poll(
@@ -332,14 +346,7 @@ test.describe('Offline Mode', () => {
       await expect(eventDownload).toHaveAttribute('data-status', 'complete', {
         timeout: 120_000,
       });
-      await expect
-        .poll(() =>
-          page.evaluate(async () => {
-            const cache = await caches.open('besedy-offline-shell-v1');
-            return Boolean(await cache.match('/downloads'));
-          }),
-        )
-        .toBe(true);
+      await waitForDownloadsShell(page);
 
       await page.goto('/downloads');
       const card = page.getByTestId(
@@ -416,8 +423,17 @@ test.describe('Offline Mode', () => {
 
       // A partial download is valid resumable state. Its next Range request
       // passes through the worker and must not make the worker delete chunk 0.
+      const partialMeta: AudioCacheMeta = {
+        schemaVersion: 1,
+        generation: 'e2e-partial',
+        totalSize: 10,
+        chunkCount: 1,
+        chunkSizes: [5],
+        contentType: 'audio/webm',
+        complete: false,
+      };
       const partialDownloadSurvived = await page.evaluate(
-        async ({ catalogId, hash }) => {
+        async ({ catalogId, hash, meta }) => {
           const audioUrl = new URL(
             `/api/catalogs/${catalogId}/recordings/${hash}/audio`,
             window.location.origin,
@@ -431,16 +447,9 @@ test.describe('Offline Mode', () => {
           );
           await cache.put(
             metaKey,
-            new Response(
-              JSON.stringify({
-                totalSize: 10,
-                chunkCount: 1,
-                chunkSizes: [5],
-                contentType: 'audio/webm',
-                complete: false,
-              }),
-              { headers: { 'content-type': 'application/json' } },
-            ),
+            new Response(JSON.stringify(meta), {
+              headers: { 'content-type': 'application/json' },
+            }),
           );
 
           const response = await fetch(audioUrl, {
@@ -453,21 +462,18 @@ test.describe('Offline Mode', () => {
           await Promise.all([cache.delete(metaKey), cache.delete(chunkKey)]);
           return survived;
         },
-        { catalogId: TEST_CATALOG_ID, hash: FIRST_RECORDING.hash },
+        {
+          catalogId: TEST_CATALOG_ID,
+          hash: FIRST_RECORDING.hash,
+          meta: partialMeta,
+        },
       );
       expect(partialDownloadSurvived).toBe(true);
 
       await downloadCurrentRecording(page);
 
       // Completing a download warms the real Downloads route automatically.
-      await expect
-        .poll(() =>
-          page.evaluate(async () => {
-            const cache = await caches.open('besedy-offline-shell-v1');
-            return Boolean(await cache.match('/downloads'));
-          }),
-        )
-        .toBe(true);
+      await waitForDownloadsShell(page);
 
       await setOffline(context, true);
       await page.goto('/downloads');
@@ -499,12 +505,9 @@ test.describe('Offline Mode', () => {
       const progressSlider = page.getByRole('slider', {
         name: 'Playback progress',
       });
+      // Move to a position the server does not have: 10 seconds from the start.
       await progressSlider.press('Home');
-      // The shared player slider uses 100 ms steps.
-      for (let step = 0; step < 50; step += 1) {
-        await progressSlider.press('ArrowRight');
-      }
-      await expect(progressSlider).toHaveAttribute('aria-valuenow', '5');
+      await page.getByTestId('audio-skip-forward').click();
       await expect
         .poll(() =>
           page.evaluate(async () => {
@@ -532,7 +535,7 @@ test.describe('Offline Mode', () => {
             return entries[0]?.positionSec ?? null;
           }),
         )
-        .toBe(5);
+        .toBe(10);
 
       await setOffline(context, false);
       // CDP updates navigator.onLine but does not reliably emit the browser
@@ -552,7 +555,7 @@ test.describe('Offline Mode', () => {
           },
           { timeout: 15_000 },
         )
-        .toBe(5);
+        .toBe(10);
     });
 
     test('an offline navigation keeps its URL and explains what is unavailable', async ({
@@ -598,14 +601,7 @@ test.describe('Offline Mode', () => {
       await expect(eventDownload).toHaveAttribute('data-status', 'complete', {
         timeout: 120_000,
       });
-      await expect
-        .poll(() =>
-          page.evaluate(async () => {
-            const cache = await caches.open('besedy-offline-shell-v1');
-            return Boolean(await cache.match('/downloads'));
-          }),
-        )
-        .toBe(true);
+      await waitForDownloadsShell(page);
 
       // A fresh document at the normal event URL, without a connection.
       await setOffline(context, true);

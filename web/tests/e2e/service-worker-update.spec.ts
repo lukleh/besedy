@@ -6,6 +6,9 @@ import { URLS } from './helpers/fixtures';
 import { waitForPageReady } from './helpers/navigation';
 import { waitForServiceWorker } from './helpers/offline';
 
+// The runtime accepts only versions in the form resolve_web_version.sh emits.
+const BUILD_B_VERSION = `web-v2-${'b'.repeat(40)}`;
+
 test.describe('Service worker updates', () => {
   test.skip(
     ({ browserName }) => browserName !== 'chromium',
@@ -33,7 +36,7 @@ test.describe('Service worker updates', () => {
         body: JSON.stringify({
           commit: 'build-b',
           commitShort: 'build-b',
-          webVersion: 'build-b',
+          webVersion: BUILD_B_VERSION,
           buildTime: null,
           environment: 'test',
         }),
@@ -58,13 +61,11 @@ test.describe('Service worker updates', () => {
     await page.goto(URLS.catalog);
     await waitForPageReady(page);
 
-    if (
-      !(await page.evaluate(() => navigator.serviceWorker.controller !== null))
-    ) {
-      await page.reload();
-      await waitForPageReady(page);
-    }
+    // Reload once build A is in control, so that the page under test started
+    // with a worker and does not take build B for its first install.
     await waitForServiceWorker(page);
+    await page.reload();
+    await waitForPageReady(page);
 
     await context.unroute('**/sw.js');
     await page.evaluate(async () => {

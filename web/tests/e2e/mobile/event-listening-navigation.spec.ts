@@ -140,7 +140,9 @@ test.describe('Mobile event listening flow', () => {
       testInfo.project.name === 'Desktop Chrome',
       'This flow exercises the mobile event controls',
     );
-    await loginAs(page, 'listener');
+    // Not the listener: smoke.spec.ts plays this event to its end as the
+    // listener. That marks it as listened for good, which hides the percentage.
+    await loginAs(page, 'downloader');
     await page.goto(URLS.catalog);
     await waitForPageReady(page);
 

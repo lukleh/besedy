@@ -62,6 +62,26 @@ export async function waitForServiceWorker(page: Page, timeout = 10_000): Promis
   );
 }
 
+/**
+ * Wait until the Downloads page is ready for offline use. A finished download
+ * loads that page in a hidden frame to cache it. Going offline while the frame
+ * is loading leaves its scripts uncached, and WebKit reports each failed one
+ * as a page error.
+ */
+export async function waitForDownloadsShell(page: Page): Promise<void> {
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const cache = await caches.open("besedy-offline-shell-v1");
+        return Boolean(await cache.match("/downloads"));
+      })
+    )
+    .toBe(true);
+  await expect(page.locator('iframe[src^="/downloads?warm"]')).toHaveCount(0, {
+    timeout: 15_000,
+  });
+}
+
 /** Delete every offline cache and the downloads registry. */
 export async function clearOfflineStorage(page: Page): Promise<void> {
   await page.evaluate(async () => {
