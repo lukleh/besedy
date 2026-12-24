@@ -92,6 +92,9 @@ The JSON also distinguishes required headers from nonblank cells. The web image
 uses a small runtime copy in `src/lib/catalog-sync/csv-contract.ts`, checked against
 the canonical rules by the same contract suite; Python tests check the rules against
 actual writer output.
+`web/scripts/pipeline-output-smoke.ts` goes further: CI runs the pipeline with fake
+backends, syncs its CSVs into PostgreSQL and opens the transcripts and playback files
+they lead to.
 
 Sync rejects CSV parsing errors, blank or duplicate column names, and sources
 missing any current writer header, including `added_at`, `Hash Algorithm` in

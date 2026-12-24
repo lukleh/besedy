@@ -383,6 +383,26 @@ jobs:
         run: npx vitest run tests/unit/audit-postgres.test.ts --project=node
         env:
           BESEDY_AUDIT_MIGRATION_TEST_DATABASE_URL: postgresql://besedy_migrator:migrator@localhost:5432/besedy_audit_migration_test
+      # The web app reads what the pipeline really wrote: one pipeline test runs
+      # the catalog commands with real ffmpeg, keeps its files, and the smoke
+      # check syncs and opens them. Without ffmpeg the test would only skip, but
+      # then there is no catalog to read and the smoke check fails.
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          enable-cache: true
+          prune-cache: true
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Run the pipeline and keep its output
+        working-directory: .
+        run: uv run --locked pytest tests/test_pipeline_end_to_end.py -k test_added_recording -q
+        env:
+          BESEDY_PIPELINE_OUTPUT_DIR: ${{ runner.temp }}/pipeline-output
+      - name: Read the pipeline output in the web app as besedy_app
+        run: npm run test:pipeline-output-smoke
+        env:
+          DATABASE_URL: postgresql://besedy_app:app@localhost:5432/besedy_correction_ci
+          BESEDY_PIPELINE_OUTPUT_DIR: ${{ runner.temp }}/pipeline-output
 
   secrets:
     name: Secret scan
