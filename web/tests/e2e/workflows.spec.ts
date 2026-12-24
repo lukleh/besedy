@@ -288,6 +288,7 @@ test.describe("User Workflows", () => {
 
   test("reader with download extra can download recordings", async ({
     page,
+    browserName,
   }) => {
     await loginAs(page, "downloader");
     await page.goto(URLS.recording(FIRST_RECORDING.hash));
@@ -300,15 +301,27 @@ test.describe("User Workflows", () => {
     await expect(transcriptHeading).toBeVisible({ timeout: 10000 });
 
     // Everyone has the separate button that saves a recording for offline
-    // listening; this menu saves the audio as a file and needs the extra.
+    // listening; this menu saves the audio as a file and needs the extra. The
+    // file opens in a new tab, so listen on the whole context.
     await page.getByRole("button", { name: "Download audio", exact: true }).click();
-    const downloadPromise = page.waitForEvent("download");
+    const responsePromise = page.context().waitForEvent("response", (response) =>
+      response.status() === 200 &&
+      new URL(response.url()).searchParams.get("download") === "true"
+    );
+    // Playwright's WebKit plays audio sent as an attachment instead of saving it.
+    const downloadPromise =
+      browserName === "webkit" ? null : page.context().waitForEvent("download");
     await page
       .getByRole("menuitem", { name: DOWNLOAD_AUDIO_FILE })
       .or(page.getByRole("button", { name: DOWNLOAD_AUDIO_FILE }))
       .click();
-    const download = await downloadPromise;
-    expect(statSync(await download.path()).size).toBeGreaterThan(1000);
+    const response = await responsePromise;
+    expect(response.headers()["content-disposition"]).toMatch(/^attachment; filename=/);
+    if (downloadPromise) {
+      const download = await downloadPromise;
+      const served = await page.request.get(download.url());
+      expect(statSync(await download.path()).size).toBe((await served.body()).length);
+    }
 
     // Cannot edit
     const editLink = page.getByRole("link", { name: /edit/i });
@@ -401,7 +414,10 @@ test.describe("User Workflows", () => {
     await page.getByRole("option", { name: person.name }).click();
     // The role starts as Listener.
     await dialog.getByRole("button", { name: "Grant Access" }).click();
-    await expect(page.getByText("Access granted", { exact: true })).toBeVisible();
+    await expect(page.getByText("Access granted", { exact: true }).first()).toBeVisible();
+    // On a phone the message is a dialog over the table.
+    await page.reload();
+    await waitForPageReady(page);
     const row = page
       .getByTestId("access-table")
       .getByRole("row", { name: person.email });
@@ -418,7 +434,7 @@ test.describe("User Workflows", () => {
       .getByRole("alertdialog")
       .getByRole("button", { name: /revoke/i })
       .click();
-    await expect(page.getByText("Access revoked", { exact: true })).toBeVisible();
+    await expect(page.getByText("Access revoked", { exact: true }).first()).toBeVisible();
 
     await loginAsEmail(page, person.email);
     await expect(page).toHaveURL(/\/auth\/no-access/);

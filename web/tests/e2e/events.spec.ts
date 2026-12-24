@@ -108,22 +108,28 @@ test.describe("Event Catalog", () => {
     await page.goto(URLS.catalog);
     await waitForPageReady(page);
 
+    // The page asks when a place already has an event on that day, so another
+    // device or an interrupted run must not share the date.
+    const day = 1 + Math.floor(Math.random() * 28);
+    const year = 1900 + Math.floor(Math.random() * 60);
     const title = `Created in the browser ${Date.now()}`;
     await page.getByRole("button", { name: "Create Event" }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Location").selectOption({ index: 1 });
-    await dialog.getByLabel("Year").fill("2019");
+    await dialog.getByLabel("Year").fill(String(year));
     await dialog.getByLabel("Month").fill("5");
-    await dialog.getByLabel("Day").fill("17");
+    await dialog.getByLabel("Day").fill(String(day));
     await dialog.getByLabel(/title/i).fill(title);
     await dialog.getByRole("button", { name: "Create" }).click();
-    await expect(page.getByText("Event created", { exact: true })).toBeVisible();
+    await expect(page.getByText("Event created", { exact: true }).first()).toBeVisible();
 
     const eventId = await getEventIdByTitle(page.request, title);
     try {
       await page.goto(`/catalog/${TEST_CATALOG_ID}/event/${eventId}`);
       await waitForPageReady(page);
-      await expect(page.getByRole("heading", { name: /^May 17, 2019/ })).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: `May ${day}, ${year}` })
+      ).toBeVisible();
       await expect(page.getByText(title)).toBeVisible();
       await expect(page.getByText("Unreleased")).toBeVisible();
     } finally {

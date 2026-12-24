@@ -152,9 +152,6 @@ test.describe("Metadata Audit Logging", () => {
     // Capture timestamp before changes
     const beforeTimestamp = new Date().toISOString();
 
-    // Only entries of this run: earlier ones would pass for a missing one.
-    const since = new Date().toISOString();
-
     // Step 1: Login as curator and make both changes
     await devLogin(page, "curator");
     await page.goto(URLS.recordingEdit(FIRST_RECORDING.hash));

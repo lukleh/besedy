@@ -219,6 +219,7 @@ test.describe("Notifications", () => {
       const firstEvent = TEST_EVENTS[0].title;
       const notificationLink = page.getByRole("link", { name: new RegExp(firstEvent) });
       await notificationLink.click();
+      await expect(page).toHaveURL(/\/event\/\d+/);
 
       // Navigate back
       await page.goBack();
