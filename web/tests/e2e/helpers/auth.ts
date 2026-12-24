@@ -4,12 +4,12 @@
  * Provides reusable login functions for all test user roles.
  * Test users are seeded by prisma/seed-test.ts.
  *
- * Auth sessions are created directly from tests (DB row + signed cookie),
- * so E2E does not rely on runtime mock-auth endpoints.
+ * Auth sessions are created directly from tests (DB row + signed cookie).
+ * Only signInWithMockOAuth goes through the sign-in itself.
  */
 
 import { Page, expect } from "@playwright/test";
-import { createHmac, randomUUID } from "node:crypto";
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { TEST_CATALOG_ID, TEST_EVENTS } from "../../../prisma/test-data";
 
@@ -56,7 +56,8 @@ const DATABASE_URL =
 const AUTH_SECRET = process.env.AUTH_SECRET || "test-secret-for-e2e-tests-32bytes";
 const SESSION_EXPIRES_IN_SECONDS = 60 * 60 * 24 * 180;
 
-const pool = new Pool({
+/** The test database, for what no API can set up, read or clean away. */
+export const pool = new Pool({
   connectionString: DATABASE_URL,
 });
 
@@ -145,6 +146,31 @@ export async function createActiveUserWithoutAccess(
 }
 
 /**
+ * Create a person nobody else in the suite uses, with a role in the test
+ * catalog, and return the email for loginAsEmail. For tests that change what
+ * belongs to one person, such as listening progress. Remove with deleteUser.
+ */
+export async function createUser(
+  role: "listener" | "reader",
+  extraPermissions: string[] = []
+): Promise<string> {
+  const name = `Test ${role} ${randomUUID()}`;
+  const email = `${randomUUID()}@besedy.test`;
+  await createActiveUserWithoutAccess({ email, name }, TEST_CATALOG_ID);
+  await pool.query(
+    `INSERT INTO catalog_access (id, user_id, catalog_id, role, extra_permissions, updated_at)
+     VALUES ($1, $2, $3, $4::"CatalogRole", $5, now())`,
+    [randomUUID(), await getUserIdByEmail(email), TEST_CATALOG_ID, role, extraPermissions]
+  );
+  return email;
+}
+
+/** Remove a user made by createUser, with their access, sessions and progress. */
+export async function deleteUser(email: string): Promise<void> {
+  await pool.query("DELETE FROM users WHERE email = $1", [email]);
+}
+
+/**
  * Delete every event notification for a role in the test catalog. Publishing
  * events fan out notifications to all catalog-access users, so tests that
  * expect the empty-state UI must scrub the target user before asserting.
@@ -156,6 +182,42 @@ export async function clearEventNotificationsForRole(role: UserRole): Promise<vo
     "DELETE FROM event_notifications WHERE user_id = $1 AND catalog_id = $2",
     [userId, TEST_CATALOG_ID]
   );
+}
+
+/**
+ * Delete a user who signed in for the first time during a test, together with
+ * the invitation they claimed.
+ */
+export async function purgeInvitedUser(email: string): Promise<void> {
+  await pool.query("DELETE FROM users WHERE email = $1", [email]);
+  await pool.query("DELETE FROM pending_catalog_grant WHERE email = $1", [email]);
+  await pool.query("DELETE FROM portal_admission WHERE email = $1", [email]);
+}
+
+/**
+ * Add a recording that belongs to no event and is not published. It plays the
+ * audio files of the given seeded recording under its own hash, which is
+ * returned. Remove it with purgeRecording.
+ */
+export async function addUnpublishedRecording(seededHash: string): Promise<string> {
+  const hash = randomBytes(32).toString("hex");
+  await pool.query(
+    `INSERT INTO catalog_entry (
+       workflow_group_id, audio_hash, compressed_path, compressed_aac_path,
+       duration_hms, has_archived, has_metadata, is_actionable, is_published, updated_at
+     )
+     SELECT workflow_group_id, $1, compressed_path, compressed_aac_path,
+            duration_hms, true, true, true, false, NOW()
+     FROM catalog_entry
+     WHERE workflow_group_id = $2 AND audio_hash = $3`,
+    [hash, TEST_CATALOG_ID, seededHash]
+  );
+  return hash;
+}
+
+export async function purgeRecording(hash: string): Promise<void> {
+  await pool.query("DELETE FROM recording_playback_progress WHERE audio_hash = $1", [hash]);
+  await pool.query("DELETE FROM catalog_entry WHERE audio_hash = $1", [hash]);
 }
 
 /**
@@ -301,7 +363,19 @@ export async function loginAs(page: Page, role: UserRole): Promise<void> {
 export async function loginAsEmail(page: Page, email: string): Promise<void> {
   if (page.url() !== "about:blank") await page.goto("about:blank");
   await issueSessionForEmail(page, email);
-  await page.goto("/catalog", { waitUntil: "domcontentloaded" });
+  // Not earlier: leaving while the service worker still loads is an uncaught
+  // page error in WebKit.
+  await page.goto("/catalog", { waitUntil: "networkidle" });
+}
+
+/**
+ * Sign in the way a person does, from an open sign-in page. The mock OAuth
+ * provider stands in for Google and vouches for any address typed into it.
+ */
+export async function signInWithMockOAuth(page: Page, email: string): Promise<void> {
+  await page.getByRole("button", { name: "Sign in with Mock OAuth" }).click();
+  await page.getByPlaceholder("user@example.com").fill(email);
+  await page.getByRole("button", { name: "Sign In", exact: true }).click();
 }
 
 /**

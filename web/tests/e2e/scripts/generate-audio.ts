@@ -1,7 +1,7 @@
 /**
  * Generate test audio files using ffmpeg
  *
- * Creates synthetic audio files (sine waves) for E2E testing.
+ * Creates synthetic audio files (sine waves and noise) for E2E testing.
  * These files are gitignored and regenerated on each test run.
  */
 
@@ -10,16 +10,9 @@ import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
 import { dirname } from "path";
-import { TEST_AUDIO_FILES } from "../../../prisma/test-data";
+import { TEST_AUDIO_FILES, type TestAudioFile } from "../../../prisma/test-data";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-
-export interface TestAudioFile {
-  hash: string;
-  filename: string;
-  duration: number; // seconds
-  frequency: number; // Hz
-}
 
 /**
  * Check if ffmpeg is available
@@ -42,17 +35,21 @@ export async function generateAudioFile(
 ): Promise<string> {
   const outputPath = path.join(outputDir, spec.filename);
 
-  // Generate sine wave audio using ffmpeg
+  // Generate the audio using ffmpeg
   // -f lavfi: use libavfilter input
-  // sine: generate sine wave
+  // sine / anoisesrc: generate a sine wave or (seeded, so repeatable) noise
   // -ar 16000: sample rate 16kHz (matches production requirement)
   // -ac 1: mono channel
+  const source =
+    spec.frequency === null
+      ? `anoisesrc=color=brown:amplitude=0.1:seed=1:sample_rate=16000:duration=${spec.duration}`
+      : `sine=frequency=${spec.frequency}:duration=${spec.duration}`;
   const args = [
     "-y", // overwrite output
     "-f",
     "lavfi",
     "-i",
-    `sine=frequency=${spec.frequency}:duration=${spec.duration}`,
+    source,
     "-ar",
     "16000",
     "-ac",
@@ -149,7 +146,7 @@ export async function generateAllAudio(fixturesDir: string): Promise<void> {
     // as the pipeline names it; correction fingerprints it (ADR 0012).
     await fs.mkdir(path.join(audioDir, "audio_staged"), { recursive: true });
     await fs.copyFile(wavPath, path.join(audioDir, "audio_staged", `${spec.hash}.wav`));
-    console.log(`  Generated: ${spec.filename} (${spec.duration}s @ ${spec.frequency}Hz)`);
+    console.log(`  Generated: ${spec.filename} (${spec.duration}s, ${spec.frequency === null ? "noise" : `${spec.frequency}Hz`})`);
   }
 
   console.log(`Generated ${TEST_AUDIO_FILES.length} audio files in ${audioDir}`);

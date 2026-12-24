@@ -12,6 +12,10 @@ function Slider({
   min = 0,
   max = 100,
   "aria-label": ariaLabel,
+  onValueCommit,
+  onPointerDown,
+  onPointerCancel,
+  onKeyDown,
   ...props
 }: React.ComponentProps<typeof SliderPrimitive.Root>) {
   const _values = React.useMemo(
@@ -23,6 +27,9 @@ function Slider({
           : [min, max],
     [value, defaultValue, min, max]
   )
+  // The browser cancels a touch when it takes it over, e.g. for a system
+  // gesture. Radix then still commits the slider's value, which nobody chose.
+  const cancelledRef = React.useRef(false)
 
   return (
     <SliderPrimitive.Root
@@ -35,6 +42,21 @@ function Slider({
         "relative flex w-full touch-none items-center select-none data-[disabled]:opacity-50 data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-44 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col",
         className
       )}
+      onValueCommit={(next) => {
+        if (!cancelledRef.current) onValueCommit?.(next)
+      }}
+      onPointerDown={(event) => {
+        cancelledRef.current = false
+        onPointerDown?.(event)
+      }}
+      onPointerCancel={(event) => {
+        cancelledRef.current = true
+        onPointerCancel?.(event)
+      }}
+      onKeyDown={(event) => {
+        cancelledRef.current = false
+        onKeyDown?.(event)
+      }}
       {...props}
     >
       <SliderPrimitive.Track

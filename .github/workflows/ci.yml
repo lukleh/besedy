@@ -362,6 +362,10 @@ jobs:
         run: npm run test:catalog-sync-smoke
         env:
           DATABASE_URL: postgresql://besedy_app:app@localhost:5432/besedy_correction_ci
+      - name: Ingest completion and removal check as besedy_app
+        run: npm run test:ingest-complete-smoke
+        env:
+          DATABASE_URL: postgresql://besedy_app:app@localhost:5432/besedy_correction_ci
       # Keep the upgrade fixture separate from the fully migrated smoke DB:
       # each refusal case must start before the audit invariant exists.
       - name: Prepare the canonical audit upgrade database

@@ -29,7 +29,7 @@ import json
 import os
 import stat
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -81,7 +81,7 @@ def atomic_path(
     before_replace: Callable[[], None] | None = None,
     follow_symlinks: bool = True,
     replace_symlink: bool = False,
-) -> Iterator[Path]:
+) -> Generator[Path]:
     """Yield a temp file that replaces final_path on success.
 
     The temp file is created on the same filesystem as the target so
@@ -201,7 +201,7 @@ def atomic_write_json(
 
 
 @contextlib.contextmanager
-def rewrite_lock(path: str | Path) -> Iterator[None]:
+def rewrite_lock(path: str | Path) -> Generator[None]:
     """Hold an exclusive lock for reading and rewriting ``path``.
 
     For files that more than one process rewrites (read, change, atomically
@@ -216,7 +216,7 @@ def rewrite_lock(path: str | Path) -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def exclusive_lock(lock_path: str | Path) -> Iterator[None]:
+def exclusive_lock(lock_path: str | Path) -> Generator[None]:
     """Hold an exclusive ``flock`` on ``lock_path``, creating the file if needed.
 
     The lock belongs to this open file, so a process that already holds it and

@@ -2,15 +2,19 @@
  * Admin recording ingest: page visibility and API gating.
  *
  * Processing itself needs the host Prefect worker and GPU backends, so these
- * tests only cover who can reach the page and the admin API surface.
+ * tests cover who can reach the page, the admin API surface and an upload up to
+ * the point where it is handed to the jobs service, which the stack lacks.
  *
  * @tags @smoke
  */
 
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
 import { test, expect } from "./helpers/base-test";
-import { loginAs } from "./helpers/auth";
+import { loginAs, pool } from "./helpers/auth";
 import { waitForPageReady } from "./helpers/navigation";
 import { TEST_CATALOG_ID } from "./helpers/fixtures";
+import { execInWebContainer } from "./helpers/stack";
 
 test.describe("Admin Ingest @smoke", () => {
   test("admin can open the ingest page from the admin area", async ({ page }) => {
@@ -67,6 +71,64 @@ test.describe("Admin Ingest @smoke", () => {
 
     expect(blocked).toBe(true);
     await expect(page.getByTestId("ingest-upload-list")).toHaveCount(0);
+  });
+
+  test("an upload in chunks is stored intact and waits for a new submit", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "Desktop Chrome", "One upload of this size is enough");
+    test.setTimeout(90_000);
+
+    // Just over the default chunk size, so the first chunk is as large as any
+    // in production and has to fit the server's request body limit.
+    const filename = `upload-${randomUUID()}.wav`;
+    const source = randomBytes(51_000_000);
+    const filePath = testInfo.outputPath(filename);
+    await fs.writeFile(filePath, source);
+    const chunks: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "PUT" && request.url().includes("/chunks/")) chunks.push(request.url());
+    });
+
+    await loginAs(page, "admin");
+    try {
+      await page.goto("/admin/ingest");
+      await waitForPageReady(page);
+      await page.getByTestId("ingest-file-input").setInputFiles(filePath);
+      await page.getByTestId("ingest-upload-button").click();
+
+      // Nothing takes the job here, as when the jobs service is down: the
+      // administrator is told so and can submit the stored file again.
+      const row = page.getByTestId("ingest-intake-row").filter({ hasText: filename });
+      const unconfirmed = row.getByText(/It is not certain that processing started|Není jisté, zda se zpracování spustilo/);
+      const retry = row.getByRole("button", { name: /^(Retry submit|Znovu odeslat)$/ });
+      await expect(unconfirmed).toBeVisible({ timeout: 60_000 });
+      expect(new Set(chunks).size).toBeGreaterThan(1);
+      await expect(retry).toBeVisible();
+      const submitted = page.waitForResponse((response) => response.url().endsWith("/finalize"), { timeout: 30_000 });
+      await retry.click();
+      expect((await submitted).status()).toBe(502);
+      await expect(unconfirmed).toBeVisible();
+      await expect(retry).toBeEnabled();
+
+      const { rows: [intake] } = await pool.query<{ id: string }>(
+        "SELECT id FROM recording_intake WHERE original_filename = $1",
+        [filename]
+      );
+      const directory = `/data/uploads/${TEST_CATALOG_ID}/incoming/${intake.id}`;
+      expect(execInWebContainer("sha256sum", `${directory}/source.wav`).split(" ")[0]).toBe(
+        createHash("sha256").update(source).digest("hex")
+      );
+    } finally {
+      // The page offers no removal once a submit was tried, because the job
+      // may be running; here it never does.
+      const { rows } = await pool.query<{ id: string }>(
+        "DELETE FROM recording_intake WHERE original_filename = $1 RETURNING id",
+        [filename]
+      );
+      for (const { id } of rows) {
+        execInWebContainer("rm", "-rf", `/data/uploads/${TEST_CATALOG_ID}/incoming/${id}`);
+      }
+      await fs.rm(filePath, { force: true });
+    }
   });
 
   test("catalog owners are redirected away from the ingest page", async ({ page }) => {

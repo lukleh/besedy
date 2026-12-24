@@ -1346,11 +1346,53 @@ describe("AudioPlayer progress slider", () => {
 
     await act(async () => {
       fireEvent.pointerUp(slider, { pointerId: 1, clientX: 70 });
+      // Browsers report the lost capture after every drag.
+      fireEvent.lostPointerCapture(slider, { pointerId: 1 });
     });
 
     expect(seeks).toEqual([70]);
     expect(onSeek).toHaveBeenCalledTimes(1);
     expect(onSeek).toHaveBeenCalledWith(70);
+  });
+
+  it("does not seek when the browser cancels a drag", async () => {
+    const { audio, container } = renderPlayer();
+    const seeks = countSeeks(audio);
+    await loadMetadata(audio);
+    const slider = progressSlider(container);
+    const play = async (time: number) => {
+      audio.currentTime = time;
+      await act(async () => {
+        audio.dispatchEvent(new Event("timeupdate"));
+      });
+    };
+    await play(10);
+    seeks.length = 0;
+
+    await act(async () => {
+      fireEvent.pointerDown(slider, { pointerId: 1, clientX: 30, button: 0 });
+    });
+    await act(async () => {
+      fireEvent.pointerMove(slider, { pointerId: 1, clientX: 70 });
+    });
+    await play(12);
+    seeks.length = 0;
+    await act(async () => {
+      fireEvent.pointerCancel(slider, { pointerId: 1 });
+    });
+    await act(async () => {
+      fireEvent.lostPointerCapture(slider, { pointerId: 1 });
+    });
+
+    expect(seeks).toEqual([]);
+    expect(container.textContent).toContain("0:12");
+
+    // The next key press or drag seeks again.
+    const thumb = slider.querySelector('[role="slider"]') as HTMLElement;
+    await act(async () => {
+      fireEvent.keyDown(thumb, { key: "End" });
+    });
+    expect(seeks).toEqual([100]);
   });
 
   it("still seeks on every arrow key press", async () => {
