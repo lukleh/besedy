@@ -123,6 +123,9 @@ services:
       # scripts/run_web_compose.sh sets BESEDY_JOBS_API_HOST to this mode's jobs
       # container; the bare service name jobs-api resolves to every runtime.
       JOBS_API_BASE_URL: ${JOBS_API_BASE_URL:-http://${BESEDY_JOBS_API_HOST:-jobs-api}:8390}
+      # Recording uploads; empty keeps the built-in defaults (docs/web/recording-ingest.md)
+      INGEST_CHUNK_BYTES: ${INGEST_CHUNK_BYTES:-}
+      INGEST_MAX_UPLOAD_BYTES: ${INGEST_MAX_UPLOAD_BYTES:-}
       # RAG search (ColBERT sidecar)
       RAG_BACKEND_KEY: ${RAG_BACKEND_KEY:-faster-whisper/large-v3@silero_vad_v6@lang-cs}
       RAG_COLBERT_TIMEOUT_MS: ${RAG_COLBERT_TIMEOUT_MS:-8000}
