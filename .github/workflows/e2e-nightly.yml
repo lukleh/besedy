@@ -71,6 +71,10 @@ jobs:
       - name: Start the test stack
         id: stack
         run: just test-up
+      # The check that runs after a production deploy, tried on a real build.
+      - name: Live site check
+        if: matrix.project == 'Desktop Chrome'
+        run: bash scripts/check_live_site.sh --test-stack --host http://localhost:3002
       - name: Invitation transaction and rollback tests
         if: matrix.project == 'Desktop Chrome'
         working-directory: web

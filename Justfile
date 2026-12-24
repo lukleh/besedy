@@ -688,6 +688,26 @@ prod-apply:
 prod-deploy:
     just prod-build
     just prod-apply
+    just _prod-check-deployed "$(git rev-parse HEAD)"
+
+# Read-only: the public address first, then the services behind it
+# (docs/web/operations.md#live-site-check).
+# Check that the live production site works, optionally at <commit>
+prod-check *commit:
+    bash scripts/check_live_site.sh --host "$@"
+
+# Last step of a deploy or rollback, never inside prod-apply: a failure there
+# would leave the jobs services of a coordinated deploy stopped.
+_prod-check-deployed commit done="The deploy itself has completed and nothing was rolled back.":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just prod-check "$1" && exit 0
+    {
+        echo
+        echo "LIVE SITE CHECK FAILED. $2"
+        echo "Fix the FAIL lines above, then run: just prod-check $1"
+    } >&2
+    exit 1
 
 # Both migrations and restores must exclude submissions racing the first check.
 _prod-quiesce:
@@ -720,6 +740,7 @@ prod-deploy-with-jobs:
     just prod-build
     just jobs-prod-build
     just _prod-apply-with-jobs
+    just _prod-check-deployed "$(git rev-parse HEAD)"
 
 # Create and validate an immediate production database backup. This uses the
 # same credentials and host-mounted backup directory as the scheduled service.
@@ -823,6 +844,7 @@ _prod-rollback commit backup:
     BESEDY_JOBS_IMAGE="besedy-jobs:$commit" just jobs-prod-start
     BESEDY_JOBS_IMAGE="besedy-jobs:$commit" just jobs-prod-deploy
     echo "Rollback complete. Verify web, jobs, and permissions before reopening maintenance."
+    just _prod-check-deployed "$commit" "The rollback itself has completed."
 
 # Remove old production web/jobs image tags, keeping the newest <keep> deployed commits (asks first)
 prod-prune-images keep="5":
