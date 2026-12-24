@@ -19,7 +19,7 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -303,7 +303,7 @@ def _terminate_process_group(process: subprocess.Popen[str]) -> None:
 
 
 @contextmanager
-def catalog_ingest_lock(lock_path: Path) -> Iterator[None]:
+def catalog_ingest_lock(lock_path: Path) -> Generator[None]:
     """Serialise ingests per catalog so two flows never edit the same CSVs at once."""
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with lock_path.open("a+") as handle:

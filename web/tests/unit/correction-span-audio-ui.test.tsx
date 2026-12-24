@@ -109,7 +109,7 @@ describe("CorrectionSpanAudio controls", () => {
     expect(screen.getByTestId("correction-span-time")).toHaveTextContent("0:00.0 / 0:17.0");
 
     publish(12.345);
-    expect(timeline).toHaveAttribute("aria-valuenow", "12.345");
+    expect(timeline).toHaveAttribute("aria-valuenow", "12.3");
     expect(screen.getByTestId("correction-span-time")).toHaveTextContent("0:02.3 / 0:17.0");
   });
 
@@ -123,6 +123,16 @@ describe("CorrectionSpanAudio controls", () => {
     expect(screen.getByTestId("correction-span-time")).toHaveTextContent("0:17.0 / 0:17.0");
     publish(Number.NaN);
     expect(timeline).toHaveAttribute("aria-valuenow", "10");
+  });
+
+  it("moves a second with Shift+Arrow from any playback position", () => {
+    const { controls, publish } = setup({}, false, { span: { ...SPAN, startSeconds: 10.352 } });
+    const timeline = screen.getByRole("slider", { name: "Position in segment" });
+    publish(15.271);
+    fireEvent.keyDown(timeline, { key: "ArrowLeft", shiftKey: true });
+    const target = vi.mocked(controls.seek).mock.lastCall![0];
+    expect(target).toBeGreaterThan(14.2);
+    expect(target).toBeLessThan(14.35);
   });
 
   it("seeks in tenths with the keyboard and never starts playback", () => {

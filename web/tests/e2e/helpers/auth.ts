@@ -56,7 +56,8 @@ const DATABASE_URL =
 const AUTH_SECRET = process.env.AUTH_SECRET || "test-secret-for-e2e-tests-32bytes";
 const SESSION_EXPIRES_IN_SECONDS = 60 * 60 * 24 * 180;
 
-const pool = new Pool({
+/** The test database, for what no API can set up, read or clean away. */
+export const pool = new Pool({
   connectionString: DATABASE_URL,
 });
 
@@ -142,6 +143,31 @@ export async function createActiveUserWithoutAccess(
     [`c${randomUUID().replaceAll("-", "")}`, person.email, person.name]
   );
   await purgeCatalogAccessByUserId(await getUserIdByEmail(person.email), catalogId);
+}
+
+/**
+ * Create a person nobody else in the suite uses, with a role in the test
+ * catalog, and return the email for loginAsEmail. For tests that change what
+ * belongs to one person, such as listening progress. Remove with deleteUser.
+ */
+export async function createUser(
+  role: "listener" | "reader",
+  extraPermissions: string[] = []
+): Promise<string> {
+  const name = `Test ${role} ${randomUUID()}`;
+  const email = `${randomUUID()}@besedy.test`;
+  await createActiveUserWithoutAccess({ email, name }, TEST_CATALOG_ID);
+  await pool.query(
+    `INSERT INTO catalog_access (id, user_id, catalog_id, role, extra_permissions, updated_at)
+     VALUES ($1, $2, $3, $4::"CatalogRole", $5, now())`,
+    [randomUUID(), await getUserIdByEmail(email), TEST_CATALOG_ID, role, extraPermissions]
+  );
+  return email;
+}
+
+/** Remove a user made by createUser, with their access, sessions and progress. */
+export async function deleteUser(email: string): Promise<void> {
+  await pool.query("DELETE FROM users WHERE email = $1", [email]);
 }
 
 /**
@@ -337,7 +363,9 @@ export async function loginAs(page: Page, role: UserRole): Promise<void> {
 export async function loginAsEmail(page: Page, email: string): Promise<void> {
   if (page.url() !== "about:blank") await page.goto("about:blank");
   await issueSessionForEmail(page, email);
-  await page.goto("/catalog", { waitUntil: "domcontentloaded" });
+  // Not earlier: leaving while the service worker still loads is an uncaught
+  // page error in WebKit.
+  await page.goto("/catalog", { waitUntil: "networkidle" });
 }
 
 /**

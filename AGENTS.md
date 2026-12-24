@@ -83,8 +83,9 @@ copying command tables or test-user matrices into provider-specific files.
 - Next.js 16 uses `web/src/proxy.ts` instead of `middleware.ts`; keep auth/request interception there and use `proxy*` config keys in `web/next.config.ts`.
 
 ### Web Dependency Compatibility
-- Keep ESLint on major 9 until `eslint-config-next`'s React plugin supports
-  ESLint 10.
+- ESLint is on major 10. The React, import and jsx-a11y plugins brought in by
+  `eslint-config-next` do not list it in their peer ranges yet, so
+  `npm ls eslint` reports them as invalid; their rules work.
 - Before adopting TypeScript 6.1 or newer, confirm the parser brought in by
   `eslint-config-next` has a compatible peer range.
 - Do not encode these compatibility notes as Dependabot `ignore` rules:
@@ -127,7 +128,10 @@ Run these from `web/`:
 - `npm run test:e2e:generate`: regenerate the fixtures in
   `web/tests/e2e/fixtures/` (gitignored; requires `ffmpeg`)
 
-From the repository root: `just mcp-smoke` (isolated MCP fixture + RAG mock),
+Search in the test stack is answered by its `rag-mock` service
+(`web/tests/e2e/rag-mock/`), never by the shared ColBERT container.
+
+From the repository root: `just mcp-smoke` (isolated copy of the test stack),
 `just test-down` (stop, keep data), `just test-down-clean` (also delete volumes).
 Test output goes to `~/.local/state/lukleh/besedy/web/test-output/<timestamp>/`
 by default.

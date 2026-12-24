@@ -133,6 +133,7 @@ export default function ClientErrorsPage() {
   }, [pagination.page, pagination.limit, sourceFilter, messageFilter, digestFilter, dateFrom, dateTo]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional: load on mount and when a filter or the page changes
     fetchReports();
   }, [fetchReports]);
 

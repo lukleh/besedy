@@ -404,6 +404,44 @@ export async function waitForAudioState(
   return false;
 }
 
+/** The player's position, or null while it is moving to another one. */
+export function playbackPosition(page: Page): Promise<number | null> {
+  return page
+    .locator("audio")
+    .evaluate((audio: HTMLAudioElement) => (audio.seeking ? null : audio.currentTime));
+}
+
+/** Wait until the player has played on by itself from where it is now. */
+export async function expectPlaybackAdvances(page: Page): Promise<void> {
+  await expect.poll(() => playbackPosition(page)).not.toBeNull();
+  const start = (await playbackPosition(page)) ?? 0;
+  await expect
+    .poll(() => playbackPosition(page), { timeout: 15_000 })
+    .toBeGreaterThan(start + 1);
+}
+
+/**
+ * Drag the player's progress slider to a fraction of the recording and wait
+ * until the audio is there. The pointer moves in steps, as a finger does.
+ */
+export async function dragPlaybackTo(page: Page, fraction: number): Promise<void> {
+  const thumb = page.getByRole("slider", { name: /playback progress/i });
+  const slider = page.locator("[data-slot='slider']").filter({ has: thumb });
+  const from = await thumb.boundingBox();
+  const track = await slider.boundingBox();
+  if (!from || !track) throw new Error("The progress slider is not visible");
+  const y = track.y + track.height / 2;
+  await page.mouse.move(from.x + from.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(track.x + track.width * fraction, y, { steps: 10 });
+  await page.mouse.up();
+
+  const target = fraction * (await page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.duration));
+  await expect
+    .poll(async () => Math.abs(((await playbackPosition(page)) ?? Infinity) - target), { timeout: 15_000 })
+    .toBeLessThan(10);
+}
+
 /**
  * Open the first playable item from the current catalog landing view.
  *

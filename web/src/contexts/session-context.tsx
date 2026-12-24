@@ -94,6 +94,7 @@ export function SessionProvider({ children, initialSession }: SessionProviderPro
   useEffect(() => {
     const unsubscribe = subscribeToAuthEvents(() => {
       // Another tab signed out - redirect this tab to sign-in page
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full page load drops the signed-out user's data
       window.location.href = "/auth/signin";
     });
 
