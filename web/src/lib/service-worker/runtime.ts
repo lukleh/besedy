@@ -1074,7 +1074,9 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
     }
 
     lastActivity = Date.now();
-    const hadControllerOnLoad = !!navigator.serviceWorker.controller;
+    // Only the first controllerchange of a page that loaded without a worker is
+    // the first install. Later ones are updates.
+    let awaitingFirstController = !navigator.serviceWorker.controller;
     let isDisposed = false;
 
     const handleControllerChange = () => {
@@ -1089,7 +1091,8 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
         updateReady: false
       }));
 
-      if (!hadControllerOnLoad) {
+      if (awaitingFirstController) {
+        awaitingFirstController = false;
         clearUpdateState();
         setSnapshot((current) => ({
           ...current,
@@ -1170,6 +1173,12 @@ export function createServiceWorkerRuntime(options: ServiceWorkerRuntimeOptions 
         if (isDisposed) return;
 
         registration = nextRegistration;
+        // A hard reload loads the page without its installed worker, so the
+        // next controllerchange is an update. A worker that is still activating
+        // may be the first install and has yet to claim this page.
+        if (nextRegistration.active?.state === "activated") {
+          awaitingFirstController = false;
+        }
         setSnapshot((current) => ({ ...current, isRegistered: true }));
 
         if (hasServerVersionMismatch) {
