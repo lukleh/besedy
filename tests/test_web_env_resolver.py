@@ -73,7 +73,7 @@ def test_missing_web_env_file_has_actionable_error(
         "mode",
         "override_var",
         "compose_overrides",
-        "profile",
+        "profiles",
         "extra_profile",
         "app_env",
         "instance",
@@ -83,7 +83,7 @@ def test_missing_web_env_file_has_actionable_error(
             "development",
             "BESEDY_WEB_ENV_DEV",
             ["docker-compose.dev.yml"],
-            "mock-oauth",
+            ["mock-oauth"],
             "tools",
             "development",
             "development",
@@ -92,7 +92,7 @@ def test_missing_web_env_file_has_actionable_error(
             "production",
             "BESEDY_WEB_ENV_PROD",
             ["docker-compose.secure.yml", "docker-compose.production.yml"],
-            "backup",
+            ["backup"],
             None,
             "production",
             "production",
@@ -101,7 +101,7 @@ def test_missing_web_env_file_has_actionable_error(
             "test",
             "BESEDY_WEB_ENV_TEST",
             ["docker-compose.secure.yml"],
-            "mock-oauth",
+            ["mock-oauth", "mock-rag"],
             None,
             "test",
             "test",
@@ -113,7 +113,7 @@ def test_web_compose_wrapper_isolates_mode_and_forwards_resolved_env_file(
     mode: str,
     override_var: str,
     compose_overrides: list[str],
-    profile: str,
+    profiles: list[str],
     extra_profile: str | None,
     app_env: str,
     instance: str,
@@ -184,9 +184,8 @@ printf '%s\n' "$@"
     ]
     for compose_override in compose_overrides:
         expected_args.extend(["-f", compose_override])
-    expected_args.extend(["--profile", profile])
-    if extra_profile:
-        expected_args.extend(["--profile", extra_profile])
+    for profile in [*profiles, *([extra_profile] if extra_profile else [])]:
+        expected_args.extend(["--profile", profile])
     expected_args.extend(
         [
             "--env-file",
@@ -271,6 +270,7 @@ def compose_config(
     db_networks: dict[str, None] | None = None,
     config_file: str = "/safe/config.toml",
     jobs_api_base_url: str | None = None,
+    rag_colbert_url: str | None = None,
 ) -> dict[str, object]:
     instance = mode
     volume_name = (
@@ -281,6 +281,8 @@ def compose_config(
     web_environment: dict[str, str] = {"APP_ENV": mode, "CONFIG_FILE": config_file}
     if jobs_api_base_url is not None:
         web_environment["JOBS_API_BASE_URL"] = jobs_api_base_url
+    if rag_colbert_url is not None:
+        web_environment["RAG_COLBERT_URL"] = rag_colbert_url
     return {
         "name": f"besedy-{instance}",
         "services": {
@@ -728,6 +730,24 @@ def test_compose_validator_accepts_a_jobs_api_that_names_its_own_runtime(
     )
 
     assert result.returncode == 0, result.stderr
+
+
+def test_compose_validator_keeps_the_test_stack_off_the_shared_search_service() -> None:
+    shared_url = "http://besedy-colbert:8192/query"
+
+    rejected = validate_compose_config(
+        compose_config("test", rag_colbert_url=shared_url), "test"
+    )
+
+    assert rejected.returncode == 1
+    assert "names the shared ColBERT service" in rejected.stderr
+    for mode, url in (
+        ("test", "http://rag-mock:18192/query"),
+        ("development", shared_url),
+        ("production", shared_url),
+    ):
+        accepted = validate_compose_config(compose_config(mode, rag_colbert_url=url), mode)
+        assert accepted.returncode == 0, accepted.stderr
 
 
 def test_resolver_prints_the_mode_template_with_the_template_option() -> None:

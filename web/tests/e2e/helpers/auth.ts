@@ -145,6 +145,31 @@ export async function createActiveUserWithoutAccess(
 }
 
 /**
+ * Create a person nobody else in the suite uses, with a role in the test
+ * catalog, and return the email for loginAsEmail. For tests that change what
+ * belongs to one person, such as listening progress. Remove with deleteUser.
+ */
+export async function createUser(
+  role: "listener" | "reader",
+  extraPermissions: string[] = []
+): Promise<string> {
+  const name = `Test ${role} ${randomUUID()}`;
+  const email = `${randomUUID()}@besedy.test`;
+  await createActiveUserWithoutAccess({ email, name }, TEST_CATALOG_ID);
+  await pool.query(
+    `INSERT INTO catalog_access (id, user_id, catalog_id, role, extra_permissions, updated_at)
+     VALUES ($1, $2, $3, $4::"CatalogRole", $5, now())`,
+    [randomUUID(), await getUserIdByEmail(email), TEST_CATALOG_ID, role, extraPermissions]
+  );
+  return email;
+}
+
+/** Remove a user made by createUser, with their access, sessions and progress. */
+export async function deleteUser(email: string): Promise<void> {
+  await pool.query("DELETE FROM users WHERE email = $1", [email]);
+}
+
+/**
  * Delete every event notification for a role in the test catalog. Publishing
  * events fan out notifications to all catalog-access users, so tests that
  * expect the empty-state UI must scrub the target user before asserting.
@@ -337,7 +362,9 @@ export async function loginAs(page: Page, role: UserRole): Promise<void> {
 export async function loginAsEmail(page: Page, email: string): Promise<void> {
   if (page.url() !== "about:blank") await page.goto("about:blank");
   await issueSessionForEmail(page, email);
-  await page.goto("/catalog", { waitUntil: "domcontentloaded" });
+  // Not earlier: leaving while the service worker still loads is an uncaught
+  // page error in WebKit.
+  await page.goto("/catalog", { waitUntil: "networkidle" });
 }
 
 /**

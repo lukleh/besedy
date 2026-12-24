@@ -109,8 +109,9 @@ host and LAN as soon as the table loads, so ColBERT must already be reachable
 over `besedy-internal` (step 2) before production web is checked.
 
 1. Update the env files that set `RAG_COLBERT_URL` (the resolved
-   `web.env.prod`, `web.env.dev`, `web.env.test`) to
-   `http://besedy-colbert:8192/query`. They override the compose default.
+   `web.env.prod` and `web.env.dev`) to `http://besedy-colbert:8192/query`,
+   and in `web.env.test` to the test stack's own
+   `http://rag-mock:18192/query`. They override the compose default.
    `scripts/run_web_compose.sh` refuses to create or change containers while a
    web env value still names `host.docker.internal`, so a checkout with this
    change cannot deploy web against an old env file; `ps`, `logs`, `exec`,

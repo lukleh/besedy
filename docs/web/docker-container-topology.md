@@ -60,7 +60,8 @@ control plane belong to other boundaries and are preserved.
   callback URL; it is not a member of a Docker bridge network.
 - ColBERT joins its own default network (`br-bsdy-rag`) and both application networks.
   Its host port is loopback `127.0.0.1:8192`; web uses
-  `RAG_COLBERT_URL=http://besedy-colbert:8192/query`.
+  `RAG_COLBERT_URL=http://besedy-colbert:8192/query`. The test stack uses its own
+  `rag-mock` container instead.
 - Bridge names start with `br-bsdy` and disable IPv6 so the existing host egress
   policy covers them. See [egress-isolation.md](egress-isolation.md).
 

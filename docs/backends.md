@@ -127,14 +127,16 @@ bundle:
 - `index_meta.json`
 - `chunk_store.sqlite`
 
-All three web environments reach ColBERT over the shared `besedy-internal`
-network via `RAG_COLBERT_URL=http://besedy-colbert:8192/query`. The host port
-binds `127.0.0.1` only; containers cannot reach host ports
+The development and production web apps reach ColBERT over the shared
+`besedy-internal` network via `RAG_COLBERT_URL=http://besedy-colbert:8192/query`.
+The host port binds `127.0.0.1` only; containers cannot reach host ports
 ([egress-isolation.md](web/egress-isolation.md)).
 
 ### Web Environment Integration
 
-All three web environments (dev, test, prod) use the same shared ColBERT container.
+Development and production use the same shared ColBERT container. The test stack
+runs its own stand-in, `rag-mock`, with a few fixed answers
+(`web/tests/e2e/rag-mock/server.mjs`), and must never query the shared one.
 The web container does not need filesystem access to bundles; the RAG services
 stack resolves and serves them. Key env vars:
 

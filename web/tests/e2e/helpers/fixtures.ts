@@ -35,6 +35,9 @@ export const TEST_AUDIO_HASHES = TEST_AUDIO_FILES.map((f) => f.hash);
  */
 export const FIRST_RECORDING = TEST_AUDIO_FILES[0];
 
+/** Ten minutes; its audio spans several download chunks and Range responses. */
+export const LONG_RECORDING = TEST_AUDIO_FILES[5];
+
 /**
  * URL helpers for test navigation
  */
