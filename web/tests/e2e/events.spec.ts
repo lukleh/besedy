@@ -103,21 +103,35 @@ test.describe("Event Catalog", () => {
     ).toHaveCount(0);
   });
 
-  test("curator can create events", async ({ page }) => {
-    // The legacy editor fixture is migrated to the curator role, which owns
-    // editorial event work.
+  test("curator can create an event", async ({ page }) => {
     await loginAs(page, "curator");
     await page.goto(URLS.catalog);
     await waitForPageReady(page);
 
-    await expect(page.getByText(/\d+ events/i).first()).toBeVisible({
-      timeout: 10000,
-    });
-    await expect(
-      page.getByRole("button", { name: "Create Event" })
-    ).toBeVisible({
-      timeout: 10000,
-    });
+    const title = `Created in the browser ${Date.now()}`;
+    await page.getByRole("button", { name: "Create Event" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Location").selectOption({ index: 1 });
+    await dialog.getByLabel("Year").fill("2019");
+    await dialog.getByLabel("Month").fill("5");
+    await dialog.getByLabel("Day").fill("17");
+    await dialog.getByLabel(/title/i).fill(title);
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await expect(page.getByText("Event created", { exact: true })).toBeVisible();
+
+    const eventId = await getEventIdByTitle(page.request, title);
+    try {
+      await page.goto(`/catalog/${TEST_CATALOG_ID}/event/${eventId}`);
+      await waitForPageReady(page);
+      await expect(page.getByRole("heading", { name: /^May 17, 2019/ })).toBeVisible();
+      await expect(page.getByText(title)).toBeVisible();
+      await expect(page.getByText("Unreleased")).toBeVisible();
+    } finally {
+      const removed = await page.request.delete(
+        `/api/catalogs/${TEST_CATALOG_ID}/events/${eventId}`
+      );
+      expect(removed.ok()).toBeTruthy();
+    }
   });
 
   test("events tab lists seeded events", async ({ page }) => {

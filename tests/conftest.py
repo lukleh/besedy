@@ -75,29 +75,11 @@ def ffprobe_available():
     return shutil.which("ffprobe") is not None
 
 
-@pytest.fixture(scope="session")
-def gpu_available():
-    """Check if GPU (CUDA) is available."""
-    try:
-        import torch
-
-        return torch.cuda.is_available()
-    except ImportError:
-        return False
-
-
 @pytest.fixture
 def require_ffmpeg(ffmpeg_available):
     """Skip test if ffmpeg is not available."""
     if not ffmpeg_available:
         pytest.skip("ffmpeg not available")
-
-
-@pytest.fixture
-def require_gpu(gpu_available):
-    """Skip test if GPU is not available."""
-    if not gpu_available:
-        pytest.skip("GPU not available")
 
 
 # ---------------------------------------------------------------------------

@@ -6,6 +6,7 @@ These tests require external tools (ffmpeg, ffprobe) and perform actual I/O.
 from __future__ import annotations
 
 import csv
+import json
 import os
 import shutil
 import subprocess
@@ -32,6 +33,30 @@ def audio_dir_with_files(tmp_path):
     create_silent_wav(audio_dir / "silence_2.wav", duration_seconds=2.0)
 
     return audio_dir
+
+
+@pytest.fixture
+def transcripts_with_files(tmp_path):
+    """Create a transcripts directory with valid transcript files."""
+    from tests.helpers.transcript import (
+        create_transcript_with_words,
+        write_transcript_json,
+    )
+
+    root = tmp_path / "transcripts_test"
+    root.mkdir()
+
+    # Create a valid transcript structure
+    backend_dir = root / "faster-whisper" / "large-v3@silero_vad_v6@lang-cs" / SAMPLE_AUDIO_HASH
+    backend_dir.mkdir(parents=True)
+
+    transcript = create_transcript_with_words(
+        words=["Hello", "world", "test"],
+        confidence=0.95,
+    )
+    write_transcript_json(backend_dir / "transcript.json", transcript)
+
+    return root
 
 
 class TestCatalogCreateIntegration:
@@ -103,8 +128,7 @@ class TestCatalogCreateIntegration:
             rows = list(reader)
 
         assert len(rows) == 3
-        # Verify all files have hashes (ffprobe may or may not populate Duration)
-        assert all(row.get("Hash") for row in rows), "All files should have Hash"
+        assert all(row["Duration"] for row in rows), "ffprobe should fill in every Duration"
 
 
 class TestCatalogMergeIntegration:
@@ -150,9 +174,8 @@ class TestCatalogMergeIntegration:
             reader = csv.DictReader(f)
             rows = list(reader)
 
-        # Should have 3 unique files (def456 deduplicated)
-        hashes = {row["Hash"] for row in rows}
-        assert hashes == {"a" * 64, "b" * 64, "c" * 64}
+        # Three unique files: the shared hash is kept once.
+        assert sorted(row["Hash"] for row in rows) == ["a" * 64, "b" * 64, "c" * 64]
 
 
 class TestCatalogCheckIntegration:
@@ -177,39 +200,13 @@ class TestCatalogCheckIntegration:
             cwd=Path.cwd(),
         )
 
-        # Should fail gracefully
-        assert (
-            result.returncode != 0
-            or "not found" in result.stderr.lower()
-            or "error" in result.stderr.lower()
-        )
+        assert result.returncode == 1
+        assert "Catalog not found at" in result.stdout
+        assert "Traceback" not in result.stderr
 
 
 class TestCatalogValidateIntegration:
     """Integration tests for catalog validate."""
-
-    @pytest.fixture
-    def transcripts_with_files(self, tmp_path):
-        """Create a transcripts directory with valid transcript files."""
-        from tests.helpers.transcript import (
-            create_transcript_with_words,
-            write_transcript_json,
-        )
-
-        root = tmp_path / "transcripts_test"
-        root.mkdir()
-
-        # Create a valid transcript structure
-        backend_dir = root / "faster-whisper" / "large-v3@silero_vad_v6@lang-cs" / SAMPLE_AUDIO_HASH
-        backend_dir.mkdir(parents=True)
-
-        transcript = create_transcript_with_words(
-            words=["Hello", "world", "test"],
-            confidence=0.95,
-        )
-        write_transcript_json(backend_dir / "transcript.json", transcript)
-
-        return root
 
     @pytest.mark.integration
     def test_validate_transcripts_json_output(self, transcripts_with_files):
@@ -234,9 +231,6 @@ class TestCatalogValidateIntegration:
         )
 
         assert result.returncode == 0, f"stderr: {result.stderr}"
-
-        # Output should be valid JSON
-        import json
 
         output = json.loads(result.stdout)
         assert output["name"] == "validate"
@@ -270,8 +264,8 @@ class TestAnalyzeIntegration:
     """Integration tests for analyze CLI."""
 
     @pytest.mark.integration
-    def test_analyze_validate_command(self):
-        """Run analyze validate command."""
+    def test_analyze_validate_command(self, transcripts_with_files):
+        """analyze validate reads the transcript tree it is pointed at."""
         result = subprocess.run(
             [
                 "uv",
@@ -280,8 +274,8 @@ class TestAnalyzeIntegration:
                 "-m",
                 "besedy.cli.analyze",
                 "validate",
-                "--limit",
-                "1",
+                "--root",
+                str(transcripts_with_files),
                 "--format",
                 "json",
             ],
@@ -292,6 +286,9 @@ class TestAnalyzeIntegration:
         )
 
         assert result.returncode == 0, f"Unexpected error: {result.stderr}"
+        summary = json.loads(result.stdout)["result"]["summary"]
+        assert summary["total_files"] == 1
+        assert summary["load_errors"] == 0
 
 
 class TestCliHelpMessages:

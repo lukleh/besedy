@@ -1,8 +1,4 @@
-"""End-to-end pipeline smoke tests with synthetic fixtures.
-
-These tests verify the complete transcript processing pipeline works
-by creating minimal synthetic fixtures and running through the key operations.
-"""
+"""Finding, parsing and validating transcripts in a synthetic transcript tree."""
 
 from __future__ import annotations
 
@@ -242,30 +238,3 @@ class TestEmptyAndEdgeCases:
 
         paths = list(iter_transcript_paths(root))
         assert len(paths) == 1
-
-
-class TestDiarizationStructure:
-    """Tests verifying diarization output structure."""
-
-    def test_diarization_dir_exists(self, synthetic_transcripts_dir):
-        """Diarization directory is created correctly."""
-        dia_dir = synthetic_transcripts_dir / "speaker_diarization"
-        assert dia_dir.exists()
-
-    def test_speakers_json_exists(self, synthetic_transcripts_dir):
-        """speakers.json file exists in diarization output."""
-        speakers_files = list(synthetic_transcripts_dir.rglob("speakers.json"))
-        assert len(speakers_files) == 1
-
-    def test_speakers_json_valid_structure(self, synthetic_transcripts_dir):
-        """speakers.json has valid structure."""
-        speakers_file = next(synthetic_transcripts_dir.rglob("speakers.json"))
-        data = json.loads(speakers_file.read_text())
-
-        assert "segments" in data
-        assert len(data["segments"]) > 0
-
-        for segment in data["segments"]:
-            assert "start" in segment
-            assert "end" in segment
-            assert "speaker" in segment

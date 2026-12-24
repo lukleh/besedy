@@ -129,6 +129,21 @@ export async function purgeCatalogAccessByUserId(
   );
 }
 
+/** A signed-up person nobody has given access to a catalog yet. */
+export async function createActiveUserWithoutAccess(
+  person: { email: string; name: string },
+  catalogId: string
+): Promise<void> {
+  await pool.query(
+    `INSERT INTO users (id, email, name, email_verified, status, updated_at)
+     VALUES ($1, $2, $3, true, 'ACTIVE', now())
+     ON CONFLICT (email) DO NOTHING`,
+    // The API accepts only ids shaped like Prisma's own (cuid).
+    [`c${randomUUID().replaceAll("-", "")}`, person.email, person.name]
+  );
+  await purgeCatalogAccessByUserId(await getUserIdByEmail(person.email), catalogId);
+}
+
 /**
  * Delete every event notification for a role in the test catalog. Publishing
  * events fan out notifications to all catalog-access users, so tests that
@@ -280,6 +295,13 @@ export async function loginAs(page: Page, role: UserRole): Promise<void> {
     await page.waitForURL(/\/catalog\/[^/]+/, { timeout: 10000 }).catch(() => {});
   }
   await page.waitForLoadState("networkidle").catch(() => {});
+}
+
+/** Open the catalog as any user, wherever that leads for them. */
+export async function loginAsEmail(page: Page, email: string): Promise<void> {
+  if (page.url() !== "about:blank") await page.goto("about:blank");
+  await issueSessionForEmail(page, email);
+  await page.goto("/catalog", { waitUntil: "domcontentloaded" });
 }
 
 /**

@@ -656,19 +656,3 @@ class TestOutputSchemaCompliance:
         word = seg["words"][0]
         assert len(str(word["start"]).split(".")[-1]) <= 6
         assert len(str(word["end"]).split(".")[-1]) <= 6
-
-
-@pytest.mark.gpu
-@pytest.mark.integration
-class TestGpuIntegration:
-    """Integration tests requiring GPU and models."""
-
-    def test_full_transcription_pipeline(self, wav_with_tone):
-        """Test full transcription pipeline on real audio."""
-        # This test requires:
-        # - GPU
-        # - faster-whisper model downloaded
-
-        # Would need to mock sys.argv and run main()
-        # Skip for now as it requires model download
-        pytest.skip("Requires model download - run manually")
