@@ -259,7 +259,7 @@ its server branch, so do not rely on the error to tell you.
 
 E2E tests run against a production build in an isolated Docker environment on port 3002.
 Start and seed the standard test stack before invoking the Playwright runner.
-The authenticated MCP suite uses its own isolated stack and deterministic RAG mock.
+The authenticated MCP suite uses its own isolated copy of the test stack.
 
 ```bash
 npm run test:e2e          # Run tests (headless) against the started test stack
@@ -315,5 +315,6 @@ bash ../scripts/run_web_compose.sh production up -d
 | Profile | Services | Used By |
 |---------|----------|---------|
 | `mock-oauth` | Mock OAuth provider | dev, test |
+| `mock-rag` | Stand-in search service | test |
 | `tools` | pgAdmin | dev (optional) |
 | `backup` | Backup scheduler, scanner | prod |

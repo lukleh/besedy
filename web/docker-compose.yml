@@ -19,6 +19,17 @@ services:
       - ./tests/e2e/oauth-mock:/src:ro
     restart: unless-stopped
 
+  # Stand-in for the ColBERT search service in test mode, so that tests never
+  # query the shared one. It knows a few fixed passages and queries.
+  rag-mock:
+    profiles: [mock-rag]
+    image: node:22-alpine
+    container_name: besedy-${BESEDY_COMPOSE_INSTANCE:-unmanaged}-rag-mock
+    command: ['node', '/src/server.mjs']
+    volumes:
+      - ./tests/e2e/rag-mock:/src:ro
+    restart: unless-stopped
+
   db:
     # Keep the database major version and its storage layout coupled in source.
     # PostgreSQL 18 stores versioned clusters below /var/lib/postgresql.
