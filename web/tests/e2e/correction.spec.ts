@@ -7,6 +7,7 @@
  * (see tests/e2e/scripts/generate-transcripts.ts), so a workspace can start.
  */
 
+import type { Page } from "@playwright/test";
 import { test, expect } from "./helpers/base-test";
 import { loginAs } from "./helpers/auth";
 import { TEST_AUDIO_FILES, TEST_CATALOG_ID } from "./helpers/fixtures";
@@ -15,11 +16,33 @@ import { TEST_USERS } from "../../prisma/test-data";
 
 const recording = TEST_AUDIO_FILES.find((file) => file.shortHash === "ab00004dab")!;
 const correctionPath = `/catalog/${TEST_CATALOG_ID}/recording/${recording.hash}/correction`;
+const api = `/api/catalogs/${TEST_CATALOG_ID}/recordings/${recording.hash}/correction`;
+
+async function acceptConsent(page: Page) {
+  const state = await (await page.request.get("/api/me/correction-consent")).json();
+  if (!state.consent.accepted) {
+    expect((await page.request.post("/api/me/correction-consent", {
+      data: { termsVersion: state.consent.version },
+    })).ok()).toBeTruthy();
+  }
+}
+
+/** Sign in as a superadmin with the guide, the consent and the workspace in place. */
+async function openWorkspace(page: Page) {
+  await loginAs(page, "superadmin");
+  expect((await page.request.put(`/api/catalogs/${TEST_CATALOG_ID}/correction-guide`, {
+    data: { body: "# Návod\n\nPište, co zaznělo." },
+  })).ok()).toBeTruthy();
+  await acceptConsent(page);
+  if (!(await (await page.request.get(api)).json()).workspace) {
+    expect((await page.request.post(api, { data: {} })).ok()).toBeTruthy();
+  }
+}
 
 test.describe("transcript correction", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
-  // Both tests work in the one workspace of this recording, as the same
-  // corrector; side by side, each would see the other's presence and decisions.
+  // The tests work in the one workspace of this recording; side by side, each
+  // would see the others' presence and decisions.
   test.describe.configure({ mode: "serial" });
 
   test("a corrector consents, starts and works through spans @smoke", async ({ page, browser, baseURL }, testInfo) => {
@@ -362,25 +385,9 @@ test.describe("transcript correction", () => {
     test.skip(testInfo.project.name !== "Desktop Chrome", "The correction page needs a large landscape screen");
     test.setTimeout(90_000);
 
-    const api = `/api/catalogs/${TEST_CATALOG_ID}/recordings/${recording.hash}/correction`;
     // Self-sufficient: the guide, both consents and the workspace exist
     // whether or not the test above has run.
-    const prepare = async (target: typeof page) => {
-      const state = await (await target.request.get("/api/me/correction-consent")).json();
-      if (!state.consent.accepted) {
-        expect((await target.request.post("/api/me/correction-consent", {
-          data: { termsVersion: state.consent.version },
-        })).ok()).toBeTruthy();
-      }
-    };
-    await loginAs(page, "superadmin");
-    expect((await page.request.put(`/api/catalogs/${TEST_CATALOG_ID}/correction-guide`, {
-      data: { body: "# Návod\n\nPište, co zaznělo." },
-    })).ok()).toBeTruthy();
-    await prepare(page);
-    if (!(await (await page.request.get(api)).json()).workspace) {
-      expect((await page.request.post(api, { data: {} })).ok()).toBeTruthy();
-    }
+    await openWorkspace(page);
     // Somebody whose browser was closed without leaving lingers for the
     // presence window; an earlier run must not be mistaken for company.
     const { workspace } = await (await page.request.get(api)).json() as { workspace: { id: string } };
@@ -390,7 +397,7 @@ test.describe("transcript correction", () => {
       data: { workspaceId: "00000000-0000-4000-8000-000000000000", spanId: null, editing: false },
     })).status()).toBe(409);
     await loginAs(page, "corrector");
-    await prepare(page);
+    await acceptConsent(page);
 
     await page.goto(correctionPath);
     const spanAudio = page.getByTestId("correction-span-audio");
@@ -447,5 +454,45 @@ test.describe("transcript correction", () => {
     } finally {
       await otherContext.close();
     }
+  });
+
+  test("a segment started just before its end stops there by itself", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "Desktop Chrome", "The correction page needs a large landscape screen");
+    test.setTimeout(90_000);
+
+    await openWorkspace(page);
+    const { spans } = await (await page.request.get(`${api}/spans`)).json() as {
+      spans: Array<{ id: string; startSeconds: number; endSeconds: number }>;
+    };
+    const { id, startSeconds, endSeconds } = spans[1];
+
+    // Opening the segment by its link takes the audio straight to its start.
+    await page.goto(`${correctionPath}?segment=${id}`);
+    const spanControls = page.getByTestId("correction-span-audio");
+    await expect(spanControls).toBeVisible({ timeout: 20000 });
+    const audio = page.locator("audio").first();
+    const position = () => audio.evaluate((element: HTMLAudioElement) => ({
+      currentTime: element.currentTime,
+      paused: element.paused,
+      seeking: element.seeking,
+    }));
+    await expect.poll(position).toEqual({ currentTime: startSeconds, paused: true, seeking: false });
+    // The recording goes on, so nothing but the player can stop at the end.
+    expect(await audio.evaluate((element: HTMLAudioElement) => element.duration)).toBeGreaterThan(endSeconds + 5);
+
+    await audio.evaluate((element: HTMLAudioElement, time) => { element.currentTime = time; }, endSeconds - 0.1);
+    await expect.poll(async () => (await position()).seeking).toBe(false);
+    const resume = spanControls.getByRole("button", { name: /Pokračovat v úseku|Resume span/ });
+    await expect(resume).toBeVisible();
+
+    // The browser reports the time only about four times a second. When the
+    // first report comes after the end, the player moves back to the end, which
+    // hides that it stopped late. Hold the reports back, so that only the check
+    // the player makes on every frame can stop the segment.
+    await page.evaluate(() => {
+      document.addEventListener("timeupdate", (event) => event.stopImmediatePropagation(), true);
+    });
+    await resume.click();
+    await expect.poll(position).toEqual({ currentTime: endSeconds, paused: true, seeking: false });
   });
 });
