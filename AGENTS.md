@@ -212,6 +212,9 @@ documentation call the shared content the catalog. See `docs/web/single-archive.
   `web/scripts/worktree-report.sh` lists the removable ones.
 - Deployed web revision: `curl -s https://besedy.org/api/version | jq`
   (local container: `http://localhost:3000/api/version`).
+- Does the live site work: `bash scripts/check_live_site.sh https://besedy.org`
+  from anywhere, `just prod-check` on the production host (both read-only; see
+  `docs/web/operations.md`).
 - Prefer live source files over prose when checking fast-changing facts.
 - Claude Code commands live in `.claude/commands/` and describe themselves in
   their frontmatter `description`; hooks are in `.claude/settings.json`.

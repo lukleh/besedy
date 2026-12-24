@@ -178,6 +178,10 @@ section in the order of a whole new host, GPU backends and ingest included.
    curl -s http://localhost:3000/api/version | jq
    ```
 
+   The [live site check](#live-site-check) at the end of `prod-deploy` fails
+   here until the tunnel, the jobs runtime and search are set up and a first
+   recording is published. Run `just prod-check` again after that.
+
    On a fresh host `prod-apply` starts the database, backs up the empty
    database, applies every migration, and then starts web and the scheduled
    backup.
@@ -303,7 +307,10 @@ production web and jobs env files as Compose, so custom `BESEDY_WEB_IMAGE` and
 back to the default tags.
 
 Deployment waits for web health before writing the deployment log.
-Rollback also waits for web health before restarting jobs.
+Rollback also waits for web health before restarting jobs. `prod-deploy`,
+`prod-deploy-with-jobs` and `prod-rollback` end with the
+[live site check](#live-site-check); `prod-rebuild` does not, so run
+`just prod-check` after it.
 
 The start is scoped to the `web` service and does not recreate the database
 container (which can corrupt indexes). The `prod-migrate` step also grants the
@@ -353,7 +360,9 @@ by the host CLI, the host ingest worker, and the RAG services; upgrade the file 
 2. Remove the retired sections and key from the host `besedy.toml`.
 3. `just prod-deploy`, then `just jobs-prod-rebuild && just jobs-prod-deploy`,
    then `just ingest-worker-deploy <rev>` with the commit production web runs
-   (it starts the stopped worker on that revision).
+   (it starts the stopped worker on that revision). The
+   [live site check](#live-site-check) at the end of `prod-deploy` fails here,
+   because the jobs API is still stopped; run `just prod-check` after step 4.
 4. Restart the RAG services from the updated checkout, which they mount.
 
 A runtime left on the other revision fails to load the configuration.
@@ -495,6 +504,7 @@ releases.
 
 ### Post-Deploy Verification
 
+- [ ] The deploy ended with `Live site check passed` (repeat it with `just prod-check`)
 - [ ] `just prod-status` shows healthy services and ends with `Egress check: OK`
 - [ ] Site loads at production URL, Google OAuth sign-in works
 - [ ] First sign-in with `superadmin_email` gets admin role
@@ -502,6 +512,34 @@ releases.
 - [ ] `just prod-monitor` (session health -- see below)
 - [ ] Backups appearing in `BACKUP_DIR`
 - [ ] Daily logs appearing in `WEB_LOGS_DIR`
+
+### Live Site Check
+
+`scripts/check_live_site.sh` finds what the container health check cannot see:
+a broken tunnel, a wrong public address, unreadable mounts, a service on another
+network. It prints one line per check, runs all of them even after a failure,
+exits non-zero if any failed, and changes nothing.
+
+```bash
+just prod-check                 # on the production host
+just prod-check <commit>        # also: is this commit the one that is live?
+bash scripts/check_live_site.sh https://<public host> [commit]   # from any machine
+```
+
+- **Public part** (anonymous GET requests to the address in `AUTH_URL`): health
+  `ok` in the body with a finished catalog projection, version and commit, the
+  sign-in page with its security headers and every static file it refers to, a
+  service worker from the same web version, the manifest, `401` from a protected
+  API, `404` from an internal route, and the MCP OAuth metadata.
+- **Host part** (`prod-check` only, from inside the web container): the playback
+  files of the newest published primary recording can be read, the search service
+  has a usable index for the catalog, and the jobs API is ready.
+
+It waits up to 90 seconds (`--wait`) for a site that has just started. When it
+fails after a deploy, that deploy is finished and nothing was rolled back: fix
+the cause, or follow [Rollback](#rollback). It does not sign in, search or play
+audio; use the list above for those. `--test-stack` runs it against the local
+test stack, as the nightly E2E workflow does.
 
 ### Session Health Monitor
 
@@ -701,8 +739,7 @@ as an ordinary recovery step.
 ### Verification
 
 ```bash
-curl -s http://localhost:3000/api/health
-curl -s http://localhost:3000/api/version | jq
+just prod-check
 docker exec besedy-production-web wget -qO- http://besedy-prod-jobs-api:8390/health
 docker inspect besedy-prod-jobs-api \
   --format 'user={{.Config.User}} readonly={{.HostConfig.ReadonlyRootfs}} caps={{json .HostConfig.CapDrop}}'
@@ -816,7 +853,8 @@ sudo journalctl -u cloudflared -f
 
 ## Monitoring & Alerts
 
-All monitoring scripts live in `web/scripts/`. Host backup setup assets live in
+All monitoring scripts live in `web/scripts/`, except
+`scripts/check_live_site.sh`. Host backup setup assets live in
 `web/setup/backup/`.
 
 ### Script Inventory
@@ -829,6 +867,7 @@ All monitoring scripts live in `web/scripts/`. Host backup setup assets live in
 | `backup-health-check.sh`      | Daily 06:45       | Any backup health check fails                                         | `besedy-backup`        |
 | `host-backup-health-check.sh` | Daily 07:05       | Snapshot coverage fails; separate warning when remote sync trends slow | `besedy-host-backup`   |
 | `security-update-check.sh`    | Monthly 1st 07:00 | Every run (subject varies by findings)                                | `besedy-security`      |
+| `check_live_site.sh`          | Every 15 minutes  | Any [live site check](#live-site-check) fails                         | `besedy-site`          |
 
 All scripts require Docker access, `jq`, production compose files, and the
 resolved production env file via `scripts/resolve_web_env_file.sh production`.
@@ -842,8 +881,8 @@ instead of reporting zero values when the container or a query is unavailable.
   has `ALERT_EMAIL` or `REPORT_EMAIL` env vars. Subject lines are prefixed
   `[Besedy]`.
 - **Syslog/journald:** All scripts pipe output through `logger -t <tag>`.
-- **Exit codes:** `backup-health-check.sh` and `weekly-report.sh` exit non-zero
-  on failure, suitable for cron failure alerting. `host-backup-health-check.sh`
+- **Exit codes:** `backup-health-check.sh`, `check_live_site.sh` and
+  `weekly-report.sh` exit non-zero on failure, suitable for cron failure alerting. `host-backup-health-check.sh`
   exits 1 on a coverage failure and 3 when only a trend warning fired.
 
 ### Script Details
@@ -921,6 +960,12 @@ with the remote branch deleted) is annotated with that count, since after
 removal the local branch is their only copy. It prints
 `git worktree remove` commands but never runs them.
 
+**`check_live_site.sh`** -- The [live site check](#live-site-check) with
+`--host`. It mails the full list of checks on every failed run, so an outage
+repeats the email until it is fixed; a run that falls into a deploy reports the
+maintenance window. A host that is down cannot report itself: to notice that
+too, schedule the public part on another machine.
+
 **`security-update-check.sh`** -- Runs `npm audit` and Trivy CVE scan against
 the production image, checks base-image freshness (default
 `BASE_IMAGE_MAX_AGE_DAYS=30`). Requires `jq`. Emails every run with
@@ -943,6 +988,7 @@ action-needed or all-clear subject.
 45 6 * * *  ALERT_EMAIL="..."  BESEDY_COMPOSE_DIR=".../web" .../web/scripts/backup-health-check.sh   2>&1 | logger -t besedy-backup
 5 7 * * *   ALERT_EMAIL="..."  BESEDY_COMPOSE_DIR=".../web" .../web/scripts/host-backup-health-check.sh 2>&1 | logger -t besedy-host-backup
 0 7 1 * *   REPORT_EMAIL="..." BESEDY_COMPOSE_DIR=".../web" .../web/scripts/security-update-check.sh 2>&1 | logger -t besedy-security
+*/15 * * * * ALERT_EMAIL="..." .../scripts/check_live_site.sh --host 2>&1 | logger -t besedy-site
 ```
 
 ### Manual Runs
