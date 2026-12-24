@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { Filter, RefreshCw, X } from "lucide-react";
@@ -25,7 +26,11 @@ import { LoadingProgressDisplay } from "./components/loading-progress";
 export default function AuditPage() {
   const t = useTranslations("admin.audit");
   const adminStatus = useAdminStatus();
-  const [actionFilter, setActionFilter] = useState("");
+  // The dashboard links here with the action it counted, e.g. LOGIN_FAILED.
+  const linkedAction = useSearchParams().get("action") ?? "";
+  const [actionFilter, setActionFilter] = useState(
+    ALL_ACTIONS.includes(linkedAction) ? linkedAction : ""
+  );
   const [userFilter, setUserFilter] = useState("");
   const [domainFilter, setDomainFilter] = useState("");
   const [subjectTypeFilter, setSubjectTypeFilter] = useState("");
