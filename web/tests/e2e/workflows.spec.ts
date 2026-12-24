@@ -8,12 +8,20 @@
  * that verify the core functionality of the transcript viewing app.
  */
 
+import { statSync } from "node:fs";
 import { test, expect } from "./helpers/base-test";
-import { getUserIdByEmail, loginAs, ROLE_EMAILS } from "./helpers/auth";
+import {
+  createActiveUserWithoutAccess,
+  getUserIdByEmail,
+  loginAs,
+  loginAsEmail,
+  ROLE_EMAILS,
+} from "./helpers/auth";
 import {
   URLS,
   FIRST_RECORDING,
   TEST_AUDIO_FILES,
+  TEST_CATALOG_ID,
 } from "./helpers/fixtures";
 import {
   isAudioResponse,
@@ -21,6 +29,8 @@ import {
   waitForAudioState,
   waitForPageReady,
 } from "./helpers/navigation";
+
+const DOWNLOAD_AUDIO_FILE = "Loudness normalized";
 
 test.describe("User Workflows", () => {
   test("LISTENER: can stream audio, but no transcripts", async ({ page }) => {
@@ -278,6 +288,7 @@ test.describe("User Workflows", () => {
 
   test("reader with download extra can download recordings", async ({
     page,
+    browserName,
   }) => {
     await loginAs(page, "downloader");
     await page.goto(URLS.recording(FIRST_RECORDING.hash));
@@ -289,11 +300,28 @@ test.describe("User Workflows", () => {
     });
     await expect(transcriptHeading).toBeVisible({ timeout: 10000 });
 
-    // Download button visible and enabled
-    const downloadButton = page
-      .getByRole("button", { name: /download/i })
-      .first();
-    await expect(downloadButton).toBeVisible({ timeout: 5000 });
+    // Everyone has the separate button that saves a recording for offline
+    // listening; this menu saves the audio as a file and needs the extra. The
+    // file opens in a new tab, so listen on the whole context.
+    await page.getByRole("button", { name: "Download audio", exact: true }).click();
+    const responsePromise = page.context().waitForEvent("response", (response) =>
+      response.status() === 200 &&
+      new URL(response.url()).searchParams.get("download") === "true"
+    );
+    // Playwright's WebKit plays audio sent as an attachment instead of saving it.
+    const downloadPromise =
+      browserName === "webkit" ? null : page.context().waitForEvent("download");
+    await page
+      .getByRole("menuitem", { name: DOWNLOAD_AUDIO_FILE })
+      .or(page.getByRole("button", { name: DOWNLOAD_AUDIO_FILE }))
+      .click();
+    const response = await responsePromise;
+    expect(response.headers()["content-disposition"]).toMatch(/^attachment; filename=/);
+    if (downloadPromise) {
+      const download = await downloadPromise;
+      const served = await page.request.get(download.url());
+      expect(statSync(await download.path()).size).toBe((await served.body()).length);
+    }
 
     // Cannot edit
     const editLink = page.getByRole("link", { name: /edit/i });
@@ -305,16 +333,11 @@ test.describe("User Workflows", () => {
     await page.goto(URLS.recording(FIRST_RECORDING.hash));
     await waitForPageReady(page);
 
-    // Can see transcript and download
+    // Can see transcript
     const transcriptHeading = page.getByRole("heading", {
       name: /transcript/i,
     });
     await expect(transcriptHeading).toBeVisible({ timeout: 15000 });
-
-    const downloadButton = page
-      .getByRole("button", { name: /download/i })
-      .first();
-    await expect(downloadButton).toBeVisible({ timeout: 5000 });
 
     // Edit link visible
     const editLink = page.getByRole("link", { name: /edit/i });
@@ -365,30 +388,56 @@ test.describe("User Workflows", () => {
     await expect(reloadedNotesField).toHaveValue(testNote);
   });
 
-  test("host can manage catalog access", async ({ page }) => {
+  test("host grants access, the person gets in, and the host revokes it", async ({
+    page,
+  }, testInfo) => {
+    // A person of its own for each device: the projects share one database.
+    const device = testInfo.project.name.replace(/\W+/g, "-").toLowerCase();
+    const person = {
+      email: `granted-${device}@besedy.test`,
+      name: `Granted ${device}`,
+    };
+    await createActiveUserWithoutAccess(person, TEST_CATALOG_ID);
+    await loginAsEmail(page, person.email);
+    await expect(page).toHaveURL(/\/auth\/no-access/);
+
     await loginAs(page, "host");
     await page.goto(URLS.catalogSettings);
     await waitForPageReady(page);
+    await page.getByRole("button", { name: /grant access/i }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog
+      .getByRole("combobox")
+      .filter({ visible: true })
+      .first()
+      .fill(person.email);
+    await page.getByRole("option", { name: person.name }).click();
+    // The role starts as Listener.
+    await dialog.getByRole("button", { name: "Grant Access" }).click();
+    await expect(page.getByText("Access granted", { exact: true }).first()).toBeVisible();
+    // On a phone the message is a dialog over the table.
+    await page.reload();
+    await waitForPageReady(page);
+    const row = page
+      .getByTestId("access-table")
+      .getByRole("row", { name: person.email });
+    await expect(row).toContainText("Listener");
 
-    // Manage catalog page loads
-    const heading = page.getByRole("heading", { name: /manage catalog/i });
-    await expect(heading).toBeVisible({ timeout: 10000 });
+    await loginAsEmail(page, person.email);
+    await expect(page).toHaveURL(new RegExp(`/catalog/${TEST_CATALOG_ID}`));
 
-    // Access table shows users (use specific testid since there are now 2 tables)
-    const table = page.getByTestId("access-table");
-    await expect(table).toBeVisible({ timeout: 10000 });
+    await loginAs(page, "host");
+    await page.goto(URLS.catalogSettings);
+    await waitForPageReady(page);
+    await row.getByRole("button", { name: "Revoke" }).click();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: /revoke/i })
+      .click();
+    await expect(page.getByText("Access revoked", { exact: true }).first()).toBeVisible();
 
-    // Can open grant access dialog
-    const grantButton = page.getByRole("button", { name: /grant access/i });
-    await expect(grantButton).toBeVisible({ timeout: 5000 });
-    await grantButton.click();
-
-    const dialog = page.locator('[role="dialog"]');
-    await expect(dialog).toBeVisible({ timeout: 5000 });
-
-    // User search combobox is visible
-    const userSearch = dialog.getByRole("combobox");
-    await expect(userSearch).toBeVisible({ timeout: 5000 });
+    await loginAsEmail(page, person.email);
+    await expect(page).toHaveURL(/\/auth\/no-access/);
   });
 
   test("Admin can offer catalog-admin access (host cannot)", async ({

@@ -99,13 +99,16 @@ copying command tables or test-user matrices into provider-specific files.
 
 ## Testing Guidelines
 
-- Framework: `pytest` (see markers in `pytest.ini`: `integration`, `gpu`, `slow`, `e2e`).
-- Add unit tests for new behavior; if a test needs ffmpeg/GPU/external data, mark it appropriately.
+- Framework: `pytest` (see markers in `pytest.ini`: `integration`, `slow`, `e2e`, `jobs`).
+- Add unit tests for new behavior; if a test needs ffmpeg or external data, mark it appropriately.
 - Examples: `uv run pytest -m "not slow" -q`, `uv run pytest tests/test_cli_parser.py -v`.
 - Web unit tests: `npm run test` (from `web/`)
-- CI runs `npm run test:e2e:smoke` and `just mcp-smoke` nightly against
-  `web/.env.test.example` (`.github/workflows/e2e-nightly.yml`, also on demand);
-  a change to that workflow file runs it on its own PR.
+- CI runs the whole browser suite (desktop, Pixel 7 and iPhone 14 profiles) and
+  `just mcp-smoke` against `web/.env.test.example` on every pull request that
+  touches the web app or its test stack, and nightly on `main`
+  (`.github/workflows/e2e-nightly.yml`, called from `ci.yml`). The required "web"
+  check waits for it. The nightly run also fails on a test that passed only on a
+  retry.
 
 ### Web E2E Tests (Playwright)
 

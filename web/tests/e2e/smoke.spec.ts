@@ -76,6 +76,13 @@ test.describe("Smoke Tests @smoke", () => {
     }
     expect(isPlaying).toBe(true);
 
+    // The recording moves on by itself, not only when someone seeks.
+    const audioElement = page.locator("audio").first();
+    const currentTime = () =>
+      audioElement.evaluate((audio: HTMLAudioElement) => audio.currentTime);
+    const startedAt = await currentTime();
+    await expect.poll(currentTime, { timeout: 5000 }).toBeGreaterThan(startedAt + 0.5);
+
     await playButton.click();
     expect(await waitForAudioState(page, "paused", 5000)).toBe(true);
 
@@ -87,21 +94,12 @@ test.describe("Smoke Tests @smoke", () => {
     // interaction after play/pause.
     const progressSlider = page.getByRole("slider", { name: /playback progress/i }).first();
     await expect(progressSlider).toBeVisible({ timeout: 5000 });
-    const audioElement = page.locator("audio").first();
-    const priorTime = await audioElement.evaluate(
-      (audio: HTMLAudioElement) => audio.currentTime
-    );
+    const priorTime = await currentTime();
     await progressSlider.focus();
     await page.keyboard.press("End");
     // currentTime settles asynchronously after the slider value change
     // propagates through onValueCommit → audio.currentTime.
-    await expect
-      .poll(
-        async () =>
-          await audioElement.evaluate((audio: HTMLAudioElement) => audio.currentTime),
-        { timeout: 5000 }
-      )
-      .toBeGreaterThan(priorTime + 1);
+    await expect.poll(currentTime, { timeout: 5000 }).toBeGreaterThan(priorTime + 1);
 
     // Toggle mute and verify the click flips the button's accessible name
     // between "Mute" and "Unmute". We don't assert on `audio.volume` here

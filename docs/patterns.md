@@ -179,7 +179,6 @@ the same behavior in different words.
 | Marker | When to Use |
 |--------|-------------|
 | `@pytest.mark.integration` | Requires external tools (ffmpeg, etc.) |
-| `@pytest.mark.gpu` | Requires CUDA GPU |
 | `@pytest.mark.slow` | Takes > 30 seconds |
 | `@pytest.mark.e2e` | End-to-end pipeline tests |
 

@@ -34,6 +34,7 @@ from besedy.core.paths import (
     resolve_transcripts_root,
     resolve_web_env_path,
     sanitize_component,
+    validate_mono_wav_16k,
 )
 
 
@@ -465,3 +466,18 @@ class TestRequireValidHashStem:
         error_msg = str(exc_info.value)
         assert "catalog stage-audio" in error_msg
         assert "content hash" not in error_msg or "hash" in error_msg
+
+
+class TestValidateMonoWav16k:
+    """Every workflow accepts only 16 kHz mono WAV."""
+
+    def test_accepts_16k_mono(self, wav_16k_mono):
+        validate_mono_wav_16k(wav_16k_mono, sample_rate=16000, channel_count=1)
+
+    def test_rejects_other_sample_rates(self, wav_16k_mono):
+        with pytest.raises(ValueError, match="sampled at"):
+            validate_mono_wav_16k(wav_16k_mono, sample_rate=44100, channel_count=1)
+
+    def test_rejects_stereo(self, wav_16k_mono):
+        with pytest.raises(ValueError, match="mono"):
+            validate_mono_wav_16k(wav_16k_mono, sample_rate=16000, channel_count=2)

@@ -42,14 +42,7 @@ export default defineConfig({
   timeout: 45000, // 45s per test (allows for cold start + navigation)
   expect: {
     timeout: 10000, // 10s for assertions
-    toHaveScreenshot: {
-      maxDiffPixels: 100,
-      threshold: 0.2,
-      animations: "disabled", // Disable animations for consistent screenshots
-    },
   },
-  /* Snapshot paths for visual regression tests */
-  snapshotPathTemplate: "{testDir}/snapshots/{testFilePath}/{arg}{ext}",
   /* Global setup/teardown for test environment */
   globalSetup: require.resolve("./tests/e2e/global-setup"),
   globalTeardown: require.resolve("./tests/e2e/global-teardown"),
@@ -84,16 +77,12 @@ export default defineConfig({
   },
 
   /**
-   * Configure projects for browsers and devices.
+   * Browsers and devices. CI runs the desktop and both phones
+   * (.github/workflows/e2e-nightly.yml); the tablet only runs by hand.
    *
-   * Current coverage: Chrome-based browsers only (Desktop + Android devices)
-   * - Desktop Chrome: Standard desktop testing
-   * - Galaxy Tab S4: Tablet viewport testing
-   * - Pixel 7: Mobile viewport testing
-   *
-   * Not included: Firefox, WebKit/Safari, iOS
-   * Rationale: Chrome has ~65% market share. Firefox/Safari can be added
-   * if cross-browser issues are reported. iOS requires macOS for Playwright.
+   * "iPhone 14" is Playwright's WebKit with an iPhone's screen and touch, not
+   * iOS itself, so the lock screen and background audio still need a real
+   * phone. Firefox is not covered.
    */
   projects: [
     {
