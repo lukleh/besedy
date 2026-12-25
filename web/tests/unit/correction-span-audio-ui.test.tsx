@@ -135,6 +135,14 @@ describe("CorrectionSpanAudio controls", () => {
     expect(target).toBeLessThan(14.35);
   });
 
+  it.each([27, 27.04, 27.06])("moves a second back from a segment end at %d s", (endSeconds) => {
+    const { controls, publish } = setup({}, false, { span: { ...SPAN, endSeconds } });
+    const timeline = screen.getByRole("slider", { name: "Position in segment" });
+    publish(endSeconds);
+    fireEvent.keyDown(timeline, { key: "ArrowLeft", shiftKey: true });
+    expect(controls.seek).toHaveBeenLastCalledWith(26);
+  });
+
   it("seeks in tenths with the keyboard and never starts playback", () => {
     const { controls, onTogglePlay, onPlayRange } = setup();
     const timeline = screen.getByRole("slider", { name: "Position in segment" });
