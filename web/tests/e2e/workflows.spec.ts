@@ -12,9 +12,12 @@ import { statSync } from "node:fs";
 import { test, expect } from "./helpers/base-test";
 import {
   createActiveUserWithoutAccess,
+  createUser,
+  deleteUser,
   getUserIdByEmail,
   loginAs,
   loginAsEmail,
+  pool,
   ROLE_EMAILS,
 } from "./helpers/auth";
 import {
@@ -22,6 +25,8 @@ import {
   FIRST_RECORDING,
   TEST_AUDIO_FILES,
   TEST_CATALOG_ID,
+  TEST_LOCATIONS,
+  TEST_RECORDERS,
 } from "./helpers/fixtures";
 import {
   isAudioResponse,
@@ -438,6 +443,75 @@ test.describe("User Workflows", () => {
 
     await loginAsEmail(page, person.email);
     await expect(page).toHaveURL(/\/auth\/no-access/);
+  });
+
+  test("restoring access shows the extra permissions that return with it", async ({
+    page,
+  }) => {
+    const email = await createUser("reader", ["download_audio"]);
+    try {
+      await pool.query(
+        "UPDATE catalog_access SET status = 'REVOKED', revoked_at = now() WHERE user_id = $1",
+        [await getUserIdByEmail(email)]
+      );
+      await loginAs(page, "admin");
+      await page.goto(URLS.catalogSettings);
+      await waitForPageReady(page);
+
+      await page
+        .getByTestId("access-table")
+        .getByRole("row", { name: email })
+        .getByRole("button", { name: "Restore" })
+        .click();
+      const confirmation = page.getByRole("alertdialog");
+      await expect(confirmation).toContainText("These additional permissions come back too:");
+      await expect(confirmation.getByRole("listitem")).toHaveText(["Download audio"]);
+      await confirmation.getByRole("button", { name: "Cancel" }).click();
+
+      // The other way back, where the permission can be left out.
+      await page.getByRole("button", { name: /grant access/i }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("combobox").filter({ visible: true }).first().fill(email);
+      await page.getByRole("option", { name: email }).click();
+      const downloadAudio = dialog.getByRole("checkbox", { name: /^Download audio/ });
+      await expect(downloadAudio).toBeChecked();
+      await downloadAudio.click();
+      await dialog.getByRole("button", { name: "Restore Access" }).click();
+      await expect(page.getByText("Access restored", { exact: true }).first()).toBeVisible();
+
+      const { rows } = await pool.query(
+        "SELECT status, role, extra_permissions FROM catalog_access WHERE user_id = $1",
+        [await getUserIdByEmail(email)]
+      );
+      expect(rows).toEqual([{ status: "ACTIVE", role: "reader", extra_permissions: [] }]);
+    } finally {
+      await deleteUser(email);
+    }
+  });
+
+  test("a place or a recorder opens its recordings whatever was filtered before", async ({
+    page,
+  }) => {
+    // Recorder A made the recordings at Location X, Recorder B those at Location Y.
+    const recordingAt = (index: number) =>
+      page
+        .locator(`a[href^="${URLS.recording(TEST_AUDIO_FILES[index].hash)}"]`)
+        .filter({ visible: true })
+        .first();
+    await loginAs(page, "admin");
+    for (const [list, name] of [
+      ["locations", TEST_LOCATIONS[0]],
+      ["recorders", TEST_RECORDERS[1]],
+      ["locations", TEST_LOCATIONS[0]],
+    ] as const) {
+      await page.goto(`${URLS.catalogSettings}/metadata/${list}`);
+      await waitForPageReady(page);
+      await page.getByRole("button", { name }).first().click();
+      await expect(page).toHaveURL(/tab=recordings/);
+      const [shown, hidden] = name === TEST_RECORDERS[1] ? [1, 0] : [0, 1];
+      await expect(recordingAt(shown)).toBeVisible();
+      await expect(recordingAt(hidden)).toHaveCount(0);
+    }
   });
 
   test("Admin can offer catalog-admin access (host cannot)", async ({

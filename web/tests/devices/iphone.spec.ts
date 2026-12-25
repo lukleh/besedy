@@ -1,5 +1,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
+import http, { type IncomingMessage } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -65,6 +67,55 @@ async function runOnPhone(name: string, address: string, screenPath: string) {
   }
 }
 
+/**
+ * A second address for the test server whose pages also say whether their audio
+ * is muted. The phone test sees only the screen, and the mute button would look
+ * the same if nothing had been silenced.
+ */
+async function openServerShowingMute(serverUrl: string) {
+  const { hostname, port } = new URL(serverUrl);
+  const script = `<script>
+    const label = document.createElement("div");
+    label.style = "position:fixed;top:40%;left:0;z-index:9999;pointer-events:none";
+    setInterval(() => {
+      const audio = document.querySelector("audio");
+      if (!label.isConnected) document.body.append(label);
+      label.textContent = "audio.muted is " + audio?.muted;
+    }, 200);
+  </script>`;
+  const server = http.createServer((request, response) => {
+    const headers = { ...request.headers, "accept-encoding": "identity" };
+    const forward = (answer: IncomingMessage) => {
+      const answerHeaders = { ...answer.headers };
+      if (!answerHeaders["content-type"]?.startsWith("text/html")) {
+        response.writeHead(answer.statusCode!, answerHeaders);
+        answer.pipe(response);
+        return;
+      }
+      // The policy allows only the app's own scripts.
+      delete answerHeaders["content-security-policy"];
+      delete answerHeaders["content-length"];
+      response.writeHead(answer.statusCode!, answerHeaders);
+      answer.pipe(response, { end: false });
+      answer.on("end", () => response.end(script));
+    };
+    const upstream = http.request(
+      { hostname, port, path: request.url, method: request.method, headers },
+      forward
+    );
+    upstream.on("error", () => response.destroy());
+    request.pipe(upstream);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "localhost", resolve));
+  return {
+    url: `http://localhost:${(server.address() as AddressInfo).port}`,
+    close: () => {
+      server.close();
+      server.closeAllConnections();
+    },
+  };
+}
+
 test.beforeAll(() => {
   build = mkdtempSync(path.join(tmpdir(), "besedy-device-checks-"));
   execFileSync("bash", [path.join(__dirname, "iphone/build.sh"), build], { stdio: "pipe" });
@@ -80,6 +131,15 @@ test("the timeline goes where the finger lifts", async ({ baseURL }) => {
 
 test("a tap outside a menu or a dialog only closes it", async ({ baseURL }) => {
   await runOnPhone("testTapOutside", baseURL!, URLS.catalogSettings);
+});
+
+test("mute silences the audio", async ({ baseURL }) => {
+  const server = await openServerShowingMute(baseURL!);
+  try {
+    await runOnPhone("testMute", server.url, URLS.recording(LONG_RECORDING.hash));
+  } finally {
+    server.close();
+  }
 });
 
 test("a downloaded recording plays without the server", async ({ baseURL }) => {

@@ -6,7 +6,13 @@
 
 import { test, expect } from "./helpers/base-test";
 import type { APIRequestContext } from "@playwright/test";
-import { loginAs, devLogin, resetEventReleaseState } from "./helpers/auth";
+import {
+  addUnpublishedRecording,
+  devLogin,
+  loginAs,
+  purgeRecording,
+  resetEventReleaseState,
+} from "./helpers/auth";
 import {
   TEST_AUDIO_FILES,
   TEST_EVENTS,
@@ -281,6 +287,54 @@ test.describe("Event Catalog", () => {
     await expect(
       hashRows.filter({ has: page.locator("button", { hasText: /^Detach$/ }) })
     ).toHaveCount(0);
+  });
+
+  test("recordings beyond the first page can be reached when attaching", async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== "Desktop Chrome",
+      "The other devices would add their recordings to the same list"
+    );
+    // One more than fits on a page. Undated recordings come last, by hash.
+    const hashes: string[] = [];
+    try {
+      for (let i = 0; i < 26; i++) {
+        hashes.push(await addUnpublishedRecording(TEST_AUDIO_FILES[0].hash));
+      }
+      const last = page.getByRole("link", { name: hashes.toSorted().at(-1) });
+
+      await devLogin(page, "admin");
+      const eventId = await getEventIdByTitle(page.request, TEST_EVENTS[1].title);
+      await page.goto(`/catalog/${TEST_CATALOG_ID}/event/${eventId}/edit`);
+      await waitForPageReady(page);
+      await expect(page.getByRole("button", { name: "Attach" })).toHaveCount(25);
+      await expect(last).toHaveCount(0);
+
+      await page.getByRole("button", { name: "Next" }).click();
+      await expect(last).toBeVisible();
+    } finally {
+      await Promise.all(hashes.map(purgeRecording));
+    }
+  });
+
+  test("the events list says when an event has no primary recording", async ({
+    page,
+  }, testInfo) => {
+    test.skip(
+      testInfo.project.name !== "Desktop Chrome",
+      "Only a wide list shows the primary recording"
+    );
+    const event = TEST_EVENTS[1];
+    await resetEventReleaseState(TEST_CATALOG_ID, event.title);
+    await loginAs(page, "admin");
+    await page.goto(URLS.catalogEvents);
+    await waitForPageReady(page);
+
+    const row = (spec: (typeof TEST_EVENTS)[number]) =>
+      page.getByRole("row", { name: formatSeededDate(spec) });
+    await expect(row(event)).toContainText("Missing primary");
+    await expect(row(TEST_EVENTS[0])).not.toContainText("Missing primary");
   });
 
   test("release is blocked without primary, then succeeds after setting primary", async ({

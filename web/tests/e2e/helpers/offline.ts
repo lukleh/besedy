@@ -22,14 +22,14 @@ export async function setOffline(context: BrowserContext, offline: boolean): Pro
 }
 
 /**
- * A second address for the test server that can be cut, so that the page's
- * requests fail as they do without a signal. Playwright's own offline mode is
+ * A second address for the test server that can be cut and restored, so that the
+ * page's requests fail as they do without a signal. Playwright's own offline mode is
  * no substitute in WebKit: it also blocks what the service worker answers.
  * Cookies ignore the port, so a sign-in at the usual address counts here too.
  */
 export async function openCuttableServer(
   serverUrl: string
-): Promise<{ url: string; cut: () => Promise<void> }> {
+): Promise<{ url: string; cut: () => Promise<void>; restore: () => Promise<void> }> {
   const { hostname, port } = new URL(serverUrl);
   const sockets = new Set<net.Socket>();
   const server = net.createServer((client) => {
@@ -45,9 +45,13 @@ export async function openCuttableServer(
     }
     client.pipe(upstream).pipe(client);
   });
-  await new Promise<void>((resolve) => server.listen(0, hostname, resolve));
+  const listen = (at: number) =>
+    new Promise<void>((resolve) => server.listen(at, hostname, resolve));
+  await listen(0);
+  const ownPort = (server.address() as AddressInfo).port;
   return {
-    url: `http://${hostname}:${(server.address() as AddressInfo).port}`,
+    url: `http://${hostname}:${ownPort}`,
+    restore: () => listen(ownPort),
     cut: () =>
       new Promise((resolve) => {
         server.close(() => resolve());
