@@ -4,7 +4,7 @@
 // place, coloured by what it still needs. It shows where the gaps and the disputes are, which a
 // list of several hundred segments cannot, and a click on it jumps there.
 
-import { useMemo, type CSSProperties, type ReactNode } from "react";
+import { useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { formatClock } from "@/lib/correction/format";
 import { GAP_SAMPLE_RATE, MIN_GAP_SECONDS } from "@/lib/correction/gaps";
@@ -113,6 +113,41 @@ export function presenceMarkers(
   return [...bySpan.values()].sort((a, b) => a.startSeconds - b.startSeconds);
 }
 
+/**
+ * The room a badge's chips take, in rem: a little more than the widest two
+ * initials need, with and without the pencil, and the gap after each chip.
+ * In rem because a chip's padding and pencil grow with the browser's font size.
+ */
+const CHIP_REM = 2;
+const EDITING_CHIP_REM = 2.75;
+const CHIP_GAP_REM = 0.125;
+
+/**
+ * Where each badge starts in the row above the bar, as CSS: at its segment,
+ * or after the badges before it when they reach that far. The last badges stay
+ * inside the right edge; when there are more than fit, they are cut off there.
+ * Computed rather than left to the layout, so the badges can be plain siblings
+ * and one coming or going does not rebuild the others.
+ */
+export function badgePlaces(markers: ReturnType<typeof presenceMarkers>, totalSeconds: number): string[] {
+  // The room taken by the badges before each one, and by all of them at the end.
+  const before = [0];
+  for (const { people } of markers) {
+    const room = people.reduce(
+      (sum, person) => sum + (person.editing ? EDITING_CHIP_REM : CHIP_REM) + CHIP_GAP_REM,
+      0
+    );
+    before.push(before[before.length - 1] + room);
+  }
+  const all = before[markers.length];
+  return markers.map((_, index) => {
+    const reached = markers
+      .slice(0, index + 1)
+      .map((marker, at) => `${(marker.startSeconds / totalSeconds) * 100}% + ${before[index] - before[at]}rem`);
+    return `clamp(${before[index]}rem, max(${reached.join(", ")}), 100% - ${all - before[index]}rem)`;
+  });
+}
+
 const NOBODY: readonly PresentPerson[] = [];
 
 export function CorrectionStrip({
@@ -128,6 +163,7 @@ export function CorrectionStrip({
   const byId = useMemo(() => new Map(spans.map((span) => [span.spanId, span])), [spans]);
   const selected = selectedOrdinal === null ? null : spans.find((span) => span.ordinal === selectedOrdinal);
   const markers = useMemo(() => presenceMarkers(present), [present]);
+  const places = useMemo(() => badgePlaces(markers, total), [markers, total]);
   // Built once per strip, not per render: the page above re-renders on every
   // keystroke in the editor, and a long recording has several hundred pieces.
   // The click is handled once, on the bar, so the pieces depend on nothing else.
@@ -161,46 +197,32 @@ export function CorrectionStrip({
       {markers.length > 0 && (
         // Above the bar, so a badge never hides the state of the stretch it marks.
         <div
-          className="flex h-5 w-full overflow-hidden [container-type:inline-size]"
+          className="relative h-5 w-full overflow-hidden"
           aria-label={t("present")}
           role="group"
           data-testid="correction-strip-presence"
         >
           {/*
-            Each badge starts at its segment, or right after the badge before
-            it when that one is in the way. The box before a badge is as wide
-            as the badge's place on the strip and holds everything earlier,
-            so it is never narrower than what it holds: earlier badges push
-            a later one only when they actually reach it. The boxes give way
-            at the right edge, so the last badges stay inside the strip.
+            One button per segment, so each person's place is its own target.
+            Siblings keyed by segment: a focused badge stays the same button
+            while others come and go, and Enter opens the segment it names.
           */}
-          {markers.reduce<ReactNode>(
-            (earlier, marker) => (
-              <>
-                <span
-                  className="flex shrink grow-0 basis-[var(--at)]"
-                  style={{ "--at": `${(marker.startSeconds / total) * 100}cqw` } as CSSProperties}
-                  data-testid="correction-strip-presence-place"
-                >
-                  {earlier}
-                </span>
-                {/* One button per segment, so each person's place is its own target. */}
-                <button
-                  type="button"
-                  className="flex shrink-0 gap-0.5 pr-0.5"
-                  onClick={() => {
-                    const target = byId.get(marker.spanId);
-                    if (target) onJump(target);
-                  }}
-                >
-                  {marker.people.map((person) => (
-                    <PersonChip key={person.userId} name={person.name} editing={person.editing} />
-                  ))}
-                </button>
-              </>
-            ),
-            null
-          )}
+          {markers.map((marker, index) => (
+            <button
+              key={marker.spanId}
+              type="button"
+              className="absolute top-0 flex w-max gap-0.5 pr-0.5"
+              style={{ left: places[index] }}
+              onClick={() => {
+                const target = byId.get(marker.spanId);
+                if (target) onJump(target);
+              }}
+            >
+              {marker.people.map((person) => (
+                <PersonChip key={person.userId} name={person.name} editing={person.editing} />
+              ))}
+            </button>
+          ))}
         </div>
       )}
       <div

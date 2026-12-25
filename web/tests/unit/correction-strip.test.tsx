@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { CorrectionStrip, stripPlacement } from "@/components/correction/correction-strip";
-import type { StripSpan } from "@/components/correction/correction-types";
+import { badgePlaces, CorrectionStrip, presenceMarkers, stripPlacement } from "@/components/correction/correction-strip";
+import type { PresentPerson, StripSpan } from "@/components/correction/correction-types";
 
 vi.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => (key: string, values?: { name?: string }) => values?.name ?? key,
 }));
 
 function strip(
@@ -180,5 +180,74 @@ describe("CorrectionStrip", () => {
     render(<CorrectionStrip spans={[strip(0, 0, 0, "done")]} selectedOrdinal={null} onJump={() => {}} />);
 
     expect(screen.queryByTestId("correction-strip")).toBeNull();
+  });
+});
+
+/** A person on the segment `ordinal` of a strip whose segments take ten seconds each. */
+function person(name: string, ordinal: number, editing = false): PresentPerson {
+  return { userId: name, name, spanId: `span-${ordinal}`, ordinal, startSeconds: ordinal * 10, editing };
+}
+
+describe("badgePlaces", () => {
+  const places = (people: PresentPerson[]) => badgePlaces(presenceMarkers(people), 100);
+
+  it("starts a badge at its segment and keeps it inside the right edge", () => {
+    expect(places([person("jana", 5)])).toEqual(["clamp(0rem, max(50% + 0rem), 100% - 2.125rem)"]);
+  });
+
+  it("starts a badge after the ones before it when they reach its segment", () => {
+    expect(places([person("jana", 0, true), person("petr", 0), person("eva", 5)])).toEqual([
+      "clamp(0rem, max(0% + 0rem), 100% - 7.125rem)",
+      "clamp(5rem, max(0% + 5rem, 50% + 0rem), 100% - 2.125rem)",
+    ]);
+  });
+});
+
+describe("a focused badge while the others move", () => {
+  const spans = Array.from({ length: 10 }, (_, i) => strip(i, i * 10, i * 10 + 10, "not_reviewed"));
+  const jana = person("jana", 3);
+
+  it.each<[string, PresentPerson[], PresentPerson[]]>([
+    ["somebody appears later", [jana], [jana, person("petr", 7)]],
+    ["somebody appears earlier", [jana], [person("petr", 1), jana]],
+    ["somebody appears in between", [jana, person("eva", 9)], [jana, person("petr", 7), person("eva", 9)]],
+    ["somebody later leaves", [jana, person("petr", 7)], [jana]],
+    ["somebody later moves before it", [jana, person("petr", 7)], [person("petr", 1), jana]],
+    ["one leaves as another appears", [person("petr", 1), jana], [jana, person("eva", 9)]],
+    ["its person starts editing", [jana], [person("jana", 3, true)]],
+  ])("still opens its own segment when %s", async (_what, before, after) => {
+    const onJump = vi.fn();
+    const ui = (present: PresentPerson[]) => (
+      <CorrectionStrip spans={spans} selectedOrdinal={0} present={present} onJump={onJump} />
+    );
+    const { rerender } = render(ui(before));
+    const badge = () =>
+      within(screen.getByTestId("correction-strip-presence")).getByRole("button", { name: /jana/ });
+    const focused = badge();
+    focused.focus();
+
+    rerender(ui(after));
+
+    expect(badge()).toBe(focused);
+    expect(focused).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(onJump.mock.calls).toEqual([[spans[3]]]);
+  });
+
+  it.each<[string, PresentPerson[], PresentPerson[]]>([
+    ["leaves", [person("petr", 1), jana], [person("petr", 1)]],
+    ["moves on", [jana], [person("jana", 5)]],
+  ])("opens nothing when its person %s", async (_what, before, after) => {
+    const onJump = vi.fn();
+    const ui = (present: PresentPerson[]) => (
+      <CorrectionStrip spans={spans} selectedOrdinal={0} present={present} onJump={onJump} />
+    );
+    const { rerender } = render(ui(before));
+    within(screen.getByTestId("correction-strip-presence")).getByRole("button", { name: /jana/ }).focus();
+
+    rerender(ui(after));
+
+    await userEvent.keyboard("{Enter}");
+    expect(onJump).not.toHaveBeenCalled();
   });
 });
