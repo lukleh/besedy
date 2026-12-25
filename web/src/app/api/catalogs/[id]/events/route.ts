@@ -223,10 +223,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const primaryHashes = Array.from(
       new Set(
         events
-          .map(
-            (event) =>
-              event.recordings.find((recording) => recording.isPrimary)?.audioHash ?? event.recordings[0]?.audioHash
-          )
+          .map((event) => event.recordings.find((recording) => recording.isPrimary)?.audioHash)
           .filter((hash): hash is string => typeof hash === "string")
       )
     );
@@ -287,14 +284,17 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         ordinal: 1,
         count: 1,
       };
-      const primaryAudioHash =
-        event.recordings.find((recording) => recording.isPrimary)?.audioHash ?? event.recordings[0]?.audioHash ?? null;
+      const primaryHash = event.recordings.find((recording) => recording.isPrimary)?.audioHash;
+      // Without a primary the event plays and downloads its first recording, so
+      // the hash still names that one for the download marker. The title stays
+      // empty, so the list says that the primary is missing.
+      const primaryAudioHash = primaryHash ?? event.recordings[0]?.audioHash ?? null;
       const primaryTitle =
-        primaryAudioHash === null
+        primaryHash === undefined
           ? null
-          : resolveCatalogRecordingTitle(primaryAudioHash, {
-              curatedTitle: curatedTitleByHash.get(primaryAudioHash),
-              sourceTitle: sourceTitleByHash.get(primaryAudioHash),
+          : resolveCatalogRecordingTitle(primaryHash, {
+              curatedTitle: curatedTitleByHash.get(primaryHash),
+              sourceTitle: sourceTitleByHash.get(primaryHash),
             });
       const eventAssets = eventAssetsById.get(event.id) ?? {
         sourceCount: 0,

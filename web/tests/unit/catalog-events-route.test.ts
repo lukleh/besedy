@@ -53,6 +53,24 @@ vi.mock("@/lib/db", () => ({
 describe("catalog events route", () => {
   const catalogId = "20260201_120000";
   const primaryHash = "a".repeat(64);
+  const eventRow = {
+    id: 7,
+    workflowGroupId: catalogId,
+    title: "Visible event",
+    locationId: 3,
+    location: { id: 3, name: "Praha" },
+    dateYear: 2024,
+    dateMonth: 4,
+    dateDay: 3,
+    sessionIndex: 1,
+    description: null,
+    released: false,
+    sortOrder: 1,
+    createdAt: new Date("2024-04-03T10:00:00.000Z"),
+    updatedAt: new Date("2024-04-03T10:00:00.000Z"),
+    recordings: [{ audioHash: primaryHash, isPrimary: true }],
+    _count: { recordings: 1 },
+  };
 
   let requireCatalogEventsAccess: ReturnType<typeof vi.fn>;
   let getPublishedVisibleEventIds: ReturnType<typeof vi.fn>;
@@ -98,26 +116,7 @@ describe("catalog events route", () => {
     prisma.workflowGroup.findFirst.mockResolvedValue({ id: catalogId });
     prisma.catalogEvent.count.mockResolvedValue(1);
     prisma.catalogEvent.findMany
-      .mockResolvedValueOnce([
-        {
-          id: 7,
-          workflowGroupId: catalogId,
-          title: "Visible event",
-          locationId: 3,
-          location: { id: 3, name: "Praha" },
-          dateYear: 2024,
-          dateMonth: 4,
-          dateDay: 3,
-          sessionIndex: 1,
-          description: null,
-          released: false,
-          sortOrder: 1,
-          createdAt: new Date("2024-04-03T10:00:00.000Z"),
-          updatedAt: new Date("2024-04-03T10:00:00.000Z"),
-          recordings: [{ audioHash: primaryHash, isPrimary: true }],
-          _count: { recordings: 1 },
-        },
-      ])
+      .mockResolvedValueOnce([eventRow])
       .mockResolvedValueOnce([{ dateYear: 2024 }])
       .mockResolvedValueOnce([
         {
@@ -173,6 +172,25 @@ describe("catalog events route", () => {
     expect(body.events[0].artworkStatus).toBe("draft-only");
     expect(body.events[0].sessionOrdinal).toBe(1);
     expect(body.events[0].sessionCount).toBe(1);
+  });
+
+  it.each([
+    ["the primary's title", true, "Primary recording"],
+    ["no title when no recording is primary", false, null],
+  ])("returns %s", async (_name, isPrimary, primaryTitle) => {
+    prisma.catalogEvent.findMany.mockReset();
+    prisma.catalogEvent.findMany
+      .mockResolvedValueOnce([{ ...eventRow, recordings: [{ audioHash: primaryHash, isPrimary }] }])
+      .mockResolvedValueOnce([{ dateYear: 2024 }])
+      .mockResolvedValueOnce([eventRow]);
+
+    const response = await getCatalogEvents(new NextRequest(`http://localhost/api/catalogs/${catalogId}/events`));
+
+    const [event] = (await response.json()).events;
+    expect(event.primaryTitle).toBe(primaryTitle);
+    expect(event.recordingCount).toBe(1);
+    // The download marker still follows the recording the event plays.
+    expect(event.primaryAudioHash).toBe(primaryHash);
   });
 
   it("limits listener listings to published-visible event ids", async () => {
