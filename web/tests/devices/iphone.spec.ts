@@ -57,7 +57,9 @@ async function runOnPhone(name: string, address: string, screenPath: string) {
       }
     );
   } catch (error) {
-    const output = String((error as { stdout?: string }).stdout);
+    // xcodebuild names a failure before the test starts only on stderr.
+    const { stdout, stderr } = error as { stdout?: string; stderr?: string };
+    const output = [stdout, stderr].filter(Boolean).join("\n");
     const reasons = output.split("\n").filter((line) => line.includes(" error: "));
     throw new Error(reasons.join("\n") || output.slice(-3000));
   }
