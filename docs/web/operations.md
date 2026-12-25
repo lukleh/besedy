@@ -1074,6 +1074,11 @@ Start the intended image versions only after the restore succeeds. For a full
 coordinated rollback, prefer `just prod-rollback` as described in the Rollback
 section. Then verify service status and the public version endpoint.
 
+CI backs up and restores the test stack with these same recipes
+(`web/scripts/backup-restore-check.sh`). To try one production dump without
+touching production, restore it into a disposable database with
+`bash web/scripts/db-backup-restore-test.sh <dump>.sql.gz`.
+
 ---
 
 ## Troubleshooting

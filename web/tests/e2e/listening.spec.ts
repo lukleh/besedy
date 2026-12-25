@@ -6,7 +6,7 @@
  * @tags @smoke
  */
 
-import type { BrowserContext, Page, Response } from "@playwright/test";
+import type { Page, Response } from "@playwright/test";
 import { AUDIO_CHUNK_SIZE } from "../../src/lib/offline/audio-cache-format";
 import { test, expect } from "./helpers/base-test";
 import { createUser, deleteUser, loginAsEmail } from "./helpers/auth";
@@ -22,6 +22,7 @@ import {
   expectPlaybackAdvances,
   isAudioResponse,
   playbackPosition,
+  waitForAudioLength,
   waitForPageReady,
 } from "./helpers/navigation";
 import { openCuttableServer } from "./helpers/offline";
@@ -32,30 +33,6 @@ async function newPerson(role: "listener" | "reader"): Promise<string> {
   const email = await createUser(role);
   people.push(email);
   return email;
-}
-
-/**
- * On a busy machine Playwright's Linux WebKit sometimes reports audio as loaded
- * before it knows the length, and a seek at that moment lands at 0:00. A bare
- * audio element does the same, so hold that event back until the length is known.
- */
-async function waitForAudioLength(context: BrowserContext): Promise<void> {
-  await context.addInitScript(() => {
-    window.addEventListener(
-      "loadedmetadata",
-      (event) => {
-        const audio = event.target as HTMLAudioElement;
-        if (audio.duration !== Infinity) return;
-        event.stopImmediatePropagation();
-        const timer = setInterval(() => {
-          if (audio.duration === Infinity) return;
-          clearInterval(timer);
-          audio.dispatchEvent(new Event("loadedmetadata"));
-        }, 20);
-      },
-      true
-    );
-  });
 }
 
 test.beforeEach(({ context }) => waitForAudioLength(context));

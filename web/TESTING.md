@@ -284,6 +284,21 @@ database. The header of `scripts/correction-smoke.ts` has the exact commands.
 It is deliberately not in `npm test`: it needs a database and a writable data
 root, which unit tests do not.
 
+## Backup and Restore Check
+
+`bash web/scripts/backup-restore-check.sh` backs up the running test stack,
+damages its database and restores it, once from a deployment backup and once
+from a daily dump, and compares everything in the database: schema, permissions
+and rows. It runs the backup service and the `prod-backup` and `prod-restore`
+recipes themselves, pointed at the test stack, and also checks that a restore is
+refused while the web service runs. CI runs it after the desktop browser tests.
+
+It stops the test stack's web service for a while, so do not run it together
+with the browser tests. Its dumps go to a temporary directory. It proves that
+the commands work, not that a particular production dump is good: for that,
+`web/scripts/db-backup-restore-test.sh <dump>` restores one into a disposable
+database.
+
 ## Phone Check Before a Deploy
 
 `just device-check` runs a few checks in Chrome on an Android emulator and in

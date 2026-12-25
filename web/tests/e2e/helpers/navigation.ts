@@ -4,7 +4,7 @@
  * Handles responsive navigation patterns (hamburger menus, sidebars, etc.)
  */
 
-import { Page, Locator, Response, expect } from "@playwright/test";
+import { BrowserContext, Page, Locator, Response, expect } from "@playwright/test";
 
 /**
  * Opens the mobile hamburger menu if on a mobile viewport.
@@ -402,6 +402,30 @@ export async function waitForAudioState(
   }
 
   return false;
+}
+
+/**
+ * On a busy machine Playwright's Linux WebKit sometimes reports audio as loaded
+ * before it knows the length, and a seek at that moment lands at 0:00. A bare
+ * audio element does the same, so hold that event back until the length is known.
+ */
+export async function waitForAudioLength(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    window.addEventListener(
+      "loadedmetadata",
+      (event) => {
+        const audio = event.target as HTMLAudioElement;
+        if (audio.duration !== Infinity) return;
+        event.stopImmediatePropagation();
+        const timer = setInterval(() => {
+          if (audio.duration === Infinity) return;
+          clearInterval(timer);
+          audio.dispatchEvent(new Event("loadedmetadata"));
+        }, 20);
+      },
+      true
+    );
+  });
 }
 
 /** The player's position, or null while it is moving to another one. */
