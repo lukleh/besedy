@@ -381,17 +381,19 @@ class TestAddDuplicates:
         scan_root = tmp_path / "incoming"
         scan_root.mkdir()
         (scan_root / "copy.wav").write_bytes(b"copy")
+        source = tmp_path / "a.wav"
+        source.write_bytes(b"copy")
         catalog = tmp_path / f"audio_catalog_{TS}.csv"
         _write_csv(
             catalog,
             catalog_fieldnames(),
-            [{"Hash": HASH_A, "Hash Algorithm": AUDIO_HASH_ALGORITHM, "Full Path": "/a.wav", "added_at": "2026-01-01T00:00:00Z"}],
+            [{"Hash": HASH_A, "Hash Algorithm": AUDIO_HASH_ALGORITHM, "Full Path": str(source), "added_at": "2026-01-01T00:00:00Z"}],
         )
         duplicates_csv = catalog.with_name(f"audio_catalog_{TS}_duplicates.csv")
         _write_csv(
             duplicates_csv,
             list(DUPLICATES_CSV_COLUMNS),
-            [{"Hash": HASH_A, "Original Path": "/a.wav", "Duplicate Path": "/old-copy.wav"}],
+            [{"Hash": HASH_A, "Original Path": str(source), "Duplicate Path": "/old-copy.wav"}],
         )
         before = duplicates_csv.read_bytes()
 
@@ -431,6 +433,7 @@ class TestAddDuplicates:
             skip_enrich=True,
             no_audio_filter=True,
             dry_run=False,
+            moved=False,
             no_symlink=True,
             ffprobe_binary="ffprobe",
             ffprobe_timeout=10,

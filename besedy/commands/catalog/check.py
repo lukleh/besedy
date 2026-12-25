@@ -33,6 +33,7 @@ from besedy.core.paths_transcripts import parse_transcript_components
 from besedy.lib.analysis.coverage import (
     expected_asr_backends_from_code,
     expected_diarization_backends_from_code,
+    require_aac_copies,
     require_archived_audio,
     require_loudness_catalog,
     require_speaker_clusters,
@@ -383,8 +384,16 @@ _CHECK_SPECS: dict[str, _CheckSpec] = {
     "loudness_catalog": _CheckSpec(
         "📈", "Loudness catalog", "just catalog loudness  # Generate loudness catalog"
     ),
+    # The quality `run-pipeline` archives with; `archive` alone defaults to a lower one.
     "archived_audio": _CheckSpec(
-        "📦", "Archived audio", "just catalog archive   # Generate archived audio"
+        "📦",
+        "Archived audio",
+        "just catalog archive --quality medium  # Generate archived audio",
+    ),
+    "aac_copies": _CheckSpec(
+        "📱",
+        "AAC copies for iPhone and iPad",
+        "just catalog archive --backfill-aac  # Add the missing AAC copies",
     ),
     "colbert_bundle": _CheckSpec(
         "🔎",
@@ -630,11 +639,24 @@ def _coverage_issue_info(stats: dict) -> str:
         issue_parts.append(f"+{stats['stale']} stale")
     if stats.get("missing_metrics", 0) > 0:
         issue_parts.append(f"missing metrics {stats['missing_metrics']}")
-    if stats.get("missing_paths", 0) > 0:
-        issue_parts.append(f"missing paths {stats['missing_paths']}")
-    if stats.get("missing_files", 0) > 0:
-        issue_parts.append(f"missing files {stats['missing_files']}")
+    if stats.get("problems"):
+        issue_parts.append(f"files to make again {len(stats['problems'])}")
     return f" ({', '.join(issue_parts)})" if issue_parts else ""
+
+
+_MAX_PROBLEM_LINES = 10
+
+
+def _playback_problem_lines(stats: dict | None) -> list[str]:
+    """Name the recordings whose playback files need work; the JSON output lists all."""
+    problems = (stats or {}).get("problems") or []
+    lines = [
+        f"      - {item['hash'][:12]}...  {item['path']}: {item['problem']}"
+        for item in problems[:_MAX_PROBLEM_LINES]
+    ]
+    if len(problems) > _MAX_PROBLEM_LINES:
+        lines.append(f"      ... and {len(problems) - _MAX_PROBLEM_LINES} more (--format json)")
+    return lines
 
 
 def _expected_artifact_line(label: str, result: CheckResult, catalog_count: int) -> str:
@@ -664,6 +686,7 @@ def _incomplete_report_lines(report: _IncompleteReport) -> list[str]:
     lines.append(_expected_artifact_line("loudness", report.loudness, count))
     lines.append("\n📦 Archived audio:")
     lines.append(_expected_artifact_line("archived", report.archived, count))
+    lines.extend(_playback_problem_lines(report.archived.stats))
 
     # Archived coverage (archived catalog only)
     coverage = _archived_coverage(report.archived)
@@ -814,6 +837,12 @@ def _check_archived_audio(report: CheckReport) -> None:
     )
 
 
+def _check_aac_copies(report: CheckReport) -> None:
+    report.pipeline_artifacts.append(
+        CheckResult("aac_copies", *require_aac_copies(report.inputs.archived_path))
+    )
+
+
 def _check_transcript_exports(report: CheckReport) -> None:
     report.derived_directories.append(
         CheckResult(
@@ -886,6 +915,7 @@ _CHECK_STEPS: list[tuple[str, Callable[[CheckReport], None]]] = [
     ("Loading catalog", _load_catalog),
     ("Checking loudness catalog", _check_loudness_catalog),
     ("Checking archived audio", _check_archived_audio),
+    ("Checking AAC copies", _check_aac_copies),
     ("Checking transcript export coverage", _check_transcript_exports),
     ("Checking ColBERT bundles", _check_colbert_bundles),
     ("Checking ColBERT hash coverage", _check_colbert_hash_coverage),
@@ -927,6 +957,7 @@ def _pipeline_artifact_lines(check: CheckResult, catalog_count: int) -> list[str
         total = check.stats.get("total", 0)
         expected = check.stats.get("expected", catalog_count)
         lines.append(f"    {status} {total}/{expected}{_coverage_issue_info(check.stats)}")
+        lines.extend(_playback_problem_lines(check.stats))
     elif check.ok is False:
         lines.append(f"    ❌ {check.message}")
     elif check.ok is None:

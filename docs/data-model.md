@@ -72,7 +72,7 @@ Source of truth: `besedy/lib/backend_ids.py`
 |------|----------|
 | `audio_catalog_<timestamp>.csv` | Audio hash, `Hash Algorithm`, ffprobe metadata, `added_at` (ISO 8601). Created by `catalog create`. |
 | `audio_catalog_<timestamp>_loudness.csv` | Loudness/volume analysis. Created by `catalog loudness`. Required for `stage-audio`. |
-| `audio_catalog_<timestamp>_duplicates.csv` | Duplicate-file report (same audio hash). Created by `catalog create` or `catalog add` when duplicates found. `catalog clean` keeps a recording whose source is gone while a file listed here still holds its audio, or may be on an unmounted drive (its folder is missing). |
+| `audio_catalog_<timestamp>_duplicates.csv` | Duplicate-file report (same audio hash). Created by `catalog create` or `catalog add` when duplicates found. A moved source is not a duplicate: `catalog add` writes its new path to the catalog, but lists it here while its old folder and Scan Root are both missing or empty, until `catalog add --moved` confirms the move. `catalog clean` keeps a recording whose source is gone while a file listed here still holds its audio, or may be on an unmounted drive (its folder is missing). |
 | `audio_catalog_<timestamp>_joined.csv` | Joined-audio manifest (source parts + output hash/path). Created by `catalog join`. |
 | `audio_catalog.csv` | Symlink to latest basic catalog. Auto-updated by `catalog create`. |
 | `audio_catalog_loudness.csv` | Symlink to latest loudness catalog. Auto-updated by `catalog loudness`. |

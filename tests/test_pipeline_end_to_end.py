@@ -481,7 +481,7 @@ def test_check_reports_a_lost_playback_copy_and_the_next_run_restores_it(
     capsys.readouterr()
     catalog_cli.main(["check"])
     report = capsys.readouterr().out
-    assert "(missing files 1)" in report
+    assert f"{processed.talk_hash[:12]}...  {webm}: file missing" in report
     assert "Run: just catalog archive" in report
 
     assert catalog_cli.main(RUN_PIPELINE) == 0
@@ -492,7 +492,22 @@ def test_check_reports_a_lost_playback_copy_and_the_next_run_restores_it(
     _assert_check_finds_nothing_missing(capsys)
 
 
-def test_clean_keeps_a_moved_source_and_removes_a_deleted_one(processed) -> None:
+def test_check_reports_a_damaged_aac_copy_and_the_backfill_repairs_it(processed, capsys) -> None:
+    (copy,) = [path for path in processed.files_of(processed.talk_hash) if path.suffix == ".m4a"]
+    copy.write_bytes(b"")
+
+    capsys.readouterr()
+    catalog_cli.main(["check"])
+    report = capsys.readouterr().out
+    assert f"{processed.talk_hash[:12]}...  {copy}: file holds no audio" in report
+    assert "Run: just catalog archive --backfill-aac" in report
+
+    assert catalog_cli.main(["archive", "--backfill-aac"]) == 0
+    assert measure_audio_duration_seconds(copy) == pytest.approx(3, abs=0.1)
+    _assert_check_finds_nothing_missing(capsys)
+
+
+def test_a_moved_source_is_followed_and_a_deleted_one_is_cleaned(processed, capsys) -> None:
     moved = processed.talk.parent.with_name("sorted") / processed.talk.name
     moved.parent.mkdir()
     processed.talk.rename(moved)
@@ -506,9 +521,15 @@ def test_clean_keeps_a_moved_source_and_removes_a_deleted_one(processed) -> None
     # Playback copies and voice embeddings stay on disk (a known gap of `clean`).
     left = [path.name for path in processed.files_of(processed.lecture_hash)]
     assert not [n for n in left if n.startswith(("transcript", "speakers")) or n.endswith(".wav")]
-    # `check` is left out: it still reports the moved source as missing.
+
+    # A lost playback copy is made again from the new path, in its old place.
+    (webm,) = [path for path in talk_files if path.suffix == ".webm"]
+    webm.unlink()
     assert catalog_cli.main(RUN_PIPELINE) == 0
     processed.assert_holds_exactly(processed.talk_hash)
+    assert processed.files_of(processed.talk_hash).keys() == talk_files.keys()
+    assert [row["Full Path"] for row in _rows(processed.csv)] == [str(moved)]
+    _assert_check_finds_nothing_missing(capsys)
 
 
 def test_a_removed_recording_leaves_nothing_behind(processed, capsys) -> None:

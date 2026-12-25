@@ -293,6 +293,9 @@ Audio archiving uses Opus codec, `voip` application mode. `catalog archive` defa
 **Archive resume.** Normal resume checks the size and container signature of
 the primary playback file. Use `just catalog archive --backfill-aac` to repair
 missing or truncated optional AAC copies without re-encoding the Opus primary.
+`catalog check` applies the same two checks and names the affected recordings. A
+recording archived again keeps the path of its published file, also when its
+source has moved since.
 
 **Archive publication:** Opus and AAC encoders write same-directory temporary
 candidates. Each must be nonempty, carry the expected codec, and match the decoded

@@ -938,7 +938,7 @@ class TestArchiveAndBackfill:
         assert m4a == webm.with_suffix(".m4a") and m4a.is_file()
         assert rows[0]["Compressed AAC Size (bytes)"] == str(m4a.stat().st_size)
 
-    @pytest.mark.parametrize("damage", ["missing", "truncated"])
+    @pytest.mark.parametrize("damage", ["missing", "truncated", "row cut off"])
     def test_resume_repairs_incomplete_archive_once(
         self, tmp_path, require_ffmpeg, monkeypatch, damage
     ):
@@ -949,8 +949,11 @@ class TestArchiveAndBackfill:
         path = Path(entry["Compressed Path"])
         if damage == "missing":
             path.unlink()
-        else:
+        elif damage == "truncated":
             path.write_bytes(path.read_bytes()[:32])
+        else:
+            header = archived.read_text(encoding="utf-8").splitlines()[0]
+            archived.write_text(f"{header}\n{entry['Hash']},/cut", encoding="utf-8")
         assert handle_archive(request) == 0
         (updated,) = _read_rows(archived)[1]
         assert updated["Hash"] == entry["Hash"]

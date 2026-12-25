@@ -254,6 +254,17 @@ def _shared_source_paths(catalogs: Sequence[Path], audio_hash: str) -> set[Path]
     }
 
 
+def _other_source_paths(catalog_csv: Path, audio_hash: str) -> set[Path]:
+    """The source files of the catalog's other recordings.
+
+    When a file name is used again, the old recording's row can still name the file.
+    """
+    columns, rows = load_csv(catalog_csv, encoding="utf-8")
+    hash_column = _hash_column(catalog_csv, columns)
+    others = [row for row in rows if hash_column and _row_hash(row, hash_column) != audio_hash]
+    return {source.resolve() for source in _existing_paths(others, "Full Path")}
+
+
 def shared_derived_paths(catalogs: Sequence[Path], audio_hash: str) -> set[Path]:
     """Staged and archived files of ``audio_hash`` that other catalogs' manifests list.
 
@@ -321,7 +332,8 @@ def find_existing_duplicates(
 ) -> dict[str, Path]:
     """For each hash, a file the catalog's `_duplicates` CSV lists that still holds its audio.
 
-    `catalog add` files a moved source there, because its hash is already known.
+    `catalog add` lists every copy there, and also a moved source while its old
+    folder and Scan Root are missing or empty, until it is told of the move.
     Only a file whose audio is now another recording's is passed over; one that
     cannot be decoded counts, so that a failed check never leads to a deletion.
     """
@@ -414,6 +426,7 @@ def build_removal_plan(
         if not rows:
             continue
         if csv_path == catalog_csv and delete_source:
+            shared_sources |= _other_source_paths(csv_path, audio_hash)
             for source in _existing_paths(rows, "Full Path"):
                 if source.resolve() in shared_sources:
                     plan.shared_source_files.append(source)

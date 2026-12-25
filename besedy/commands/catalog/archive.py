@@ -1311,8 +1311,10 @@ def handle_archive(
 
     # A row alone cannot establish that the previously published files survived.
     reusable: set[str] = set()
-    if is_resume and not request.overwrite:
-        _, previous = _read_manifest(archived_csv_path)
+    previous = _read_manifest(archived_csv_path)[1] if is_resume else []
+    # A row cut off by a full disk has no path; its recording is archived again.
+    published = {entry["Hash"]: Path(entry["Compressed Path"] or "") for entry in previous}
+    if not request.overwrite:
         requested = {row.audio_hash for row in rows}
         reusable = {
             entry["Hash"] for entry in previous
@@ -1398,6 +1400,15 @@ def handle_archive(
                     output_path = compute_output_path(
                         source, row.scan_root, output_dir, extension, row.audio_hash
                     )
+                    # Replace the published files where they are, also when the source
+                    # has moved since: a new place would leave the old ones behind.
+                    current = published.get(row.audio_hash)
+                    if (
+                        current is not None
+                        and current.suffix == extension
+                        and current.is_relative_to(output_dir)
+                    ):
+                        output_path = current
 
                     future = executor.submit(
                         compress_audio_file,

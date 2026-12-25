@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import re
 from pathlib import Path
+from typing import Any
 
 from besedy.config.settings import get_config
 from besedy.core.paths import (
@@ -20,6 +21,7 @@ from besedy.core.paths import (
     parse_transcript_components,
     resolve_project_path,
 )
+from besedy.lib.audio.archive_outputs import aac_copy_problem, archive_output_problem
 from besedy.lib.workflow.config import get_transcription_workflows
 from besedy.lib.workflow.paths import sanitize_model_identifier
 
@@ -148,7 +150,10 @@ def require_archived_audio(
     archived_csv: Path,
     catalog_hashes: set[str] | None = None,
 ) -> tuple[bool, str | None, dict | None]:
-    """Ensure archived catalog exists and archived files cover the catalog hashes.
+    """Ensure archived catalog exists and usable playback files cover the catalog hashes.
+
+    A playback file counts only if `catalog archive` would keep it. The
+    recordings whose file it would make again are listed in ``stats["problems"]``.
 
     Returns (ok, error_message, stats_dict).
     """
@@ -169,22 +174,14 @@ def require_archived_audio(
 
             hashes: set[str] = set()
             row_count = 0
-            missing_paths = 0
-            missing_files = 0
+            problems: list[dict[str, str]] = []
             for row in reader:
                 row_count += 1
                 hash_value = row.get("Hash", "").strip()
                 if hash_value:
                     hashes.add(hash_value)
-                compressed = row.get("Compressed Path", "").strip()
-                if not compressed:
-                    missing_paths += 1
-                    continue
-                compressed_path = Path(compressed).expanduser()
-                if not compressed_path.is_absolute():
-                    compressed_path = resolve_project_path(compressed_path)
-                if not compressed_path.exists():
-                    missing_files += 1
+                if problem := archive_output_problem(row):
+                    problems.append(_playback_problem(row, "Compressed Path", problem))
 
     except Exception as exc:
         return False, f"Failed to read archived catalog {archived_resolved}: {exc}", None
@@ -192,13 +189,12 @@ def require_archived_audio(
     if row_count == 0:
         return False, f"Archived catalog is empty: {archived_resolved}", None
 
-    stats: dict[str, int] = {
+    stats: dict[str, Any] = {
         "total": len(hashes),
         "expected": len(catalog_hashes) if catalog_hashes else row_count,
         "missing": 0,
         "stale": 0,
-        "missing_paths": missing_paths,
-        "missing_files": missing_files,
+        "problems": problems,
     }
 
     if catalog_hashes:
@@ -211,12 +207,53 @@ def require_archived_audio(
         if stale:
             return False, f"Archived catalog has {len(stale)} stale hashes", stats
 
-    if missing_paths:
-        return False, f"Archived catalog missing {missing_paths} compressed paths", stats
-    if missing_files:
-        return False, f"Archived audio missing {missing_files} compressed files", stats
+    if problems:
+        return False, f"{len(problems)} playback files need to be made again", stats
 
     return True, None, stats
+
+
+def require_aac_copies(archived_csv: Path) -> tuple[bool | None, str | None, dict | None]:
+    """Ensure every usable Opus archive has the AAC copy that iPhone and iPad play.
+
+    Covers the rows `catalog archive --backfill-aac` would repair. An archive
+    whose Opus file has to be made again gets a new AAC copy with it, so it is
+    left to `require_archived_audio`.
+
+    Returns (ok, error_message, stats_dict); ok is None when there is nothing to check.
+    """
+    archived_resolved = resolve_project_path(archived_csv)
+    try:
+        with archived_resolved.open("r", encoding="utf-8", newline="") as handle:
+            rows = [
+                row
+                for row in csv.DictReader(handle)
+                if row.get("Format") != "m4a" and archive_output_problem(row) is None
+            ]
+    except (OSError, ValueError, csv.Error):
+        return None, "No readable archived catalog; skipping AAC copy check.", None
+    if not rows:
+        return None, "No usable Opus archives; skipping AAC copy check.", None
+
+    problems = [
+        _playback_problem(row, "Compressed AAC Path", problem)
+        for row in rows
+        if (problem := aac_copy_problem(row))
+    ]
+    stats = {
+        "total": len(rows) - len(problems),
+        "expected": len(rows),
+        "problems": problems,
+    }
+    if problems:
+        return False, f"{len(problems)} recordings have no usable AAC copy", stats
+    return True, None, stats
+
+
+def _playback_problem(row: dict[str, str], path_column: str, problem: str) -> dict[str, str]:
+    """One recording for the report; a blank path falls back to the source it was made from."""
+    path = (row.get(path_column) or "").strip() or (row.get("Original Path") or "").strip()
+    return {"hash": (row.get("Hash") or "").strip(), "path": path, "problem": problem}
 
 
 def require_transcript_exports(
