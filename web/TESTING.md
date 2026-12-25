@@ -284,6 +284,21 @@ database. The header of `scripts/correction-smoke.ts` has the exact commands.
 It is deliberately not in `npm test`: it needs a database and a writable data
 root, which unit tests do not.
 
+## Layout Check
+
+`tests/e2e/layout.spec.ts` opens every page, except the two MCP
+sign-in pages that are off in the test stack, in both languages and themes and
+fails on what is wrong whatever the design: something cut off, covered or
+spilling out of its box, a control too small to tap, text too faint to read, an
+untranslated key, an image that did not load. It does not judge whether a page
+looks good, and it sees each page as it opens, without opening its menus and
+dialogs.
+
+A new `page.tsx` has to be added to its `PAGES` list, or the test that compares
+the list with `src/app` fails. When it reports a problem, fix the page: the
+usual cures are `flex-wrap`, `min-w-0`, `truncate` (which shows "…") and
+`wrap-anywhere` for long ids, and a `dark:` colour beside a dark text colour.
+
 ## Phone Check Before a Deploy
 
 `just device-check` runs a few checks in Chrome on an Android emulator and in
