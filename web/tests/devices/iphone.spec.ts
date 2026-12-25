@@ -73,6 +73,7 @@ async function runOnPhone(name: string, address: string, screenPath: string) {
  * the same if nothing had been silenced.
  */
 async function openServerShowingMute(serverUrl: string) {
+  const { hostname, port } = new URL(serverUrl);
   const script = `<script>
     const label = document.createElement("div");
     label.style = "position:fixed;top:40%;left:0;z-index:9999;pointer-events:none";
@@ -99,8 +100,7 @@ async function openServerShowingMute(serverUrl: string) {
       answer.on("end", () => response.end(script));
     };
     const upstream = http.request(
-      new URL(request.url!, serverUrl),
-      { method: request.method, headers },
+      { hostname, port, path: request.url, method: request.method, headers },
       forward
     );
     upstream.on("error", () => response.destroy());
