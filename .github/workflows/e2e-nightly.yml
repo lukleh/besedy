@@ -91,6 +91,10 @@ jobs:
           FLAKY: ${{ github.event_name != 'pull_request' && '--fail-on-flaky-tests' || '' }}
         # FLAKY is one flag or nothing, so it stays unquoted.
         run: npm run test:e2e -- --project="$PROJECT" $FLAKY
+      # After the browser tests, because it stops the web service for a while.
+      - name: Backup and restore check
+        if: ${{ !cancelled() && steps.stack.outcome == 'success' && matrix.project == 'Desktop Chrome' }}
+        run: bash web/scripts/backup-restore-check.sh
       - name: Test stack logs
         if: failure()
         working-directory: web
