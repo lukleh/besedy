@@ -286,9 +286,8 @@ root, which unit tests do not.
 
 ## Layout Check
 
-`tests/e2e/layout.spec.ts` opens every page, except the two MCP
-sign-in pages that are off in the test stack, in both languages and themes and
-fails on what is wrong whatever the design: something cut off, covered or
+`tests/e2e/layout.spec.ts` opens every page, except the two MCP sign-in pages
+that are off in the test stack, in both languages and themes. It fails on what is wrong whatever the design: something cut off, covered or
 spilling out of its box, a control too small to tap, text too faint to read, an
 untranslated key, an image that did not load. It does not judge whether a page
 looks good, and it sees each page as it opens, without opening its menus and
@@ -298,6 +297,21 @@ A new `page.tsx` has to be added to its `PAGES` list, or the test that compares
 the list with `src/app` fails. When it reports a problem, fix the page: the
 usual cures are `flex-wrap`, `min-w-0`, `truncate` (which shows "…") and
 `wrap-anywhere` for long ids, and a `dark:` colour beside a dark text colour.
+
+## Backup and Restore Check
+
+`bash web/scripts/backup-restore-check.sh` backs up the running test stack,
+damages its database and restores it, once from a deployment backup and once
+from a daily dump, and compares everything in the database: schema, permissions
+and rows. It runs the backup service and the `prod-backup` and `prod-restore`
+recipes themselves, pointed at the test stack, and also checks that a restore is
+refused while the web service runs. CI runs it after the desktop browser tests.
+
+It stops the test stack's web service for a while, so do not run it together
+with the browser tests. Its dumps go to a temporary directory. It proves that
+the commands work, not that a particular production dump is good: for that,
+`web/scripts/db-backup-restore-test.sh <dump>` restores one into a disposable
+database.
 
 ## Phone Check Before a Deploy
 
