@@ -24,6 +24,7 @@ import {
   playbackPosition,
   waitForPageReady,
 } from "./helpers/navigation";
+import { openCuttableServer } from "./helpers/offline";
 
 const people: string[] = [];
 
@@ -228,4 +229,50 @@ test.describe("Listening @smoke", () => {
     await expect(passage).toBeVisible();
     await expect(dateAndPlace).toBeVisible();
   });
+});
+
+// Not a smoke test: Chromium needs half a minute here.
+test("Play works again after the player gave up on a lost connection", async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  test.skip(testInfo.project.name === "Pixel 7", "Slow, and the same engine as Desktop Chrome");
+  test.setTimeout(150_000);
+  await loginAsEmail(page, await newPerson("listener"));
+  const server = await openCuttableServer(baseURL!);
+  try {
+    // The player retries for minutes before it gives up; the test skips them.
+    await page.clock.install();
+    await page.goto(server.url + URLS.recording(LONG_RECORDING.hash));
+    await waitForPageReady(page);
+    const play = page.getByTestId("audio-play-button");
+    const audio = page.locator("audio");
+    await expect
+      .poll(() => audio.evaluate((element: HTMLAudioElement) => element.readyState))
+      .toBeGreaterThan(0);
+
+    // Before playing, which would load the whole recording at once here, and
+    // past what the browser has loaded by now.
+    await server.cut();
+    const position = LONG_RECORDING.duration * 0.9;
+    await audio.evaluate((element: HTMLAudioElement, time) => {
+      element.currentTime = time;
+    }, position);
+    await play.click();
+    // Chromium tries by itself for almost half a minute before it reports it.
+    await expect(play).toHaveAttribute("aria-label", /reconnecting/i, { timeout: 60_000 });
+    await expect(async () => {
+      await page.clock.fastForward(30_000);
+      await expect(play).toHaveAttribute("aria-label", "Play", { timeout: 500 });
+    }).toPass({ timeout: 45_000 });
+
+    await server.restore();
+    await play.click();
+    await expect
+      .poll(() => playbackPosition(page), { timeout: 15_000 })
+      .toBeGreaterThan(position - 5);
+    await expectPlaybackAdvances(page);
+  } finally {
+    await server.cut();
+  }
 });

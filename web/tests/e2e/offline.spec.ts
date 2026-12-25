@@ -134,6 +134,32 @@ test.describe('Offline Mode', () => {
       await expect(card).not.toBeVisible();
       await expect(page.getByTestId('downloads-empty')).toBeVisible();
     });
+
+    test('a download cut off by a lost connection finishes when the app is opened again', async ({
+      page,
+      baseURL,
+    }) => {
+      await loginAs(page, 'reader');
+      const server = await openCuttableServer(baseURL!);
+      try {
+        await page.goto(server.url + URLS.recording(FIRST_RECORDING.hash));
+        await waitForPageReady(page);
+        await waitForServiceWorker(page);
+
+        await server.cut();
+        await downloadButton(page).click();
+        await expectDownloadStatus(page, 'paused');
+
+        // The connection returns while the app is closed, so nothing tells the
+        // new page that it came back.
+        await page.goto('about:blank');
+        await server.restore();
+        await page.goto(server.url + URLS.recording(FIRST_RECORDING.hash));
+        await expectDownloadStatus(page, 'complete', 30_000);
+      } finally {
+        await server.cut();
+      }
+    });
   });
 
   test.describe('Service Worker network fallback', () => {

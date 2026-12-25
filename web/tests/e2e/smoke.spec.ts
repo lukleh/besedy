@@ -83,6 +83,25 @@ test.describe("Smoke Tests @smoke", () => {
     const startedAt = await currentTime();
     await expect.poll(currentTime, { timeout: 5000 }).toBeGreaterThan(startedAt + 0.5);
 
+    // Toggle mute and verify the click flips the button's accessible name
+    // between "Mute" and "Unmute" and silences the audio. We don't assert on
+    // `audio.volume` because an iPhone ignores a volume set by a page; only
+    // `muted` silences it there. This runs while the audio plays: a paused one
+    // reports `muted` wrongly in Playwright's Linux WebKit, with no app around it.
+    const muted = () => page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.muted);
+    const muteButton = page.getByRole("button", { name: /^mute$/i }).first();
+    await expect(muteButton).toBeVisible({ timeout: 5000 });
+    await muteButton.click();
+    await expect(
+      page.getByRole("button", { name: /^unmute$/i }).first()
+    ).toBeVisible({ timeout: 5000 });
+    await expect.poll(muted).toBe(true);
+    await page.getByRole("button", { name: /^unmute$/i }).first().click();
+    await expect(
+      page.getByRole("button", { name: /^mute$/i }).first()
+    ).toBeVisible({ timeout: 5000 });
+    await expect.poll(muted).toBe(false);
+
     await playButton.click();
     expect(await waitForAudioState(page, "paused", 5000)).toBe(true);
 
@@ -100,22 +119,6 @@ test.describe("Smoke Tests @smoke", () => {
     // currentTime settles asynchronously after the slider value change
     // propagates through onValueCommit → audio.currentTime.
     await expect.poll(currentTime, { timeout: 5000 }).toBeGreaterThan(priorTime + 1);
-
-    // Toggle mute and verify the click flips the button's accessible name
-    // between "Mute" and "Unmute". We don't assert on `audio.volume` here
-    // because WebKit (iPhone 14 in Playwright) treats HTMLMediaElement
-    // volume as read-only — the app still updates its React state, so the
-    // label is the viewport-independent signal.
-    const muteButton = page.getByRole("button", { name: /^mute$/i }).first();
-    await expect(muteButton).toBeVisible({ timeout: 5000 });
-    await muteButton.click();
-    await expect(
-      page.getByRole("button", { name: /^unmute$/i }).first()
-    ).toBeVisible({ timeout: 5000 });
-    await page.getByRole("button", { name: /^unmute$/i }).first().click();
-    await expect(
-      page.getByRole("button", { name: /^mute$/i }).first()
-    ).toBeVisible({ timeout: 5000 });
 
     // Listener restrictions stay in force even on the playable surface:
     // transcripts remain hidden, while audio can still be downloaded for

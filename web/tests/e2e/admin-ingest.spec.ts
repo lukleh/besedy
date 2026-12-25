@@ -131,6 +131,34 @@ test.describe("Admin Ingest @smoke", () => {
     }
   });
 
+  test("removing a cancelled upload warns that its recording may be in the catalog", async ({ page }) => {
+    const id = randomUUID();
+    const filename = `cancelled-${id}.mp3`;
+    await pool.query(
+      `INSERT INTO recording_intake (
+         id, workflow_group_id, original_filename, stored_filename, expected_size_bytes, status, updated_at
+       ) VALUES ($1, $2, $3, 'source.mp3', 10, 'CANCELLED', now())`,
+      [id, TEST_CATALOG_ID, filename]
+    );
+    try {
+      await loginAs(page, "admin");
+      await page.goto("/admin/ingest");
+      await waitForPageReady(page);
+      await page
+        .getByTestId("ingest-intake-row")
+        .filter({ hasText: filename })
+        .getByTestId("ingest-remove-button")
+        .click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toContainText(filename);
+      await expect(dialog).toContainText(
+        "If the recording already reached the catalog, it is deleted from there too"
+      );
+    } finally {
+      await pool.query("DELETE FROM recording_intake WHERE id = $1", [id]);
+    }
+  });
+
   test("catalog owners are redirected away from the ingest page", async ({ page }) => {
     await loginAs(page, "host");
     await page.goto("/admin/ingest");

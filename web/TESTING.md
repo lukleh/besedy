@@ -289,7 +289,8 @@ root, which unit tests do not.
 `just device-check` runs a few checks in Chrome on an Android emulator and in
 Safari on an iOS Simulator, with touches that the phone's own system sends: the
 timeline goes where the finger lifts, a tap outside a menu or dialog only closes
-it, and a downloaded recording plays with the server gone. The phone projects of
+it, and a downloaded recording plays with the server gone. On the iPhone it also
+checks that mute silences the audio. The phone projects of
 the regular suite imitate a phone in a desktop browser, so they cannot show how
 Android and iOS treat a touch. CI does not run this check. Run it on a Mac before
 a deploy that changes the player, menus, dialogs or offline playback.

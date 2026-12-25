@@ -47,6 +47,21 @@ final class DeviceChecks: XCTestCase {
     }
   }
 
+  /// iOS ignores a volume set by a page, so only `muted` silences the audio. The
+  /// page says what it is; see openServerShowingMute in ../iphone.spec.ts.
+  func testMute() {
+    signIn()
+    openPage()
+    let play = page.buttons["Play"]
+    wait(for: play)
+    play.tap()
+    wait(for: page.staticTexts["audio.muted is false"])
+    page.buttons["Mute"].tap()
+    wait(for: page.staticTexts["audio.muted is true"])
+    page.buttons["Unmute"].tap()
+    wait(for: page.staticTexts["audio.muted is false"])
+  }
+
   func testDownload() {
     signIn()
     openPage()
