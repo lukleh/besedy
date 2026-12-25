@@ -14,8 +14,13 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   // Keep Prisma packages external to avoid bundler resolving internal runtime files.
   serverExternalPackages: ["@prisma/client", "@prisma/adapter-pg", "@iarna/toml"],
+  // The two agent settings stop `next dev` from writing web/AGENTS.md on every
+  // start. Agent instructions live in the repository's root AGENTS.md.
+  agentRules: false,
   // Enable experimental features
   experimental: {
+    // Also turns off the CLI's own upgrade reminders; Dependabot covers those.
+    agentUpgrade: false,
     // Next.js 16 renamed middleware.* config to proxy.*.
     // Allow larger request bodies for file uploads (sources, artworks, etc.)
     proxyClientMaxBodySize: "100mb",
