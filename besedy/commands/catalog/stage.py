@@ -167,15 +167,21 @@ def handle_stage_audio(
             print(exc, file=sys.stderr)
         return 1
 
+    invalid_durations: list[str] = []
     try:
-        rows = load_audio_rows(csv_path, require_duration=True, limit=request.limit)
+        rows = load_audio_rows(
+            csv_path,
+            require_duration=True,
+            limit=request.limit,
+            invalid_durations=invalid_durations,
+        )
     except ValueError as exc:
         print(f"Error while reading {csv_path}: {exc}", file=sys.stderr)
         return 1
 
     if not rows:
         print(f"No rows found in {csv_path}.")
-        return 0
+        return EXIT_ROWS_SKIPPED if invalid_durations else 0
 
     # Pre-flight validation: determine if we'll need symlink and validate upfront
     normalized_csv_path = csv_path.with_name(f"{csv_path.stem}_normalized.csv")
@@ -272,4 +278,4 @@ def handle_stage_audio(
 
     print_workflow_summary(prepared, skipped, [])
 
-    return EXIT_ROWS_SKIPPED if skipped else 0
+    return EXIT_ROWS_SKIPPED if skipped or invalid_durations else 0

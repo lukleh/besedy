@@ -728,7 +728,8 @@
       },
       "remove": {
         "title": "Odebrat tuto nahrávku?",
-        "descriptionCatalog": "\"{file}\" bude smazána z katalogu včetně zvuku, přepisů, diarizace, embeddingů mluvčích, RAG úseků, metadat a přiřazení k události. Pokud je hlavní nahrávkou zveřejněné události, událost bude stažena ze zveřejnění. Akci nelze vrátit.",
+        "descriptionCatalog": "\"{file}\" bude smazána z katalogu včetně zvuku, přepisů, diarizace, embeddingů mluvčích, RAG úseků, metadat a přiřazení k události. Pokud je hlavní nahrávkou vydané události, nahradí ji další přehratelná nahrávka události; pokud žádná není, vydání události se zruší. Akci nelze vrátit.",
+        "descriptionMaybeCatalog": "Nahraný soubor \"{file}\" bude smazán. Pokud se nahrávka už dostala do katalogu, bude smazána i odtud, včetně zvuku, přepisů, metadat a přiřazení k události. Akci nelze vrátit.",
         "descriptionFiles": "Nahraný soubor \"{file}\" bude smazán. Do katalogu se nikdy nedostal, nic dalšího se nemění.",
         "confirm": "Odebrat"
       },

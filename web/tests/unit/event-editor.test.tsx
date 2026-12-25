@@ -11,7 +11,9 @@ const toast = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
 vi.mock("@/components/catalog/unassigned-recordings-table", () => ({
-  UnassignedRecordingsTable: () => null,
+  UnassignedRecordingsTable: ({ entries }: { entries: Array<{ audioHash: string }> }) => (
+    <ul>{entries.map((entry) => <li key={entry.audioHash}>{entry.audioHash}</li>)}</ul>
+  ),
 }));
 vi.mock("@/lib/api/fetch-json", () => ({ fetchJson: vi.fn() }));
 
@@ -45,7 +47,14 @@ async function openEditor(state: { released: boolean; releaseNotifies: boolean }
         ...state,
       };
     }
-    return String(url).includes("unassigned") ? { entries: [], pagination: { total: 0 } } : [];
+    if (String(url).includes("unassigned")) {
+      const page = Number(new URL(String(url), "https://x.test").searchParams.get("page"));
+      return {
+        entries: [{ audioHash: `recording-of-page-${page}` }],
+        pagination: { page, limit: 25, total: 30, totalPages: 2 },
+      };
+    }
+    return [];
   });
   render(
     <NextIntlClientProvider locale="en" messages={messages}>
@@ -76,6 +85,14 @@ describe("EventEditor", () => {
     click("Delete");
     clickInDialog("Delete");
     await waitFor(() => expect(changes()).toEqual([["DELETE", undefined]]));
+  });
+
+  it("reaches the unassigned recordings after the first 25", async () => {
+    await openEditor({ released: false, releaseNotifies: false });
+    await screen.findByText("recording-of-page-1");
+
+    click("Next");
+    await screen.findByText("recording-of-page-2");
   });
 
   it("asks before the first release and says it was released", async () => {

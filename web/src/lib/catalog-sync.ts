@@ -117,7 +117,7 @@ function isRowCountDropAllowedByEnv(): boolean {
   return raw === 'true' || raw === '1';
 }
 
-// Deletes event assignments whose recording left the catalog. An event that
+// Deletes event assignments whose recording left the catalog. A released event that
 // loses its primary recording this way gets its next playable recording as
 // primary, or is unreleased when none is left (see replaceLostPrimaryRecording).
 async function cleanupOrphanEventRecordings(groupId: string): Promise<void> {

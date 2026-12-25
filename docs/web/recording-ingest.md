@@ -453,8 +453,8 @@ attempt's result and syncs the catalog.
   without a transcript, and `check` reports them.
 - `run-pipeline` processes every pending row of the catalog, so an ingest can
   also finish work left over from manual runs. This is intentional. An older
-  row that cannot be processed (missing source, undecodable file, unreadable
-  transcript, a recording Gemini cannot transcribe) is skipped and makes
+  row that cannot be processed (missing source, no usable duration, undecodable
+  file, unreadable transcript, a recording Gemini cannot transcribe) is skipped and makes
   `run-pipeline` exit 2; it does not fail later uploads. Its step output names
   the row; fix or `catalog remove` it.
 - Production preflight adds: `UPLOADS_DIR`, `UPLOADS_GID` and
@@ -495,15 +495,17 @@ The two removal paths are
   and reports `REMOVED`. It reports progress like an ingest (`catalog remove`,
   then the `run-pipeline` steps); the row's earlier progress is cleared when it
   becomes `REMOVING`. The web app deletes the recording's event assignment
-  (when it was the primary, the event's next playable recording becomes primary;
-  with none left, the event is unreleased but kept), curated metadata,
-  catalog metadata, notifications and listeners' bookmarks in that catalog.
+  (when it was the primary of a released event, the event's next playable
+  recording becomes primary; with none left, the event is unreleased but kept;
+  an unreleased event gets no new primary, a curator chooses it), curated
+  metadata, catalog metadata, notifications and listeners' bookmarks in that catalog.
   Playback progress is globally keyed by hash, so it is deleted only if no
   other catalog still references the recording. The projection is then re-synced.
-- The recording never reached the catalog (`REJECTED` duplicate, early failure,
-  `CANCELLED`): only the upload files are deleted and the row becomes `REMOVED`
-  immediately. A rejected intake's hash belongs to the *existing* recording it
-  duplicated, which is never touched.
+- The recording never reached the catalog (`REJECTED` duplicate, early failure
+  or cancellation): only the upload files are deleted and the row becomes
+  `REMOVED` immediately. A `CANCELLED` row whose recording has a known hash may
+  have reached the catalog, so it is removed as above. A rejected intake's hash
+  belongs to the *existing* recording it duplicated, which is never touched.
 
 `catalog remove` is also usable by hand (dry run without `--execute`); CSV rows
 are dropped only after every artifact deletion succeeded, and the rewrites are

@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 
 type EventNotificationClient = {
-  catalogAccess: Pick<PrismaClient["catalogAccess"], "findMany">;
+  user: Pick<PrismaClient["user"], "findMany">;
   eventNotification: Pick<
     PrismaClient["eventNotification"],
     "findMany" | "createMany"
@@ -23,18 +23,20 @@ export async function createEventNotifications(
   client: EventNotificationClient,
   input: CreateEventNotificationsInput
 ): Promise<CreateEventNotificationsResult> {
-  const recipients = await client.catalogAccess.findMany({
+  // Admins see every catalog without a grant of their own.
+  const recipients = await client.user.findMany({
     where: {
-      catalogId: input.catalogId,
       status: "ACTIVE",
-      user: {
-        status: "ACTIVE",
-      },
+      OR: [
+        { catalogAccess: { some: { catalogId: input.catalogId, status: "ACTIVE" } } },
+        { isAdmin: true },
+        { isSuperadmin: true },
+      ],
     },
-    select: { userId: true },
+    select: { id: true },
   });
 
-  const candidateUserIds = recipients.map((recipient) => recipient.userId);
+  const candidateUserIds = recipients.map((recipient) => recipient.id);
   if (candidateUserIds.length === 0) {
     return { created: 0, recipientUserIds: [] };
   }

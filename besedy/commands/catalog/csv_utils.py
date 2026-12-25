@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 from besedy.lib.workflow.common import CsvAudioRow, iter_audio_csv_rows
@@ -42,10 +43,23 @@ def load_audio_rows(
     *,
     require_duration: bool,
     limit: int | None,
+    invalid_durations: list[str] | None = None,
 ) -> list[CsvAudioRow]:
-    """Load audio rows from a catalog CSV."""
+    """Load audio rows from a catalog CSV.
 
-    rows = list(iter_audio_csv_rows(csv_path, require_duration=require_duration))
+    With ``invalid_durations``, rows without a usable duration are reported,
+    added to that list and left out, so one of them cannot block the rest.
+    """
+
+    rows = list(
+        iter_audio_csv_rows(
+            csv_path,
+            require_duration=require_duration,
+            invalid_durations=invalid_durations,
+        )
+    )
+    for problem in invalid_durations or []:
+        print(f"Skipping {problem}", file=sys.stderr)
     if limit is not None:
         rows = rows[:limit]
     return rows

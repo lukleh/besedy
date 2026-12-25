@@ -2,7 +2,6 @@ import prisma from '@/lib/db';
 import { logMetadataUpdated } from '@/lib/audit/logger';
 import { attachRecordingsToEvent } from '@/lib/catalog-events/attach-recordings';
 import { CREATE_DISTINCT_EVENT_INTENT } from '@/lib/catalog-events/create-conflict';
-import { replaceLostPrimaryRecording } from '@/lib/catalog-events/primary-succession';
 import { createEventFromRecording } from '@/lib/catalog-events/create-from-recording';
 import { createServerLogger } from '@/lib/log/server';
 import type { IntakeRow } from './server';
@@ -125,8 +124,17 @@ export async function assignIntakeEvent(
         });
         if (attached.kind === 'success' && attached.attachedAudioHashes.length === 1) {
           // An event left without recordings (its recording was removed) gets
-          // this one as primary; attach holds the event lock this needs.
-          await replaceLostPrimaryRecording(tx, workflowGroupId, joinEventId);
+          // this one as primary; attach holds the event lock this needs. With
+          // other recordings there, a missing primary is the curator's choice.
+          const recordings = await tx.catalogEventRecording.count({
+            where: { workflowGroupId, eventId: joinEventId },
+          });
+          if (recordings === 1) {
+            await tx.catalogEventRecording.update({
+              where: { workflowGroupId_audioHash: { workflowGroupId, audioHash } },
+              data: { isPrimary: true },
+            });
+          }
           return { kind: 'attached' as const, eventId: joinEventId };
         }
         return {

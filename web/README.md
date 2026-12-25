@@ -90,18 +90,7 @@ All schema changes go through Prisma migrations:
 1. **Modify schema**: Edit `prisma/schema.prisma`
 2. **Create migration**: `npx prisma migrate dev --name descriptive_name`
 3. **Test in dev**: Verify changes work correctly
-4. **Apply to prod**: `npx prisma migrate deploy` (or via SQL for prod)
-
-**Production migrations** require the migrator user credentials:
-```bash
-# Apply migrations to production
-bash ../scripts/run_web_compose.sh production exec -T db \
-  psql -U besedy_migrator -d besedy < prisma/migrations/<migration_dir>/migration.sql
-
-# Then register in migrations table
-bash ../scripts/run_web_compose.sh production exec db \
-  psql -U besedy_migrator -d besedy -c "INSERT INTO _prisma_migrations ..."
-```
+4. **Apply to prod**: the deploy does it; `just prod-migrate` applies them alone
 
 **Never use `db push` in production** - always use migrations for reproducibility.
 
@@ -113,120 +102,17 @@ Audio and data paths are configured in the resolved development env file
 
 ## Production
 
-Production runs on **port 3000** with an optimized standalone build.
+Production runs on **port 3000** with an optimized standalone build. Its
+procedures are kept in one place, [docs/web/operations.md](../docs/web/operations.md):
 
-For exposing to the internet via Cloudflare Tunnel, see [docs/web/operations.md](../docs/web/operations.md).
+- [First deployment on a new host](../docs/web/operations.md#first-deployment-on-a-new-host),
+  including the config files and directories
+- [Deploying](../docs/web/operations.md#production-deploy)
+- [Rolling back or restoring a backup](../docs/web/operations.md#rollback)
+- [Backups](../docs/web/operations.md#backups)
 
-### Initial Setup
-
-The full ordered procedure for a new host is in
-[docs/web/operations.md](../docs/web/operations.md#first-deployment-on-a-new-host).
-
-```bash
-# Host-side dependencies used by the deploy's checks and migrations
-npm ci
-
-# Create production config from template
-mkdir -p ~/.config/lukleh/besedy
-cp .env.prod.example ~/.config/lukleh/besedy/web.env.prod
-cp besedy.container.toml.example ~/.config/lukleh/besedy/besedy.container.toml
-chmod 644 ~/.config/lukleh/besedy/besedy.container.toml
-# Read by prod-build even for web-only deploys; set BESEDY_JOB_SERVICE_SECRET
-cp ../jobs-service/.env.prod.example ~/.config/lukleh/besedy/jobs.env.prod
-
-# Edit with actual values:
-# - CONFIG_FILE: the absolute path to the external besedy.container.toml above
-# - APP_ENV=production
-# - POSTGRES_PASSWORD: strong password
-# - AUTH_SECRET: random 32-byte secret (openssl rand -base64 32)
-# - AUTH_GOOGLE_ID/AUTH_GOOGLE_SECRET: required for production sign-in
-# - TEXT_DATA_DIR: path to catalogs and transcripts
-# - AUDIO_DIR: path to audio files
-# - AUTH_URL: your production URL (required for OAuth)
-```
-
-Existing installations that switch the default Faster-Whisper workflow to
-automatic language detection must also set
-`RAG_BACKEND_KEY=faster-whisper/large-v3@silero_vad_v6@lang-auto`. This keeps
-web search, transcript export, and the canonical MCP transcript pointed at the
-language-aware transcript tree. MCP does not fall back to another stored
-transcript when this canonical transcript is absent.
-
-### Deploy
-
-```bash
-just prod-deploy     # Full deploy with migrations
-just prod-up         # Start (assumes already built)
-just prod-rebuild    # Rebuild and restart
-```
-
-These commands validate the external config bind before Docker can create or
-replace containers. Use `prod-deploy` for releases; it rebuilds the image from
-the current code and applies database migrations. Production builds must use a
-clean tracked `web/` tree. Deployment derives a stable `WEB_VERSION` from
-production web inputs and browser-visible build configuration, so unrelated
-repository commits and web-only tests or documentation do not prompt installed
-clients to update.
-
-### Production Services
-
-| Service | Description |
-|---------|-------------|
-| `web` | Next.js application (port 3000) |
-| `db` | PostgreSQL 18 (internal only, not exposed) |
-| `backup` | Daily database backups (keeps last 7) |
-| `scanner` | Triggers catalog scan for new recordings |
-
-### Managing Production
-
-```bash
-# View logs
-bash ../scripts/run_web_compose.sh production logs -f web
-
-# View persisted daily web logs (host bind mount)
-tail -F "${WEB_LOGS_DIR}/web-$(date +%F).log"
-
-# Restart after config changes
-bash ../scripts/run_web_compose.sh production restart web
-
-# Access database directly
-bash ../scripts/run_web_compose.sh production exec db psql -U besedy
-
-# Stop production
-bash ../scripts/run_web_compose.sh production down
-```
-
-Or use just commands:
-```bash
-just prod-logs       # View logs
-just prod-restart    # Restart web
-just prod-db         # Database shell
-just prod-down       # Stop
-```
-
-### Backups
-
-Backups are stored in `${BACKUP_DIR}` (default: `${HOME}/.local/state/lukleh/besedy/web/backups`). The one-shot backup service:
-- Runs once per invocation; the host's daily snapshot job invokes it (see `setup/backup/README.md`)
-- Creates timestamped `.sql.gz` files
-- Retains the last 7 backups
-
-Web application logs are stored in `${WEB_LOGS_DIR}` as daily files:
-- `web-YYYY-MM-DD.log`
-- Rotates automatically at midnight (new file per day)
-- Kept indefinitely unless you prune them manually
-
-Before first start, ensure `${WEB_LOGS_DIR}` exists and is writable by container UID `1001`:
-```bash
-mkdir -p /path/to/web/logs
-sudo chown -R 1001:1001 /path/to/web/logs
-```
-
-To restore:
-```bash
-gunzip -c backups/besedy_YYYYMMDD_HHMMSS.sql.gz | \
-  bash ../scripts/run_web_compose.sh production exec -T db psql -U besedy
-```
+Schema changes reach production only through the deploy or `just prod-migrate`;
+see [data and database](../docs/web/data-and-database.md).
 
 ## Running Both Environments
 

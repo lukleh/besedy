@@ -219,7 +219,27 @@ class TestChunkingDefaults:
             default_silence_threshold=0.42,
         )
 
-        assert params is not None
         assert params.max_segment_length == 30.0
         assert params.min_silence_duration == 0.25
         assert params.silence_threshold == 0.42
+
+    def test_long_speech_is_split_at_30_seconds_without_any_option(self):
+        """The pipeline passes no chunk option; Canary must still get the cap."""
+        segments = self._load_segments_module()
+
+        params = segments.build_chunking_params(
+            chunk_length=None,
+            chunk_min_silence_ms=None,
+            chunk_silence_threshold=None,
+            default_silence_threshold=0.42,
+        )
+        pieces = segments.ensure_max_segment_length(
+            [{"start": 5.0, "end": 100.0}], None, 0.02, params
+        )
+
+        assert [(piece["start"], piece["end"]) for piece in pieces] == [
+            (5.0, 35.0),
+            (35.0, 65.0),
+            (65.0, 95.0),
+            (95.0, 100.0),
+        ]

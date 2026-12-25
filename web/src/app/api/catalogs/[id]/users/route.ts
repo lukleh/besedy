@@ -210,6 +210,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         type: "revoked" as const,
         previousRole: access.role,
         extraPermissions: access.extraPermissions ?? [],
+        notes: access.notes,
       })),
       // Available users last (no current access)
       ...availableUsers.map((user) => ({

@@ -221,7 +221,10 @@ export function EnumCrudPage({
 
   const navigateToCatalog = (item: EnumItem) => {
     const filterKey = FILTER_PARAM_BY_ENTITY[entityName];
-    const params = new URLSearchParams({ [filterKey]: item.id.toString() });
+    const params = new URLSearchParams({
+      tab: "recordings",
+      [filterKey]: item.id.toString(),
+    });
     router.push(`/catalog/${catalogId}?${params.toString()}`);
   };
 

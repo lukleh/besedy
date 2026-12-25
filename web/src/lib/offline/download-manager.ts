@@ -650,12 +650,16 @@ class DownloadManager {
     this.records.clear();
     const recovered: DownloadRecord[] = [];
     for (const record of stored) {
-      // A download that was in flight when the page closed is simply queued again.
+      // A download that was in flight when the page closed is simply queued
+      // again, and so is one paused by network loss when the app opens online:
+      // no reconnect event will come to resume it.
       const next =
-        record.status === 'downloading'
+        record.status === 'downloading' ||
+        (this.online && record.status === 'paused' && record.resumeOnReconnect)
           ? {
               ...record,
               status: 'queued' as const,
+              resumeOnReconnect: false,
             }
           : record;
       this.records.set(record.key, next);

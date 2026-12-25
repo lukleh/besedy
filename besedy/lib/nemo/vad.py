@@ -20,7 +20,6 @@ from nemo.collections.asr.parts.utils.vad_utils import (
 from besedy.config.settings import config
 from besedy.lib.nemo.confidence import VadArtifacts, VadChunk
 from besedy.lib.nemo.segments import (
-    ChunkingParams,
     build_chunking_params,
     ensure_max_segment_length,
 )
@@ -120,15 +119,13 @@ def run_vad_segmentation(
         frame_length = shift_length if shift_length else 0.01
         frame_sequences = _load_frame_sequences(frame_dir)
         postprocessing_params = build_postprocessing_params(args, vad_cfg or {})
-        chunk_params: ChunkingParams | None = build_chunking_params(
+        chunk_params = build_chunking_params(
             chunk_length=args.chunk_length,
             chunk_min_silence_ms=args.chunk_min_silence_ms,
             chunk_silence_threshold=args.chunk_silence_threshold,
             default_silence_threshold=float(postprocessing_params.get("offset", 0.35)),
         )
-        if chunk_params is not None:
-            setattr(args, "_chunking_params", chunk_params)
-            setattr(args, "_chunking_effective_silence_threshold", chunk_params.silence_threshold)
+        setattr(args, "_chunking_effective_silence_threshold", chunk_params.silence_threshold)
         segment_dir = generate_vad_segment_table(
             vad_pred_dir=str(frame_dir),
             postprocessing_params=postprocessing_params,
@@ -148,15 +145,12 @@ def run_vad_segmentation(
             offset = entry["offset"]
             duration = entry.get("duration")
             original_segments = segments_by_alias.get(alias, [])
-            if chunk_params is not None:
-                chunk_segments = ensure_max_segment_length(
-                    original_segments,
-                    frame_sequences.get(alias),
-                    frame_length,
-                    chunk_params,
-                )
-            else:
-                chunk_segments = original_segments
+            chunk_segments = ensure_max_segment_length(
+                original_segments,
+                frame_sequences.get(alias),
+                frame_length,
+                chunk_params,
+            )
             adjusted_segments: list[dict] = []
             local_segment_records: list[dict] = []
             for local_idx, seg in enumerate(chunk_segments):

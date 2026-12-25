@@ -36,7 +36,7 @@ from besedy.lib.nemo import (
     resolve_device,
     transcribe_segments,
 )
-from besedy.lib.nemo.segments import normalize_for_comparison
+from besedy.lib.nemo.segments import MAX_SEGMENT_SECONDS, normalize_for_comparison
 from besedy.lib.nemo.vad import run_vad_segmentation
 from besedy.lib.workflow.config import (
     WorkflowConfig,
@@ -173,8 +173,8 @@ def parse_arguments() -> argparse.Namespace:
         type=float,
         default=None,
         help=(
-            "Maximum duration in seconds for any speech segment before it is split. "
-            "Defaults to NeMo chunking defaults when omitted."
+            "Maximum duration in seconds for any speech segment before it is split, "
+            "at most 30 (the default)."
         ),
     )
     parser.add_argument(
@@ -226,6 +226,8 @@ def parse_arguments() -> argparse.Namespace:
         help="Log per-segment transcripts to stdout.",
     )
     args = parser.parse_args()
+    if args.chunk_length is not None and not 0 < args.chunk_length <= MAX_SEGMENT_SECONDS:
+        parser.error(f"--chunk-length must be above 0 and at most {MAX_SEGMENT_SECONDS:g} seconds")
     if exact := args.workflow_config:
         if exact.workflow_type != "transcription" or exact.workflow_id not in (
             "canary-nemo",
@@ -601,7 +603,9 @@ def main() -> None:
                     args.beam_max_generation_delta if args.decode_strategy == "beam" else None
                 ),
                 "chunk_length": (
-                    float(args.chunk_length) if args.chunk_length is not None else None
+                    float(args.chunk_length)
+                    if args.chunk_length is not None
+                    else MAX_SEGMENT_SECONDS
                 ),
                 "chunk_min_silence_ms": (
                     int(args.chunk_min_silence_ms)

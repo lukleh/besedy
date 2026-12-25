@@ -6,14 +6,13 @@ const mocks = vi.hoisted(() => {
   const tx = {
     audioMetadata: { upsert: vi.fn() },
     workflowGroup: { update: vi.fn() },
-    catalogEventRecording: { findUnique: vi.fn() },
+    catalogEventRecording: { findUnique: vi.fn(), count: vi.fn(), update: vi.fn() },
     recordingIntake: { findFirst: vi.fn() },
   };
   return {
     tx,
     findAssignment: vi.fn(),
     attachRecordingsToEvent: vi.fn(),
-    replaceLostPrimaryRecording: vi.fn(),
     transaction: vi.fn(async (callback: (client: typeof tx) => unknown) => callback(tx)),
     createEventFromRecording: vi.fn(),
     logMetadataUpdated: vi.fn(),
@@ -32,9 +31,6 @@ vi.mock("@/lib/catalog-events/create-from-recording", () => ({
 vi.mock("@/lib/audit/logger", () => ({ logMetadataUpdated: mocks.logMetadataUpdated }));
 vi.mock("@/lib/catalog-events/attach-recordings", () => ({
   attachRecordingsToEvent: mocks.attachRecordingsToEvent,
-}));
-vi.mock("@/lib/catalog-events/primary-succession", () => ({
-  replaceLostPrimaryRecording: mocks.replaceLostPrimaryRecording,
 }));
 
 const CATALOG_ID = "20260201_120000";
@@ -73,6 +69,7 @@ describe("assignIntakeEvent", () => {
   });
 
   it("adds the recording to the event chosen on upload", async () => {
+    mocks.tx.catalogEventRecording.count.mockResolvedValue(1);
     const outcome = await assignIntakeEvent(intake({ targetEventId: 9 }), HASH);
 
     expect(outcome).toEqual({ eventId: 9, errorCode: null, errorMessage: null });
@@ -83,11 +80,19 @@ describe("assignIntakeEvent", () => {
     });
     expect(mocks.createEventFromRecording).not.toHaveBeenCalled();
     expect(mocks.tx.audioMetadata.upsert).toHaveBeenCalled();
-    // An event left without a primary gets the joined recording as primary.
-    expect(mocks.replaceLostPrimaryRecording).toHaveBeenCalledWith(mocks.tx, CATALOG_ID, 9);
-    expect(mocks.replaceLostPrimaryRecording.mock.invocationCallOrder[0]).toBeGreaterThan(
-      mocks.attachRecordingsToEvent.mock.invocationCallOrder[0]
-    );
+    // An event left without recordings gets the joined one as primary.
+    expect(mocks.tx.catalogEventRecording.update).toHaveBeenCalledWith({
+      where: { workflowGroupId_audioHash: { workflowGroupId: CATALOG_ID, audioHash: HASH } },
+      data: { isPrimary: true },
+    });
+  });
+
+  it("does not choose a primary in an event that has other recordings", async () => {
+    mocks.tx.catalogEventRecording.count.mockResolvedValue(2);
+
+    await assignIntakeEvent(intake({ targetEventId: 9 }), HASH);
+
+    expect(mocks.tx.catalogEventRecording.update).not.toHaveBeenCalled();
   });
 
   it("adds a later file of the same upload to the event the first one got", async () => {
@@ -139,7 +144,7 @@ describe("assignIntakeEvent", () => {
 
     expect(outcome).toMatchObject({ eventId: null, errorCode: "event_not_created" });
     expect(outcome.errorMessage).toContain("event #9");
-    expect(mocks.replaceLostPrimaryRecording).not.toHaveBeenCalled();
+    expect(mocks.tx.catalogEventRecording.update).not.toHaveBeenCalled();
   });
 
   it("does nothing for an upload without a place and date", async () => {

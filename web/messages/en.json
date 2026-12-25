@@ -728,7 +728,8 @@
       },
       "remove": {
         "title": "Remove this recording?",
-        "descriptionCatalog": "\"{file}\" will be deleted from the catalog together with its audio, transcripts, diarization, speaker embeddings, RAG chunks, metadata and event assignment. If it is the primary recording of a released event, that event is unreleased. This cannot be undone.",
+        "descriptionCatalog": "\"{file}\" will be deleted from the catalog together with its audio, transcripts, diarization, speaker embeddings, RAG chunks, metadata and event assignment. If it is the primary recording of a released event, the event's next playable recording takes its place; if there is none, the event is unreleased. This cannot be undone.",
+        "descriptionMaybeCatalog": "The uploaded file for \"{file}\" will be deleted. If the recording already reached the catalog, it is deleted from there too, together with its audio, transcripts, metadata and event assignment. This cannot be undone.",
         "descriptionFiles": "The uploaded file for \"{file}\" will be deleted. It never reached the catalog, so nothing else changes.",
         "confirm": "Remove"
       },
