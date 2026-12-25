@@ -6,6 +6,7 @@
  * (none | queued | downloading | paused | error | complete).
  */
 
+import net, { type AddressInfo } from "node:net";
 import { Page, BrowserContext, expect } from "@playwright/test";
 
 export type DownloadButtonStatus =
@@ -18,6 +19,41 @@ export type DownloadButtonStatus =
 
 export async function setOffline(context: BrowserContext, offline: boolean): Promise<void> {
   await context.setOffline(offline);
+}
+
+/**
+ * A second address for the test server that can be cut, so that the page's
+ * requests fail as they do without a signal. Playwright's own offline mode is
+ * no substitute in WebKit: it also blocks what the service worker answers.
+ * Cookies ignore the port, so a sign-in at the usual address counts here too.
+ */
+export async function openCuttableServer(
+  serverUrl: string
+): Promise<{ url: string; cut: () => Promise<void> }> {
+  const { hostname, port } = new URL(serverUrl);
+  const sockets = new Set<net.Socket>();
+  const server = net.createServer((client) => {
+    const upstream = net.connect(Number(port), hostname);
+    for (const socket of [client, upstream]) {
+      sockets.add(socket);
+      socket.on("error", () => {});
+      socket.on("close", () => {
+        sockets.delete(socket);
+        client.destroy();
+        upstream.destroy();
+      });
+    }
+    client.pipe(upstream).pipe(client);
+  });
+  await new Promise<void>((resolve) => server.listen(0, hostname, resolve));
+  return {
+    url: `http://${hostname}:${(server.address() as AddressInfo).port}`,
+    cut: () =>
+      new Promise((resolve) => {
+        server.close(() => resolve());
+        for (const socket of sockets) socket.destroy();
+      }),
+  };
 }
 
 /** The crossed-Wi-Fi indicator in the header, the app's single connectivity cue. */

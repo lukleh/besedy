@@ -30,6 +30,7 @@ import {
   downloadButton,
   downloadCurrentRecording,
   expectDownloadStatus,
+  openCuttableServer,
   setOffline,
   waitForDownloadsShell,
   waitForOfflineIndicator,
@@ -39,8 +40,8 @@ import {
 
 /**
  * Playwright's WebKit build cannot navigate to a document served by a
- * service worker while offline ("WebKit encountered an internal error").
- * Real Safari is verified on physical devices (#163 step 0).
+ * service worker in its offline mode ("WebKit encountered an internal error").
+ * The test that cuts the server covers such pages there.
  */
 function skipOfflineNavigationOnWebKit(browserName: string) {
   test.skip(
@@ -562,6 +563,39 @@ test.describe('Offline Mode', () => {
           { timeout: 15_000 },
         )
         .toBe(10);
+    });
+
+    // Without Playwright's offline mode, so it covers the iPhone too.
+    test('a downloaded recording opens, plays and seeks when the server is gone', async ({
+      page,
+      baseURL,
+    }) => {
+      await loginAs(page, 'listener');
+      const server = await openCuttableServer(baseURL!);
+      try {
+        await page.goto(server.url + URLS.recording(LONG_RECORDING.hash));
+        await waitForPageReady(page);
+        await waitForServiceWorker(page);
+        await downloadCurrentRecording(page);
+        await waitForDownloadsShell(page);
+      } finally {
+        await server.cut();
+      }
+
+      // A fresh document at the recording's own address.
+      await page.goto(server.url + URLS.recording(LONG_RECORDING.hash));
+      await expect(page.locator('audio')).toHaveAttribute('src', /[?&]local=1(?:&|$)/, {
+        timeout: 15_000,
+      });
+      await page.getByTestId('audio-play-button').click();
+      await expectPlaybackAdvances(page);
+      await dragPlaybackTo(page, 0.9);
+      await expectPlaybackAdvances(page);
+
+      await page.goto(server.url + URLS.catalog);
+      await expect(page.getByTestId(`download-card-${LONG_RECORDING.hash}`)).toBeVisible({
+        timeout: 15_000,
+      });
     });
 
     test('a long recording seeks offline and shows its transcript', { tag: '@smoke' }, async ({
