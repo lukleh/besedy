@@ -159,3 +159,16 @@ it("offers only Retry submit once a submit may have started a run", async () => 
   expect(screen.getByText(/not certain that processing started/)).toBeInTheDocument();
   expect(screen.queryByTestId("ingest-remove-button")).toBeNull();
 });
+
+it.each([
+  ["CANCELLED", null, "If the recording already reached the catalog"],
+  ["CANCELLED", "a".repeat(64), "If the recording already reached the catalog"],
+  ["FAILED", null, "If the recording already reached the catalog"],
+  ["REJECTED", "a".repeat(64), "It never reached the catalog"],
+] as const)("says what removing a %s upload with hash %s deletes", async (status, audioHash, text) => {
+  mocks.fetchJson.mockImplementation(async () => ({ intakes: [{ ...received, status, audioHash }] }));
+  renderPage();
+
+  fireEvent.click(await screen.findByRole("button", { name: /^Remove/ }));
+  expect(screen.getByRole("alertdialog")).toHaveTextContent(text);
+});

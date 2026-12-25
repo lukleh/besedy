@@ -49,6 +49,7 @@ interface InviteResponse {
 interface GrantAccessDialogProps {
   catalogId: string;
   manageableRoles: CatalogRole[];
+  canManageExtras: boolean;
   grantableExtraPermissions: GrantableExtraPermission[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -58,6 +59,7 @@ interface GrantAccessDialogProps {
 export function GrantAccessDialog({
   catalogId,
   manageableRoles,
+  canManageExtras,
   grantableExtraPermissions,
   open,
   onOpenChange,
@@ -411,6 +413,14 @@ export function GrantAccessDialog({
                   notes={notes}
                   onNotesChange={setNotes}
                   manageableRoles={manageableRoles}
+                  // Invitations and first grants are role-only; a person who
+                  // has or had access keeps their extras, so show them.
+                  canManageExtras={
+                    canManageExtras &&
+                    selectedUser !== null &&
+                    selectedUser.type !== "available"
+                  }
+                  grantableExtraPermissions={grantableExtraPermissions}
                   idPrefix="grant"
                   showRoleHint
                 />

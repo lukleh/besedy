@@ -343,11 +343,25 @@ export function useAudioRecovery({
   // element. Every playback the listener asks for, from the play control or a
   // seek that plays, hands that error to handleError first: a network error
   // reconnects and then plays, anything else offers Retry and plays nothing.
-  // Returns whether it took over, in which case the caller does not play.
+  // After the retries gave up, asking again starts a fresh reconnect from where
+  // the listener was. Returns whether it took over, in which case the caller
+  // does not play.
   const recordedErrorTakesOverPlay = useCallback((audio: HTMLAudioElement) => {
-    if (!audio.error || retryStateRef.current.phase !== 'idle') return false;
+    const retry = retryStateRef.current;
+    if (!audio.error || isRetrying(retry)) return false;
     userInitiatedRef.current = true;
     playIntentRef.current = true;
+    if (retry.phase === 'exhausted') {
+      // Not through handleError: the emptied element reports position 0, and
+      // offline its error code would not count as a network error.
+      retrySrcRef.current = audio.src;
+      dispatchRetry({
+        type: 'ERROR_DETECTED',
+        savedPosition: retry.savedPosition,
+        wasPlaying: true,
+      });
+      return true;
+    }
     handleError();
     if (!isRetrying(retryStateRef.current)) {
       playIntentRef.current = false;
@@ -355,7 +369,7 @@ export function useAudioRecovery({
       syncPlayRequest();
     }
     return true;
-  }, [handleError, pendingSeekRef, playIntentRef, syncPlayRequest, userInitiatedRef]);
+  }, [dispatchRetry, handleError, pendingSeekRef, playIntentRef, syncPlayRequest, userInitiatedRef]);
 
   // Handle `canplay` events mid-retry:
   //   - "reloading": our scheduled retry's audio.load() finished successfully

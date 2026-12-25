@@ -102,6 +102,19 @@ describe("EventListResults", () => {
     expect(screen.queryByText("Morning talk")).not.toBeInTheDocument();
   });
 
+  it("says that an event with recordings has no primary one", () => {
+    render(
+      <EventListResults
+        {...BASE_PROPS}
+        events={[{ ...BASE_PROPS.events[0], released: false, primaryTitle: null }]}
+        showAllColumns
+        showReleaseState
+      />
+    );
+
+    expect(screen.getByText("missingPrimary")).toBeInTheDocument();
+  });
+
   it("keeps the mobile card limited to date and location", () => {
     render(<EventListResults {...BASE_PROPS} showAllColumns showReleaseState />);
 

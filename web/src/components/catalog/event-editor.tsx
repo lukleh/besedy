@@ -6,7 +6,7 @@ import { useCallback, useMemo, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Trash2, Star, StarOff, Pencil } from "lucide-react";
 import { fetchJson } from "@/lib/api/fetch-json";
 import { buildRecordingPagePath } from "@/lib/api/recording-urls";
@@ -49,6 +49,7 @@ import {
   UnassignedRecordingsTable,
   type UnassignedResponse,
 } from "@/components/catalog/unassigned-recordings-table";
+import { CatalogPagination } from "@/components/catalog/catalog-list/components/pagination";
 import { SessionOrdinalBadge } from "./session-ordinal-badge";
 import { catalogLookupsApiPath } from "@/lib/catalog/lookup-paths";
 
@@ -130,15 +131,23 @@ export function EventEditor({ catalogId, eventId }: EventDetailProps) {
       fetchJson<EventDetailResponse>(`/api/catalogs/${catalogId}/events/${eventId}`),
   });
 
-  const { data: unassigned } = useQuery<UnassignedResponse>({
-    queryKey: ["catalog-event-unassigned", catalogId],
+  const [unassignedPage, setUnassignedPage] = useState(1);
+  const { data: unassigned, isFetching: unassignedFetching } = useQuery<UnassignedResponse>({
+    queryKey: ["catalog-event-unassigned", catalogId, unassignedPage],
     queryFn: () => {
-      const params = new URLSearchParams({ limit: "25" });
+      const params = new URLSearchParams({ page: String(unassignedPage), limit: "25" });
       return fetchJson<UnassignedResponse>(
         `/api/catalogs/${catalogId}/events/unassigned?${params.toString()}`
       );
     },
+    placeholderData: keepPreviousData,
   });
+  // Attaching the last recording of the last page leaves that page empty. Judge
+  // that only on fresh data: a cached page can hold an outdated page count.
+  const unassignedPages = unassigned?.pagination.totalPages ?? 1;
+  if (!unassignedFetching && unassignedPage > unassignedPages) {
+    setUnassignedPage(unassignedPages);
+  }
 
   const { data: locations = [] } = useQuery<LocationItem[]>({
     queryKey: ["locations", catalogId],
@@ -572,6 +581,18 @@ export function EventEditor({ catalogId, eventId }: EventDetailProps) {
             count: unassigned?.pagination.total ?? 0,
           })}
         </div>
+        {unassigned && (
+          <CatalogPagination
+            pagination={{
+              page: unassigned.pagination.page,
+              limit: unassigned.pagination.limit,
+              totalPages: unassignedPages,
+              hasPrevPage: unassigned.pagination.page > 1,
+              hasNextPage: unassigned.pagination.page < unassignedPages,
+            }}
+            onPageChange={setUnassignedPage}
+          />
+        )}
       </div>
 
       <AlertDialog open={releaseConfirmOpen} onOpenChange={setReleaseConfirmOpen}>

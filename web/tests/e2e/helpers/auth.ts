@@ -171,20 +171,6 @@ export async function deleteUser(email: string): Promise<void> {
 }
 
 /**
- * Delete every event notification for a role in the test catalog. Publishing
- * events fan out notifications to all catalog-access users, so tests that
- * expect the empty-state UI must scrub the target user before asserting.
- */
-export async function clearEventNotificationsForRole(role: UserRole): Promise<void> {
-  const email = ROLE_EMAILS[role];
-  const userId = await getUserIdByEmail(email);
-  await pool.query(
-    "DELETE FROM event_notifications WHERE user_id = $1 AND catalog_id = $2",
-    [userId, TEST_CATALOG_ID]
-  );
-}
-
-/**
  * Delete a user who signed in for the first time during a test, together with
  * the invitation they claimed.
  */

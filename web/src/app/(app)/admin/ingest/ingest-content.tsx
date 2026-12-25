@@ -834,7 +834,11 @@ export default function IngestContent() {
               {removeTarget?.status === "SUCCEEDED" ||
               (removeTarget?.status === "FAILED" && removeTarget.audioHash)
                 ? t("remove.descriptionCatalog", { file: removeTarget?.originalFilename ?? "" })
-                : t("remove.descriptionFiles", { file: removeTarget?.originalFilename ?? "" })}
+                : removeTarget?.status === "CANCELLED" || removeTarget?.status === "FAILED"
+                  ? t("remove.descriptionMaybeCatalog", {
+                      file: removeTarget.originalFilename,
+                    })
+                  : t("remove.descriptionFiles", { file: removeTarget?.originalFilename ?? "" })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

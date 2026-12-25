@@ -421,6 +421,28 @@ def test_database_maintenance_never_starts_the_one_shot_backup() -> None:
     assert "running production backup dump to finish before restoring" in restore_recipe
 
 
+@pytest.mark.parametrize(
+    ("backup", "accepted"),
+    [
+        ("deploy/besedy_deploy_" + "1" * 40 + "_20261201_100000.sql.gz", True),
+        ("besedy_20261201_100000.sql.gz", True),
+        ("besedy_20261201.sql.gz", False),
+        ("other.sql.gz", False),
+        ("deploy/besedy_deploy_x/../../y.sql.gz", False),
+    ],
+)
+def test_restore_takes_deploy_and_daily_backups_only(backup: str, accepted: bool) -> None:
+    just = shutil.which("just")
+    assert just
+    env = {key: value for key, value in os.environ.items() if key != "CONFIRM_PROD_RESTORE"}
+    # Without the confirmation an accepted name stops right after the name check.
+    result = subprocess.run(
+        [just, "prod-restore", backup], cwd=JUSTFILE.parent, env=env, capture_output=True, text=True
+    )
+    assert result.returncode == 2
+    assert ("Refusing destructive restore" in result.stderr) is accepted
+
+
 def test_rollback_restarts_the_exact_jobs_image() -> None:
     justfile = JUSTFILE.read_text(encoding="utf-8")
 

@@ -4,7 +4,7 @@ import { createEventNotifications } from "@/lib/notifications/event-notification
 describe("createEventNotifications", () => {
   it("returns zero when no active recipients exist", async () => {
     const client = {
-      catalogAccess: {
+      user: {
         findMany: vi.fn().mockResolvedValue([]),
       },
       eventNotification: {
@@ -26,11 +26,11 @@ describe("createEventNotifications", () => {
 
   it("skips users who were already notified", async () => {
     const client = {
-      catalogAccess: {
+      user: {
         findMany: vi.fn().mockResolvedValue([
-          { userId: "user-1" },
-          { userId: "user-2" },
-          { userId: "user-3" },
+          { id: "user-1" },
+          { id: "user-2" },
+          { id: "user-3" },
         ]),
       },
       eventNotification: {
@@ -48,6 +48,18 @@ describe("createEventNotifications", () => {
     expect(result).toEqual({
       created: 2,
       recipientUserIds: ["user-1", "user-3"],
+    });
+    // Admins need no grant of their own.
+    expect(client.user.findMany).toHaveBeenCalledWith({
+      where: {
+        status: "ACTIVE",
+        OR: [
+          { catalogAccess: { some: { catalogId: "catalog-1", status: "ACTIVE" } } },
+          { isAdmin: true },
+          { isSuperadmin: true },
+        ],
+      },
+      select: { id: true },
     });
     expect(client.eventNotification.createMany).toHaveBeenCalledWith({
       data: [

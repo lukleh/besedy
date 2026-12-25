@@ -770,21 +770,21 @@ prod-backup:
         echo "Backup verified: $FILENAME"
     ' sh "$git_commit"
 
-# Restore one retained deployment backup. All database clients managed by these
-# stacks must already be stopped, and the confirmation must repeat the exact
-# relative path under BACKUP_DIR.
+# Restore one retained deployment backup or automatic daily dump. All database
+# clients managed by these stacks must already be stopped, and the confirmation
+# must repeat the exact relative path under BACKUP_DIR.
 prod-restore *args:
     #!/usr/bin/env bash
     set -euo pipefail
     if [ "$#" -ne 1 ]; then
-        echo "Usage: CONFIRM_PROD_RESTORE=deploy/<backup>.sql.gz just prod-restore deploy/<backup>.sql.gz" >&2
+        echo "Usage: CONFIRM_PROD_RESTORE=<backup>.sql.gz just prod-restore <backup>.sql.gz" >&2
         exit 2
     fi
     backup="$1"
-    case "$backup" in
-        deploy/besedy_deploy_*.sql.gz) ;;
-        *) echo "Restore accepts only retained deploy/*.sql.gz backups." >&2; exit 2 ;;
-    esac
+    if [[ ! "$backup" =~ ^(deploy/besedy_deploy_[A-Za-z0-9_]+|besedy_[0-9]{8}_[0-9]{6})\.sql\.gz$ ]]; then
+        echo "Restore accepts only deploy/besedy_deploy_*.sql.gz or daily besedy_YYYYMMDD_HHMMSS.sql.gz backups." >&2
+        exit 2
+    fi
     if [ "${CONFIRM_PROD_RESTORE:-}" != "$backup" ]; then
         echo "Refusing destructive restore. Set CONFIRM_PROD_RESTORE=$backup" >&2
         exit 2

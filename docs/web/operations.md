@@ -590,6 +590,10 @@ backup=deploy/besedy_deploy_<commit>_<timestamp>.sql.gz
 CONFIRM_PROD_RESTORE="$backup" just prod-restore "$backup"
 ```
 
+An automatic daily dump restores the same way, named by its path in
+`BACKUP_DIR`: `backup=besedy_YYYYMMDD_HHMMSS.sql.gz`. The recipe drops and
+recreates the database first; loading a dump into the existing one fails.
+
 After either path, verify `just prod-status`, `just jobs-prod-status`, the public
 version endpoint, authentication, and the permission backfill queries above.
 Remove old `BACKUP_DIR/deploy/` archives and `besedy-web:<commit>` /
@@ -1056,7 +1060,8 @@ old. The daily job alerts immediately when dump creation or NAS verification fai
 
 ### Restore Procedure
 
-Use a retained deployment archive and the guarded restore recipe. It requires
+Use a retained deployment archive, or an automatic daily dump
+(`backup=besedy_YYYYMMDD_HHMMSS.sql.gz`), and the guarded restore recipe. It requires
 the web service, jobs API, and worker to already be stopped, verifies the gzip
 archive before replacing the database, and requires an exact confirmation:
 

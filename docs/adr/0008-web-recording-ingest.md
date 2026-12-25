@@ -49,8 +49,9 @@ Three constraints shape the design:
   clustering step rebuilds without it - no index rebuild. Globally keyed
   speaker embeddings and playback progress are retained while another catalog
   still references the hash. The web app then deletes catalog-owned rows and
-  unreleases an event that loses its primary recording rather than leaving
-  listeners an event without audio.
+  gives a released event that loses its primary recording the next playable one,
+  or unreleases it when none is left, rather than leaving listeners an event
+  without audio. An unreleased event is left for a curator to finish.
 - The worker reports completion to an internal, bearer-authenticated web route,
   which updates the intake and re-syncs the catalog projection. The web app
   also reconciles queued/running intakes against Prefect so crashes surface.

@@ -585,6 +585,20 @@ export function AccessTable({
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {restoreDialog && restoreDialog.extraPermissions.length > 0 && (
+            <div className="text-sm">
+              <p>{t("dialogs.restore.extras")}</p>
+              <ul className="mt-1 list-disc pl-5">
+                {restoreDialog.extraPermissions.map((permission) => (
+                  <li key={permission}>
+                    {t.has(`extraPermissions.${permission}`)
+                      ? t(`extraPermissions.${permission as GrantableExtraPermission}`)
+                      : permission}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>{t("buttons.cancel")}</AlertDialogCancel>
             <AlertDialogAction

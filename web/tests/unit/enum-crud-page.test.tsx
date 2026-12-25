@@ -4,6 +4,7 @@ import { Mic } from "lucide-react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EnumCrudPage } from "@/components/settings/enum-crud-page";
+import { getFilterStorageKey } from "@/components/catalog/catalog-list/constants";
 import { fetchJson } from "@/lib/api/fetch-json";
 
 vi.mock("next-intl", () => ({
@@ -11,8 +12,9 @@ vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
 }));
 
+const push = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push }),
 }));
 
 vi.mock("@/lib/api/fetch-json", () => ({
@@ -81,6 +83,21 @@ describe("EnumCrudPage catalog scoping", () => {
       expect(fetchJsonMock).toHaveBeenCalledWith(
         "/api/catalogs/catalog-b/metadata/recorders"
       )
+    );
+  });
+
+  it("opens the filtered recordings whatever tab was used last", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByText("Recorder One"));
+    const url = new URL(push.mock.calls[0][0], "https://x.test");
+    expect(url.pathname).toBe("/catalog/catalog-a");
+    expect(url.searchParams.get("tab")).toBe("recordings");
+    expect(url.searchParams.get("recorder")).toBe("7");
+    // Filters saved earlier must not narrow the clicked one, so they go first.
+    const removeItem = vi.mocked(window.localStorage.removeItem);
+    expect(removeItem).toHaveBeenCalledExactlyOnceWith(getFilterStorageKey("catalog-a"));
+    expect(removeItem.mock.invocationCallOrder[0]).toBeLessThan(
+      push.mock.invocationCallOrder[0]
     );
   });
 

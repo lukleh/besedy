@@ -22,6 +22,7 @@ describe("replaceLostPrimaryRecording", () => {
     vi.clearAllMocks();
     tx.catalogEntry.updateMany.mockResolvedValue({ count: 1 });
     tx.catalogEvent.updateMany.mockResolvedValue({ count: 1 });
+    tx.catalogEvent.findUnique.mockResolvedValue({ released: true });
   });
 
   it("promotes the next playable recording and publishes it in a released event", async () => {
@@ -65,15 +66,16 @@ describe("replaceLostPrimaryRecording", () => {
     expect(tx.catalogEvent.updateMany).not.toHaveBeenCalled();
   });
 
-  it("promotes without publishing in an unreleased event", async () => {
+  it("leaves an unreleased event without a new primary", async () => {
     tx.catalogEventRecording.findMany.mockResolvedValue([
       { audioHash: HASH_A, isPrimary: false },
     ]);
     tx.catalogEntry.findMany.mockResolvedValue([{ audioHash: HASH_A }]);
     tx.catalogEvent.findUnique.mockResolvedValue({ released: false });
 
-    await expect(run()).resolves.toEqual({ kind: "promoted", audioHash: HASH_A });
+    await expect(run()).resolves.toEqual({ kind: "unchanged" });
 
+    expect(tx.catalogEventRecording.update).not.toHaveBeenCalled();
     expect(tx.catalogEntry.updateMany).not.toHaveBeenCalled();
   });
 
@@ -94,7 +96,7 @@ describe("replaceLostPrimaryRecording", () => {
 
   it("reports unchanged when an event with no recordings left was not released", async () => {
     tx.catalogEventRecording.findMany.mockResolvedValue([]);
-    tx.catalogEvent.updateMany.mockResolvedValue({ count: 0 });
+    tx.catalogEvent.findUnique.mockResolvedValue({ released: false });
 
     await expect(run()).resolves.toEqual({ kind: "unchanged" });
 

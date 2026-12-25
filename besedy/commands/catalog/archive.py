@@ -1185,19 +1185,22 @@ def handle_archive(
         return 1
 
     # 2. Load rows
+    invalid_durations: list[str] = []
     try:
         rows = load_audio_rows(
             csv_path,
             require_duration=True,
             limit=None if request.backfill_aac else request.limit,
+            invalid_durations=invalid_durations,
         )
     except ValueError as exc:
         print(f"Error while reading {csv_path}: {exc}", file=sys.stderr)
         return 1
+    clean_exit = EXIT_ROWS_SKIPPED if invalid_durations else 0
 
     if request.limit == 0 or (not rows and not request.backfill_aac):
         print(f"No rows found in {csv_path}.")
-        return 0
+        return clean_exit
 
     # 3. Derive output CSV path from input CSV (follow stage-audio pattern)
     archived_csv_path = csv_path.with_name(f"{csv_path.stem}_archived.csv")
@@ -1211,7 +1214,7 @@ def handle_archive(
     is_resume = bool(already_archived)
 
     if request.backfill_aac:
-        return run_aac_backfill(request, rows, archived_csv_path)
+        return run_aac_backfill(request, rows, archived_csv_path) or clean_exit
 
     if is_resume:
         print(f"Found existing archive manifest: {archived_csv_path}")
@@ -1326,7 +1329,7 @@ def handle_archive(
     if not rows_to_process:
         print("\nAll files already archived. Nothing to do.")
         print("  (Use --overwrite to reprocess existing files)")
-        return 0
+        return clean_exit
 
     skipped_count = len(rows) - len(rows_to_process)
 
@@ -1524,4 +1527,4 @@ def handle_archive(
     # Existing output satisfies the row; missing sources and encoding failures
     # leave requested work incomplete even though the command itself ran.
     has_errors = any(s.reason != "output already exists" for s in skipped)
-    return EXIT_ROWS_SKIPPED if has_errors else 0
+    return EXIT_ROWS_SKIPPED if has_errors else clean_exit

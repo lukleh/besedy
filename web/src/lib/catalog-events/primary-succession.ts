@@ -8,11 +8,12 @@ export type LostPrimaryOutcome =
 
 /**
  * Repair an event whose primary recording was just detached because the
- * recording left the catalog. The next playable recording (sort order, then
- * hash) becomes primary, so a released event stays released and visible. With
- * no playable recording left, a released event is unreleased instead, so it
- * never stays released without a primary. The event itself is kept either way:
- * it carries curated data that must not be lost with its recordings.
+ * recording left the catalog. In a released event the next playable recording
+ * (sort order, then hash) becomes primary, so the event stays released and
+ * visible. With no playable recording left, it is unreleased instead, so it
+ * never stays released without a primary. An unreleased event gets no new
+ * primary: a curator chooses it before releasing. The event itself is kept
+ * either way: it carries curated data that must not be lost with its recordings.
  *
  * The caller must hold the event row lock (`SELECT ... FOR UPDATE`).
  */
@@ -21,6 +22,12 @@ export async function replaceLostPrimaryRecording(
   workflowGroupId: string,
   eventId: number,
 ): Promise<LostPrimaryOutcome> {
+  const event = await tx.catalogEvent.findUnique({
+    where: { id: eventId },
+    select: { released: true },
+  });
+  if (!event?.released) return { kind: "unchanged" };
+
   const remaining = await tx.catalogEventRecording.findMany({
     where: { workflowGroupId, eventId },
     select: { audioHash: true, isPrimary: true },
@@ -51,13 +58,7 @@ export async function replaceLostPrimaryRecording(
       },
       data: { isPrimary: true },
     });
-    const event = await tx.catalogEvent.findUnique({
-      where: { id: eventId },
-      select: { released: true },
-    });
-    if (event?.released) {
-      await publishRecordingHashes(tx, workflowGroupId, [next.audioHash]);
-    }
+    await publishRecordingHashes(tx, workflowGroupId, [next.audioHash]);
     return { kind: "promoted", audioHash: next.audioHash };
   }
 

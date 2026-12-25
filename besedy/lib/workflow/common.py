@@ -74,6 +74,7 @@ def iter_audio_csv_rows(
     csv_path: Path,
     *,
     require_duration: bool = False,
+    invalid_durations: list[str] | None = None,
 ) -> Iterator[CsvAudioRow]:
     """Iterate over audio catalog CSV rows, yielding normalized CsvAudioRow objects.
 
@@ -83,6 +84,8 @@ def iter_audio_csv_rows(
     Args:
         csv_path: Path to the audio catalog CSV file.
         require_duration: If True, Duration column is required and parsed.
+        invalid_durations: If given, a row whose duration cannot be used is
+            described in this list and left out instead of raising.
 
     Yields:
         CsvAudioRow with audio_hash, full_path, duration_seconds (if required),
@@ -115,9 +118,11 @@ def iter_audio_csv_rows(
                 try:
                     duration_value = parse_duration_to_seconds(duration_text)
                 except ValueError as exc:
-                    raise ValueError(
-                        f"Invalid Duration value '{duration_text}' at row {index} in {csv_path}: {exc}"
-                    ) from exc
+                    problem = f"Invalid Duration value '{duration_text}' at row {index}"
+                    if invalid_durations is None:
+                        raise ValueError(f"{problem} in {csv_path}: {exc}") from exc
+                    invalid_durations.append(f"{full_path} ({sha}): {problem}: {exc}")
+                    continue
 
             norm_params = {
                 name: (row.get(name) or "").strip() or None

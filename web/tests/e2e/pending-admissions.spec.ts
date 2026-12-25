@@ -348,8 +348,8 @@ test.describe("Pending Admission Management", () => {
 
       // The extras fieldset is absent here for the same reason as the
       // admin test above, not because of host policy: GrantAccessDialog
-      // never wires canManageExtras into AccessFormFields for any actor
-      // (removed in #136), so this assertion isn't host-specific. The
+      // keeps invitations role-only for every actor, so this assertion
+      // isn't host-specific. The
       // host-vs-admin difference is the role list asserted below.
       await expect(
         dialog.getByRole("group", { name: "Additional permissions" })

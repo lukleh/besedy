@@ -1297,6 +1297,29 @@ describe('download manager', () => {
     ]);
   });
 
+  it('resumes a network-paused download when the app opens again online', async () => {
+    const server = createFakeServer({ failAtOffset: CHUNK * 2 });
+    vi.stubGlobal('fetch', server.fetchMock);
+    const first = await loadManager();
+    await first.downloadManager.hydrate();
+    await first.downloadManager.enqueueRecording({ catalogId: CATALOG, hash: HASH });
+    await waitFor(
+      () => first.downloadManager.getSnapshot().records[0]?.status === 'paused',
+    );
+
+    server.state.failAtOffset = null;
+    server.rangeRequests.length = 0;
+    vi.resetModules();
+    const reopened = await loadManager();
+    await reopened.downloadManager.hydrate();
+    await waitFor(
+      () => reopened.downloadManager.getSnapshot().records[0]?.status === 'complete',
+    );
+    expect(server.rangeRequests).toEqual([
+      `bytes=${CHUNK * 2}-${AUDIO_SIZE - 1}`,
+    ]);
+  });
+
   it('does not miss a reconnect while the failed request is still unwinding', async () => {
     const server = createFakeServer({ deferAtOffset: CHUNK * 2 });
     vi.stubGlobal('fetch', server.fetchMock);

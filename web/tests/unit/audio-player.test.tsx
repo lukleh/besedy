@@ -1267,6 +1267,55 @@ describe("AudioPlayer retry logic", () => {
     // player got stuck with no further progress.
     expect(setTimeoutSpy.mock.calls.length).toBeGreaterThan(timersAfterFirstError);
   });
+
+  it("reconnects from the same place when Play is pressed after the retries gave up", async () => {
+    vi.useFakeTimers();
+    const { audio, container } = renderPlayer();
+    const load = vi.fn();
+    audio.load = load;
+    audio.play = vi.fn().mockResolvedValue(undefined);
+    const pressPlay = () =>
+      act(async () => {
+        (container.querySelector('button[aria-label="Play"]') as HTMLButtonElement).click();
+      });
+    const fail = (code: number) => {
+      setAudioError(audio, code);
+      act(() => {
+        audio.dispatchEvent(new Event("error"));
+      });
+    };
+
+    await pressPlay();
+    audio.currentTime = 42;
+    fail(2);
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      fail(4);
+    }
+    expect(load).toHaveBeenCalledTimes(10);
+    act(() => {
+      vi.advanceTimersByTime(300_000);
+    });
+    expect(load).toHaveBeenCalledTimes(10);
+
+    // The last failed reload emptied the element.
+    audio.currentTime = 0;
+    await pressPlay();
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(load).toHaveBeenCalledTimes(11);
+
+    clearAudioError(audio);
+    vi.mocked(audio.play).mockClear();
+    act(() => {
+      audio.dispatchEvent(new Event("canplay"));
+    });
+    expect(audio.currentTime).toBe(42);
+    expect(audio.play).toHaveBeenCalledTimes(1);
+  });
 });
 
 /** Count assignments to currentTime, the only thing that starts a seek. */

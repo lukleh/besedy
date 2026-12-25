@@ -8,6 +8,7 @@ This module handles:
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -18,6 +19,9 @@ from besedy.config.settings import config
 
 #: Regex pattern matching Canary control tokens like <|startofcontext|>
 CONTROL_TOKEN_PATTERN = re.compile(r"<\|[^>]+?\|>")
+
+#: Longest audio segment (seconds) Canary may be given.
+MAX_SEGMENT_SECONDS = 30.0
 
 
 # ---------------------------------------------------------------------------
@@ -37,7 +41,7 @@ class ChunkingParams:
         precision: Decimal places for rounding timestamps.
     """
 
-    max_segment_length: float = 30.0
+    max_segment_length: float = MAX_SEGMENT_SECONDS
     min_silence_duration: float = field(default_factory=lambda: config.nemo.min_silence_duration)
     silence_threshold: float = 0.35
     precision: int = field(default_factory=lambda: config.nemo.precision)
@@ -54,52 +58,26 @@ def build_chunking_params(
     chunk_min_silence_ms: int | None,
     chunk_silence_threshold: float | None,
     default_silence_threshold: float,
-) -> ChunkingParams | None:
+) -> ChunkingParams:
     """Build chunking parameters from CLI-style overrides.
 
-    Returns ``None`` when chunking is disabled. Otherwise, only explicit
-    overrides are passed through so ``ChunkingParams`` can supply its own
-    defaults, including the canonical 30-second max segment length.
+    Splitting is always on: Canary must not get a segment longer than
+    ``MAX_SEGMENT_SECONDS``. Omitted overrides keep the ``ChunkingParams``
+    defaults.
     """
 
-    if (
-        chunk_length is None
-        and chunk_min_silence_ms is None
-        and chunk_silence_threshold is None
-    ):
-        return None
-
-    silence_threshold = (
-        float(chunk_silence_threshold)
-        if chunk_silence_threshold is not None
-        else float(default_silence_threshold)
-    )
-    max_segment_length = float(chunk_length) if chunk_length is not None else None
-    min_silence_duration = (
-        max(float(chunk_min_silence_ms) / 1000.0, 0.01)
-        if chunk_min_silence_ms is not None
-        else None
-    )
-
-    if max_segment_length is None and min_silence_duration is None:
-        return ChunkingParams(silence_threshold=silence_threshold)
-    if max_segment_length is None:
-        assert min_silence_duration is not None
-        return ChunkingParams(
-            min_silence_duration=min_silence_duration,
-            silence_threshold=silence_threshold,
+    params = ChunkingParams(
+        silence_threshold=float(
+            default_silence_threshold
+            if chunk_silence_threshold is None
+            else chunk_silence_threshold
         )
-    if min_silence_duration is None:
-        assert max_segment_length is not None
-        return ChunkingParams(
-            max_segment_length=max_segment_length,
-            silence_threshold=silence_threshold,
-        )
-    return ChunkingParams(
-        max_segment_length=max_segment_length,
-        min_silence_duration=min_silence_duration,
-        silence_threshold=silence_threshold,
     )
+    if chunk_length is not None:
+        params.max_segment_length = float(chunk_length)
+    if chunk_min_silence_ms is not None:
+        params.min_silence_duration = max(float(chunk_min_silence_ms) / 1000.0, 0.01)
+    return params
 
 
 # ---------------------------------------------------------------------------
@@ -196,7 +174,8 @@ def _find_split_time(
         split_time = candidate_idx * frame_unit
         if split_time <= start_time:
             return round(limit_time, params.precision)
-        return round(split_time, params.precision)
+        # The last frame can end just after the limit.
+        return round(min(split_time, limit_time), params.precision)
 
     return round(limit_time, params.precision)
 
@@ -285,6 +264,19 @@ def ensure_max_segment_length(
         List of segments respecting max_segment_length.
     """
     return split_segments_like_faster_whisper(list(chunk_segments), frame_probs, frame_unit, params)
+
+
+def split_without_speech(duration: float, max_segment_length: float) -> list[dict]:
+    """Cover a recording in which VAD found no speech with segments within the cap."""
+    count = max(1, math.ceil(duration / max_segment_length))
+    return [
+        {
+            "start": index * max_segment_length,
+            "end": min((index + 1) * max_segment_length, duration),
+            "chunk_alias": None,
+        }
+        for index in range(count)
+    ]
 
 
 # ---------------------------------------------------------------------------

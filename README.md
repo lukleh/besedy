@@ -228,7 +228,7 @@ prompts require a concrete language code, so the example configuration keeps
 `language = "cs"` for Canary. The pipeline faster-whisper workflow also feeds
 search, so switching it to `"auto"` means setting
 `RAG_BACKEND_KEY=faster-whisper/large-v3@silero_vad_v6@lang-auto` in the web and
-ingest-worker env files as well (see [web/README.md](web/README.md));
+ingest-worker env files as well;
 `run-pipeline` refuses a key that no pipeline workflow produces.
 
 Entries that omit `language` keep the historical forced-Czech behavior

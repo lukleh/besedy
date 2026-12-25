@@ -597,6 +597,37 @@ def test_pipeline_remeasures_incomplete_loudness_before_transcription(
     assert (audio_root / f"audio_staged_{timestamp}" / f"{incomplete['Hash']}.wav").is_file()
 
 
+@pytest.mark.parametrize("duration", ["", "00:00:00"])
+def test_a_recording_without_a_usable_duration_does_not_block_the_others(
+    pipeline_env, require_ffmpeg, capsys, duration
+) -> None:  # type: ignore[no-untyped-def]
+    tmp_path, text_root, _audio_root, _backends = pipeline_env
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    for name, frequency in (("bad", 440.0), ("good", 660.0)):
+        create_tone_wav(sources / f"{name}.wav", frequency=frequency, duration_seconds=3.0)
+    assert catalog_cli.main(["create", str(sources)]) == 0
+    (catalog_csv,) = (text_root / "catalogs").glob("audio_catalog_2*_*[0-9].csv")
+    fieldnames = _header(catalog_csv)
+    rows = _rows(catalog_csv)
+    for row in rows:
+        if row["Full Path"].endswith("bad.wav"):
+            row["Duration"] = duration
+    with catalog_csv.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+    good = next(row["Hash"] for row in rows if row["Full Path"].endswith("good.wav"))
+
+    for _ in range(2):  # The second run finds everything else already done.
+        capsys.readouterr()
+        assert catalog_cli.main(RUN_PIPELINE) == EXIT_ROWS_SKIPPED
+        assert "bad.wav" in capsys.readouterr().err
+        assert missing_pipeline_transcripts(catalog_csv, good) == []
+        archived = catalog_csv.with_name(f"{catalog_csv.stem}_loudness_archived.csv")
+        assert [row["Hash"] for row in _rows(archived)] == [good]
+
+
 def test_a_recording_gemini_cannot_finish_does_not_fail_an_upload(
     pipeline_env, require_ffmpeg, monkeypatch
 ) -> None:  # type: ignore[no-untyped-def]

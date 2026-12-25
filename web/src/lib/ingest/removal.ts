@@ -15,9 +15,9 @@ export interface RecordingWebStateRemoval {
 
 /**
  * Delete everything the web app itself owns about one recording after the host
- * worker removed it from the catalog: event assignment (promoting the event's
- * next playable recording when this one was primary, or unreleasing the event
- * when none is left, so listeners never see an event without audio), curated
+ * worker removed it from the catalog: event assignment (when this one was the
+ * primary of a released event, promoting its next playable recording, or
+ * unreleasing it when none is left, so listeners never see an event without audio), curated
  * metadata, playback progress, notifications and listeners' bookmarks. The projection
  * tables are rebuilt by the following catalog sync.
  */

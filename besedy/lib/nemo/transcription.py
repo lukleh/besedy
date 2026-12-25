@@ -242,8 +242,8 @@ def transcribe_segments(
 ) -> list[SegmentResult]:
     """Transcribe VAD segments using NeMo's model.transcribe().
 
-    Segments are produced by the VAD layer; optional chunking may further split
-    long segments upstream when enabled, so no additional chunking is done here.
+    Segments are produced by the VAD layer, which also splits any longer than
+    30 seconds, so no additional chunking is done here.
 
     Args:
         waveform: Full audio waveform as 1D tensor.

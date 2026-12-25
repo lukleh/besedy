@@ -11,7 +11,7 @@
 
 import { test, expect } from "./helpers/base-test";
 import type { APIRequestContext, Page } from "@playwright/test";
-import { clearEventNotificationsForRole, loginAs, resetSeededNotifications } from "./helpers/auth";
+import { loginAs, resetSeededNotifications } from "./helpers/auth";
 import { waitForPageReady } from "./helpers/navigation";
 import { TEST_CATALOG_ID, TEST_EVENTS, URLS } from "./helpers/fixtures";
 
@@ -93,12 +93,14 @@ test.describe("Notifications", () => {
       await expect(popoverHeading).toBeVisible({ timeout: 5000 });
     });
 
-    test("shows empty state when no notifications", async ({ page }) => {
-      // Releasing an event notifies everybody with a catalog grant, and other
-      // tests release events at the same time. The admin holds no grant, so
-      // nothing new arrives once the seeded notifications are gone.
-      await clearEventNotificationsForRole("admin");
-      await loginAs(page, "admin");
+    test("shows empty state when no notifications", async ({ context, page }) => {
+      // Releasing an event notifies everybody who can open the catalog, and
+      // other tests release events at the same time, so the empty list is
+      // answered here instead of being cleared in the database.
+      await context.route(/\/api\/notifications(\?|$)/, (route) =>
+        route.fulfill({ json: { notifications: [], unreadCount: 0 } })
+      );
+      await loginAs(page, "reader");
       await waitForPageReady(page);
 
       // Click bell
@@ -147,8 +149,10 @@ test.describe("Notifications", () => {
       const bellButton = getBellButton(page);
       await expect(bellButton).toBeVisible({ timeout: 10000 });
 
-      // Badge should show "2" for the 2 unread notifications
-      await expect.poll(() => getUnreadBadgeCount(page), { timeout: 5000 }).toBe(2);
+      // The 2 seeded ones; a release in another test can add more.
+      await expect
+        .poll(() => getUnreadBadgeCount(page), { timeout: 5000 })
+        .toBeGreaterThanOrEqual(2);
     });
 
     test("displays notification list with event titles", async ({ page }) => {
