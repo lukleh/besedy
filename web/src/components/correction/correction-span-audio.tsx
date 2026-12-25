@@ -114,8 +114,10 @@ export function SpanSeek({
   const clampTime = (value: number) => Math.min(span.endSeconds, Math.max(start, Number.isFinite(value) ? value : start));
   const shownTime = clampTime(scrubTime ?? time ?? start);
   // Radix moves a value between two steps only to the nearest step, so with the
-  // raw time Shift+Arrow would move under 0.1 s instead of a second.
-  const steppedTime = clampTime(start + Math.round((shownTime - start) * 10) / 10);
+  // raw time Shift+Arrow would move under 0.1 s instead of a second. The end of
+  // the segment is rarely on a step; there the last step before it is used.
+  const lastStep = Math.floor((span.endSeconds - start) * 10 + 1e-6);
+  const steppedTime = start + Math.min(lastStep, Math.round((shownTime - start) * 10)) / 10;
   const endDrag = () => {
     draggingRef.current = false;
     setScrubTime(null);
@@ -124,7 +126,7 @@ export function SpanSeek({
   return (
     <div className="flex items-center gap-3">
       <Slider
-        value={[steppedTime]}
+        value={[scrubTime ?? steppedTime]}
         min={start}
         max={span.endSeconds}
         step={0.1}

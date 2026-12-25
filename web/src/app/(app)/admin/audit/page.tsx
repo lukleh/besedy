@@ -24,10 +24,15 @@ import { AuditTimelineGroup } from "./components/audit-timeline-group";
 import { LoadingProgressDisplay } from "./components/loading-progress";
 
 export default function AuditPage() {
-  const t = useTranslations("admin.audit");
-  const adminStatus = useAdminStatus();
   // The dashboard links here with the action it counted, e.g. LOGIN_FAILED.
   const linkedAction = useSearchParams().get("action") ?? "";
+  // A link with another action, or the menu's without one, starts the log anew.
+  return <AuditLog key={linkedAction} linkedAction={linkedAction} />;
+}
+
+function AuditLog({ linkedAction }: { linkedAction: string }) {
+  const t = useTranslations("admin.audit");
+  const adminStatus = useAdminStatus();
   const [actionFilter, setActionFilter] = useState(
     ALL_ACTIONS.includes(linkedAction) ? linkedAction : ""
   );
