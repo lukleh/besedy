@@ -401,7 +401,7 @@ export function EnumCrudPage({
             <AlertDialogDescription>
               {t(`confirmDelete${capitalizedEntity}`, { name: deleteDialog?.item.name ?? "" })}
               {deleteDialog?.item._count.audioMetadata ? (
-                <span className="block mt-2 text-amber-600">
+                <span className="block mt-2 text-amber-700 dark:text-amber-300">
                   {t("usedByRecordings", { count: deleteDialog.item._count.audioMetadata })}
                 </span>
               ) : null}

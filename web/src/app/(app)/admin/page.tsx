@@ -81,7 +81,7 @@ function TrendBadge({
     <span
       className={cn(
         "inline-flex items-center gap-0.5 text-xs font-medium",
-        isPositive ? "text-green-600" : "text-red-600"
+        isPositive ? "text-green-700 dark:text-green-400" : "text-red-600 dark:text-red-400"
       )}
     >
       {diff > 0 ? (
@@ -198,7 +198,7 @@ function QuickActionButton({
   href: string;
 }) {
   return (
-    <Link href={href}>
+    <Link href={href} className="min-w-0">
       <Button
         variant="outline"
         className="h-auto w-full justify-start gap-3 p-4 text-left"
@@ -307,7 +307,7 @@ export default function AdminDashboard() {
               <div className="font-medium text-green-800 dark:text-green-200">
                 {t("attention.allClear")}
               </div>
-              <div className="text-sm text-green-600 dark:text-green-400">
+              <div className="text-sm text-green-700 dark:text-green-400">
                 {t("attention.allClearDesc")}
               </div>
             </div>
@@ -436,7 +436,7 @@ export default function AdminDashboard() {
                           {formatActionLabel(activity.action)}
                         </Badge>
                       </div>
-                      <div className="text-xs text-muted-foreground">
+                      <div className="text-xs text-muted-foreground wrap-anywhere">
                         {activity.resource}
                         {activity.resourceId && (
                           <span className="ml-1 font-mono">

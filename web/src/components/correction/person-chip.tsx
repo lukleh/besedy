@@ -29,7 +29,7 @@ export function PersonChip({ name, editing }: PersonChipProps) {
       data-testid="correction-person-chip"
       data-editing={editing || undefined}
       className={`inline-flex h-5 shrink-0 items-center gap-0.5 rounded-full px-1.5 text-[10px] font-semibold leading-none text-white ${
-        editing ? "bg-amber-600" : "bg-sky-600"
+        editing ? "bg-amber-700" : "bg-sky-700"
       }`}
     >
       <span aria-hidden="true">{initialsOf(name)}</span>

@@ -166,17 +166,17 @@ function Breadcrumb() {
   };
 
   return (
-    <nav className="flex items-center gap-1 text-sm text-muted-foreground">
+    <nav className="flex min-w-0 items-center gap-1 text-sm text-muted-foreground">
       {segments.map((segment, index) => {
         const href = "/" + segments.slice(0, index + 1).join("/");
         const isLast = index === segments.length - 1;
         const title = getTitle(segment);
 
         return (
-          <span key={href} className="flex items-center gap-1">
-            {index > 0 && <ChevronRight className="h-4 w-4" />}
+          <span key={href} className={cn("flex items-center gap-1", isLast ? "min-w-0" : "shrink-0")}>
+            {index > 0 && <ChevronRight className="h-4 w-4 shrink-0" />}
             {isLast ? (
-              <span className="text-foreground font-medium">{title}</span>
+              <span className="truncate text-foreground font-medium">{title}</span>
             ) : (
               <Link href={href} className="hover:text-foreground">
                 {title}

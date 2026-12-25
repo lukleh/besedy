@@ -395,7 +395,7 @@ export function EventEditor({ catalogId, eventId }: EventDetailProps) {
             <p className="mt-2 text-sm text-muted-foreground">{data.description}</p>
           )}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {data.released ? (
             <Badge>{t("released")}</Badge>
           ) : (
@@ -471,7 +471,7 @@ export function EventEditor({ catalogId, eventId }: EventDetailProps) {
             <span className="font-medium">{formatDateForRow(primaryRecording.dateYear, primaryRecording.dateMonth, primaryRecording.dateDay)}</span>
             <span className="text-muted-foreground">{primaryRecording.location?.name ?? t("unknownLocation")}</span>
             <span className="text-muted-foreground">{primaryRecording.recorder?.name ?? t("unknownRecorder")}</span>
-            <span className="font-mono text-xs">{primaryRecording.audioHash}</span>
+            <span className="font-mono text-xs break-all">{primaryRecording.audioHash}</span>
             <Button asChild size="sm" variant="outline">
               <Link href={recordingHref(primaryRecording.audioHash)}>
                 {t("openRecording")}

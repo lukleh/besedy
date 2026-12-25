@@ -165,7 +165,7 @@ export function AuditTimelineGroup({
   }
 
   return (
-    <Card className="overflow-hidden border shadow-sm">
+    <Card className="overflow-hidden border shadow-sm wrap-anywhere">
       <CardContent className="p-0">
         <div className="flex items-start gap-4 p-5">
           <div className="hidden rounded-full border bg-muted/40 p-3 text-muted-foreground sm:block">
