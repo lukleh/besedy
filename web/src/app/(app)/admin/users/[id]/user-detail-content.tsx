@@ -439,7 +439,7 @@ export default function UserDetailContent() {
       {/* User Profile Card */}
       <Card>
         <CardHeader>
-          <div className="flex items-start gap-4">
+          <div className="flex flex-wrap items-start gap-4">
             <Avatar className="h-16 w-16">
               <AvatarImage src={user.image || undefined} />
               <AvatarFallback className="text-lg">
@@ -447,7 +447,7 @@ export default function UserDetailContent() {
               </AvatarFallback>
             </Avatar>
             <div className="flex-1">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {isEditingName ? (
                   <div className="flex items-center gap-2">
                     <Input
@@ -510,14 +510,14 @@ export default function UserDetailContent() {
                   </>
                 )}
                 {user.isSuperadmin && (
-                  <Badge className="bg-purple-600">
+                  <Badge className="bg-purple-600 text-white">
                     {t("users.roles.superadmin")}
                   </Badge>
                 )}
                 {user.isAdmin && !user.isSuperadmin && (
                   <Badge
                     variant="secondary"
-                    className="text-indigo-600 border-indigo-300"
+                    className="text-indigo-600 border-indigo-300 dark:text-indigo-300"
                   >
                     {t("users.roles.admin")}
                   </Badge>

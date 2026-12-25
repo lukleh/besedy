@@ -726,7 +726,7 @@ function FieldEditor({
         </div>
       </div>
       {sourceValue && value && sourceValue === value && (
-        <div className="flex items-center gap-1 text-xs text-green-600">
+        <div className="flex items-center gap-1 text-xs text-green-700 dark:text-green-400">
           <Check className="h-3 w-3" />
           {t("matchesSource")}
         </div>

@@ -49,7 +49,7 @@ export function UserEntityCard({ user }: { user: RelatedUser }) {
             <div className="flex items-center gap-2">
               <span className="font-medium">{user.name || user.email}</span>
               {user.isSuperadmin && (
-                <Badge className="bg-purple-600 text-xs">Superadmin</Badge>
+                <Badge className="bg-purple-600 text-xs text-white">Superadmin</Badge>
               )}
               {user.isAdmin && !user.isSuperadmin && (
                 <Badge variant="secondary" className="text-xs">
@@ -222,7 +222,7 @@ export function AudioEntityCard({ audio }: { audio: RelatedAudio }) {
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">{t("verified")}</span>
               {meta.verified ? (
-                <div className="flex items-center gap-1 text-green-600">
+                <div className="flex items-center gap-1 text-green-700 dark:text-green-400">
                   <CheckCircle className="h-4 w-4" />
                   {t("yes")}
                 </div>

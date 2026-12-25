@@ -26,15 +26,6 @@ import { test as baseTest, expect } from "@playwright/test";
  * Some errors are expected and don't indicate real bugs.
  */
 const IGNORED_ERROR_PATTERNS: RegExp[] = [
-  // React hydration mismatches are common in Next.js apps with dynamic content
-  // Error #418: "Hydration failed because the initial UI does not match"
-  // Error #423: "There was an error while hydrating"
-  // Error #425: "Text content does not match server-rendered HTML"
-  /Minified React error #41[8-9]|#42[0-5]/,
-  /Hydration failed/i,
-  /Text content does not match/i,
-  /did not match/i,
-
   // ResizeObserver errors are benign and happen during layout shifts
   /ResizeObserver loop/i,
 

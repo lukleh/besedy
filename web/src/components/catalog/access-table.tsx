@@ -400,7 +400,7 @@ export function AccessTable({
                       </div>
                       <Badge
                         variant="outline"
-                        className="mt-1 text-xs border-amber-700 text-amber-900"
+                        className="mt-1 text-xs border-amber-700 text-amber-900 dark:text-amber-200"
                       >
                         {t("table.revoked")}
                       </Badge>
@@ -427,7 +427,7 @@ export function AccessTable({
                       </span>
                     )}
                     {grant.revokedBy && (
-                      <div className="text-xs text-amber-700">
+                      <div className="text-xs text-amber-700 dark:text-amber-300">
                         {t("table.revokedByUser", {
                           name:
                             grant.revokedBy.name ??
@@ -463,7 +463,7 @@ export function AccessTable({
                     variant="ghost"
                     size="sm"
                     onClick={() => setRestoreDialog(grant)}
-                    className="text-amber-900 hover:text-amber-950"
+                    className="text-amber-900 hover:text-amber-950 dark:text-amber-200 dark:hover:text-amber-100"
                     disabled={!grant.canManage}
                   >
                     <RotateCcw className="h-4 w-4 mr-1" />

@@ -381,12 +381,12 @@ function ComboboxItem({
           </span>
         )}
         {option.type === "revoked" && option.previousAccessLabel && (
-          <span className="text-amber-700 text-xs">
+          <span className="text-amber-700 dark:text-amber-300 text-xs">
             {previousAccessPrefix}: {option.previousAccessLabel}
           </span>
         )}
         {option.type === "active" && option.currentAccessLabel && (
-          <span className="text-sky-700 text-xs">
+          <span className="text-sky-700 dark:text-sky-300 text-xs">
             {currentAccessPrefix}: {option.currentAccessLabel}
           </span>
         )}

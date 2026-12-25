@@ -374,9 +374,9 @@ function UserRow({
   const StatusIcon = statusConfig[user.status].icon;
 
   const roleBadge = user.isSuperadmin ? (
-    <Badge className="bg-purple-600">{t("users.roles.superadmin")}</Badge>
+    <Badge className="bg-purple-600 text-white">{t("users.roles.superadmin")}</Badge>
   ) : user.isAdmin ? (
-    <Badge variant="secondary" className="text-indigo-600 border-indigo-300">
+    <Badge variant="secondary" className="text-indigo-600 border-indigo-300 dark:text-indigo-300">
       {t("users.roles.admin")}
     </Badge>
   ) : user.catalogRoles.length > 0 ? (

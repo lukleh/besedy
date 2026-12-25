@@ -114,7 +114,7 @@ export default function AuditDetailContent() {
   const hasRawDetails = Boolean(rawDetails && Object.keys(rawDetails).length > 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 wrap-break-word">
       <Link
         href="/admin/audit"
         className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"

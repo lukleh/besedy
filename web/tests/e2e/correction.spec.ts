@@ -7,37 +7,12 @@
  * (see tests/e2e/scripts/generate-transcripts.ts), so a workspace can start.
  */
 
-import type { Page } from "@playwright/test";
 import { test, expect } from "./helpers/base-test";
 import { loginAs } from "./helpers/auth";
-import { TEST_AUDIO_FILES, TEST_CATALOG_ID } from "./helpers/fixtures";
+import { acceptConsent, correctionApi, correctionPath, correctionRecording, openWorkspace } from "./helpers/correction";
+import { TEST_CATALOG_ID } from "./helpers/fixtures";
 import { waitForPageReady } from "./helpers/navigation";
 import { TEST_USERS } from "../../prisma/test-data";
-
-const recording = TEST_AUDIO_FILES.find((file) => file.shortHash === "ab00004dab")!;
-const correctionPath = `/catalog/${TEST_CATALOG_ID}/recording/${recording.hash}/correction`;
-const api = `/api/catalogs/${TEST_CATALOG_ID}/recordings/${recording.hash}/correction`;
-
-async function acceptConsent(page: Page) {
-  const state = await (await page.request.get("/api/me/correction-consent")).json();
-  if (!state.consent.accepted) {
-    expect((await page.request.post("/api/me/correction-consent", {
-      data: { termsVersion: state.consent.version },
-    })).ok()).toBeTruthy();
-  }
-}
-
-/** Sign in as a superadmin with the guide, the consent and the workspace in place. */
-async function openWorkspace(page: Page) {
-  await loginAs(page, "superadmin");
-  expect((await page.request.put(`/api/catalogs/${TEST_CATALOG_ID}/correction-guide`, {
-    data: { body: "# Návod\n\nPište, co zaznělo." },
-  })).ok()).toBeTruthy();
-  await acceptConsent(page);
-  if (!(await (await page.request.get(api)).json()).workspace) {
-    expect((await page.request.post(api, { data: {} })).ok()).toBeTruthy();
-  }
-}
 
 test.describe("transcript correction", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
@@ -76,7 +51,7 @@ test.describe("transcript correction", () => {
     }
     await expect(strip).toBeVisible({ timeout: 20000 });
     const spanList = page.locator("aside");
-    const spanResponse = await page.request.get(`/api/catalogs/${TEST_CATALOG_ID}/recordings/${recording.hash}/correction/spans`);
+    const spanResponse = await page.request.get(`/api/catalogs/${TEST_CATALOG_ID}/recordings/${correctionRecording.hash}/correction/spans`);
     expect(spanResponse.ok()).toBeTruthy();
     const { spans } = await spanResponse.json() as {
       spans: Array<{ id: string; startSeconds: number; endSeconds: number }>;
@@ -239,9 +214,9 @@ test.describe("transcript correction", () => {
           data: { termsVersion: consentState.consent.version },
         })).ok()).toBeTruthy();
       }
-      const current = await (await other.request.get(`/api/catalogs/${TEST_CATALOG_ID}/recordings/${recording.hash}/correction/spans`)).json();
+      const current = await (await other.request.get(`/api/catalogs/${TEST_CATALOG_ID}/recordings/${correctionRecording.hash}/correction/spans`)).json();
       if (!current.spans[1].approverIds.length) {
-        expect((await other.request.post(`/api/catalogs/${TEST_CATALOG_ID}/recordings/${recording.hash}/correction/spans/${spans[1].id}`, {
+        expect((await other.request.post(`/api/catalogs/${TEST_CATALOG_ID}/recordings/${correctionRecording.hash}/correction/spans/${spans[1].id}`, {
           data: {
             action: "approve",
             expectedRevisionId: current.spans[1].revisionId,
@@ -274,7 +249,7 @@ test.describe("transcript correction", () => {
     await spanList.getByRole("button", { name: /^0:10/ }).first().click();
     await expect(editor).toHaveValue("Rozpracovaná oprava.");
     await expect(comment).toHaveValue("Ověřit jméno.");
-    const stored = await page.request.get(`/api/catalogs/${TEST_CATALOG_ID}/recordings/${recording.hash}/correction/spans`);
+    const stored = await page.request.get(`/api/catalogs/${TEST_CATALOG_ID}/recordings/${correctionRecording.hash}/correction/spans`);
     expect((await stored.json()).spans[1].text).toBe("Dnes budeme mluvit.");
     await editor.fill("Dnes budeme mluvit.");
     await comment.fill("");
@@ -396,10 +371,10 @@ test.describe("transcript correction", () => {
     await openWorkspace(page);
     // Somebody whose browser was closed without leaving lingers for the
     // presence window; an earlier run must not be mistaken for company.
-    const { workspace } = await (await page.request.get(api)).json() as { workspace: { id: string } };
-    expect((await page.request.delete(`${api}/presence?workspace=${workspace.id}`)).status()).toBe(204);
+    const { workspace } = await (await page.request.get(correctionApi)).json() as { workspace: { id: string } };
+    expect((await page.request.delete(`${correctionApi}/presence?workspace=${workspace.id}`)).status()).toBe(204);
     // A page showing some other workspace is not in this one.
-    expect((await page.request.put(`${api}/presence`, {
+    expect((await page.request.put(`${correctionApi}/presence`, {
       data: { workspaceId: "00000000-0000-4000-8000-000000000000", spanId: null, editing: false },
     })).status()).toBe(409);
     await loginAs(page, "corrector");
@@ -467,7 +442,7 @@ test.describe("transcript correction", () => {
     test.setTimeout(90_000);
 
     await openWorkspace(page);
-    const { spans } = await (await page.request.get(`${api}/spans`)).json() as {
+    const { spans } = await (await page.request.get(`${correctionApi}/spans`)).json() as {
       spans: Array<{ id: string; startSeconds: number; endSeconds: number }>;
     };
     const { id, startSeconds, endSeconds } = spans[1];
