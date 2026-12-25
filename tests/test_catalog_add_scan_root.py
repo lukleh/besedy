@@ -283,12 +283,18 @@ class TestMovedSource:
         return catalog.with_name(f"{catalog.stem}_duplicates.csv")
 
     @staticmethod
-    def _add(catalog: Path, *paths: Path, moved: bool = False, dry_run: bool = False) -> None:
+    def _add(
+        catalog: Path,
+        *paths: Path,
+        moved: bool = False,
+        dry_run: bool = False,
+        skip_enrich: bool = True,
+    ) -> None:
         args = argparse.Namespace(
             csv=catalog,
             encoding="utf-8",
             paths=list(paths),
-            skip_enrich=True,
+            skip_enrich=skip_enrich,
             no_audio_filter=True,
             dry_run=dry_run,
             moved=moved,
@@ -424,6 +430,46 @@ class TestMovedSource:
         assert self._row(catalog, "c")["Full Path"] == str(name)
         assert "holds another recording now" not in capsys.readouterr().out
         assert not self._duplicates(catalog).exists()
+
+    def test_a_name_that_was_used_again_does_not_hide_a_listed_copy(
+        self, tmp_path: Path, library: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        name = self._file(tmp_path / "recorder" / "REC001.wav", "a")
+        catalog = self._catalog(tmp_path, name, name.parent)
+        copy = self._file(library / "talk.wav", "a")
+        self._add(catalog, library)
+        assert self._row(self._duplicates(catalog))["Duplicate Path"] == str(copy)
+        self._file(name, "c")
+
+        self._add(catalog, name.parent, library)
+
+        assert self._source(catalog) == str(copy)
+        assert self._row(catalog, "c")["Full Path"] == str(name)
+        assert "holds another recording now" not in capsys.readouterr().out
+        assert len(self._duplicates(catalog).read_text().splitlines()) == 1
+
+    def test_a_listed_copy_is_not_read_for_its_metadata_again(
+        self, tmp_path: Path, library: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        probed: list[str] = []
+        for module in (add_command, file_processing):
+            monkeypatch.setattr(module, "check_ffprobe", lambda _binary: True)
+        monkeypatch.setattr(
+            file_processing,
+            "enrich_basic_records",
+            lambda records, **_kwargs: probed.extend(record.filename for record in records),
+        )
+        source = self._file(library / "talk.wav", "a")
+        catalog = self._catalog(tmp_path, source, library)
+        self._file(library / "backup" / "copy.wav", "a")
+
+        self._add(catalog, library, library / "backup", skip_enrich=False)
+        assert sorted(probed) == ["copy.wav", "other.wav"]
+        duplicates = self._duplicates(catalog).read_bytes()
+
+        self._add(catalog, library, library / "backup", skip_enrich=False)
+        assert sorted(probed) == ["copy.wav", "other.wav"]
+        assert self._duplicates(catalog).read_bytes() == duplicates
 
     @pytest.mark.parametrize("source", ["moved", "new"])
     def test_a_new_source_is_no_longer_listed_as_another_recordings_copy(

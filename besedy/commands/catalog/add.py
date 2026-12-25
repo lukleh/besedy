@@ -386,7 +386,6 @@ def handle_add(args: argparse.Namespace) -> int:
             existing_hashes=existing_hashes,
             hash_to_original_path=hash_to_original_path,
             existing_duplicate_paths=existing_duplicate_paths,
-            missing_source_hashes=missing_sources.keys(),
             ffprobe_binary=args.ffprobe_binary,
             ffprobe_timeout=args.ffprobe_timeout,
             skip_enrich=args.skip_enrich,

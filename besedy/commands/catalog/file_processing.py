@@ -44,8 +44,7 @@ def add_files_to_catalog(
     existing_hashes: set[str],
     hash_to_original_path: dict[str, str],
     *,
-    existing_duplicate_paths: set[str] | None = None,
-    missing_source_hashes: Collection[str] = (),
+    existing_duplicate_paths: Collection[str] = (),
     ffprobe_binary: str = "ffprobe",
     ffprobe_timeout: int = 30,
     skip_enrich: bool = False,
@@ -60,9 +59,8 @@ def add_files_to_catalog(
         input_files: List of file paths to process.
         existing_hashes: Set of hashes already in the catalog.
         hash_to_original_path: Mapping of hash to original file path (for duplicates CSV).
-        existing_duplicate_paths: Set of paths already in duplicates CSV (to skip re-processing).
-        missing_source_hashes: Hashes whose cataloged file is gone. Every file found with
-            one is returned as a duplicate, listed before or not: it may be the moved source.
+        existing_duplicate_paths: Paths already in the duplicates CSV. They are returned too,
+            since one may be a moved source, but their metadata is not read again.
         ffprobe_binary: Path to ffprobe binary.
         ffprobe_timeout: Timeout for ffprobe calls.
         skip_enrich: If True, skip ffprobe metadata enrichment.
@@ -72,8 +70,6 @@ def add_files_to_catalog(
     Returns:
         AddFilesResult containing new records, duplicates, errors, and warnings.
     """
-    if existing_duplicate_paths is None:
-        existing_duplicate_paths = set()
     new_records: list[FileRecord] = []
     duplicate_records: list[FileRecord] = []
     sidecar_warnings: list[str] = []
@@ -123,21 +119,14 @@ def add_files_to_catalog(
                     # Only a duplicate if it's a different file path
                     original_path = hash_to_original_path.get(hash_value, "")
                     if record_path != original_path:
-                        # Skip if already in duplicates CSV
-                        if (
-                            record_path not in existing_duplicate_paths
-                            or hash_value in missing_source_hashes
-                        ):
-                            duplicate_records.append(record)
+                        duplicate_records.append(record)
                     # else: same file already in catalog, skip
                     progress.advance(task)
                     continue
 
                 if hash_value in new_hashes:
                     # Duplicate within this batch (already added one)
-                    # Skip if already in duplicates CSV
-                    if record_path not in existing_duplicate_paths:
-                        duplicate_records.append(record)
+                    duplicate_records.append(record)
                     progress.advance(task)
                     continue
 
@@ -165,9 +154,14 @@ def add_files_to_catalog(
                 )
 
             # Enrich duplicate records with metadata (for duplicates CSV)
-            if duplicate_records:
+            unlisted = [
+                record
+                for record in duplicate_records
+                if str(record.full_path) not in existing_duplicate_paths
+            ]
+            if unlisted:
                 enrich_basic_records(
-                    duplicate_records,
+                    unlisted,
                     ffprobe=ffprobe_binary,
                     timeout=ffprobe_timeout,
                     use_color=use_color,
