@@ -114,12 +114,13 @@ export function presenceMarkers(
 }
 
 /**
- * The room a badge's chips take, in pixels: a little more than the widest two
+ * The room a badge's chips take, in rem: a little more than the widest two
  * initials need, with and without the pencil, and the gap after each chip.
+ * In rem because a chip's padding and pencil grow with the browser's font size.
  */
-const CHIP_PX = 32;
-const EDITING_CHIP_PX = 44;
-const CHIP_GAP_PX = 2;
+const CHIP_REM = 2;
+const EDITING_CHIP_REM = 2.75;
+const CHIP_GAP_REM = 0.125;
 
 /**
  * Where each badge starts in the row above the bar, as CSS: at its segment,
@@ -133,7 +134,7 @@ export function badgePlaces(markers: ReturnType<typeof presenceMarkers>, totalSe
   const before = [0];
   for (const { people } of markers) {
     const room = people.reduce(
-      (sum, person) => sum + (person.editing ? EDITING_CHIP_PX : CHIP_PX) + CHIP_GAP_PX,
+      (sum, person) => sum + (person.editing ? EDITING_CHIP_REM : CHIP_REM) + CHIP_GAP_REM,
       0
     );
     before.push(before[before.length - 1] + room);
@@ -142,8 +143,8 @@ export function badgePlaces(markers: ReturnType<typeof presenceMarkers>, totalSe
   return markers.map((_, index) => {
     const reached = markers
       .slice(0, index + 1)
-      .map((marker, at) => `${(marker.startSeconds / totalSeconds) * 100}% + ${before[index] - before[at]}px`);
-    return `clamp(${before[index]}px, max(${reached.join(", ")}), 100% - ${all - before[index]}px)`;
+      .map((marker, at) => `${(marker.startSeconds / totalSeconds) * 100}% + ${before[index] - before[at]}rem`);
+    return `clamp(${before[index]}rem, max(${reached.join(", ")}), 100% - ${all - before[index]}rem)`;
   });
 }
 

@@ -192,13 +192,13 @@ describe("badgePlaces", () => {
   const places = (people: PresentPerson[]) => badgePlaces(presenceMarkers(people), 100);
 
   it("starts a badge at its segment and keeps it inside the right edge", () => {
-    expect(places([person("jana", 5)])).toEqual(["clamp(0px, max(50% + 0px), 100% - 34px)"]);
+    expect(places([person("jana", 5)])).toEqual(["clamp(0rem, max(50% + 0rem), 100% - 2.125rem)"]);
   });
 
   it("starts a badge after the ones before it when they reach its segment", () => {
     expect(places([person("jana", 0, true), person("petr", 0), person("eva", 5)])).toEqual([
-      "clamp(0px, max(0% + 0px), 100% - 114px)",
-      "clamp(80px, max(0% + 80px, 50% + 0px), 100% - 34px)",
+      "clamp(0rem, max(0% + 0rem), 100% - 7.125rem)",
+      "clamp(5rem, max(0% + 5rem, 50% + 0rem), 100% - 2.125rem)",
     ]);
   });
 });
@@ -232,5 +232,22 @@ describe("a focused badge while the others move", () => {
     expect(focused).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     expect(onJump.mock.calls).toEqual([[spans[3]]]);
+  });
+
+  it.each<[string, PresentPerson[], PresentPerson[]]>([
+    ["leaves", [person("petr", 1), jana], [person("petr", 1)]],
+    ["moves on", [jana], [person("jana", 5)]],
+  ])("opens nothing when its person %s", async (_what, before, after) => {
+    const onJump = vi.fn();
+    const ui = (present: PresentPerson[]) => (
+      <CorrectionStrip spans={spans} selectedOrdinal={0} present={present} onJump={onJump} />
+    );
+    const { rerender } = render(ui(before));
+    within(screen.getByTestId("correction-strip-presence")).getByRole("button", { name: /jana/ }).focus();
+
+    rerender(ui(after));
+
+    await userEvent.keyboard("{Enter}");
+    expect(onJump).not.toHaveBeenCalled();
   });
 });
