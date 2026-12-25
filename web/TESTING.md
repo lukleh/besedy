@@ -284,6 +284,31 @@ database. The header of `scripts/correction-smoke.ts` has the exact commands.
 It is deliberately not in `npm test`: it needs a database and a writable data
 root, which unit tests do not.
 
+## Phone Check Before a Deploy
+
+`just device-check` runs a few checks in Chrome on an Android emulator and in
+Safari on an iOS Simulator, with touches that the phone's own system sends: the
+timeline goes where the finger lifts, a tap outside a menu or dialog only closes
+it, and a downloaded recording plays with the server gone. The phone projects of
+the regular suite imitate a phone in a desktop browser, so they cannot show how
+Android and iOS treat a touch. CI does not run this check. Run it on a Mac before
+a deploy that changes the player, menus, dialogs or offline playback.
+
+It needs, on that Mac:
+
+- the test stack at `http://localhost:3002`: `just test-up`, or a forwarded port
+  if the stack runs on another machine
+- a running Android emulator with Chrome, and `adb` on the `PATH`
+- Xcode with an iPhone simulator; the check starts the simulator itself
+
+`just device-check --project=Android` or `--project=iPhone` runs one phone. The
+iPhone half is `tests/devices/iphone/DeviceChecks.swift`, built without an Xcode
+project. It leaves the simulator signed in as the test catalog admin; if its
+Safari is signed in as someone else, sign out there first.
+
+The lock screen's own controls, the installed app and phone calls still need a
+real phone.
+
 ## Checklist Before Committing Tests
 
 - [ ] Tests verify correctness, not just presence
