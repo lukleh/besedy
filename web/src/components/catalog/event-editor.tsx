@@ -132,7 +132,7 @@ export function EventEditor({ catalogId, eventId }: EventDetailProps) {
   });
 
   const [unassignedPage, setUnassignedPage] = useState(1);
-  const { data: unassigned } = useQuery<UnassignedResponse>({
+  const { data: unassigned, isFetching: unassignedFetching } = useQuery<UnassignedResponse>({
     queryKey: ["catalog-event-unassigned", catalogId, unassignedPage],
     queryFn: () => {
       const params = new URLSearchParams({ page: String(unassignedPage), limit: "25" });
@@ -142,9 +142,12 @@ export function EventEditor({ catalogId, eventId }: EventDetailProps) {
     },
     placeholderData: keepPreviousData,
   });
-  // Attaching the last recording of the last page leaves that page empty.
+  // Attaching the last recording of the last page leaves that page empty. Judge
+  // that only on fresh data: a cached page can hold an outdated page count.
   const unassignedPages = unassigned?.pagination.totalPages ?? 1;
-  if (unassignedPage > unassignedPages) setUnassignedPage(unassignedPages);
+  if (!unassignedFetching && unassignedPage > unassignedPages) {
+    setUnassignedPage(unassignedPages);
+  }
 
   const { data: locations = [] } = useQuery<LocationItem[]>({
     queryKey: ["locations", catalogId],

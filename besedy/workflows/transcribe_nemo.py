@@ -36,7 +36,11 @@ from besedy.lib.nemo import (
     resolve_device,
     transcribe_segments,
 )
-from besedy.lib.nemo.segments import MAX_SEGMENT_SECONDS, normalize_for_comparison
+from besedy.lib.nemo.segments import (
+    MAX_SEGMENT_SECONDS,
+    normalize_for_comparison,
+    split_without_speech,
+)
 from besedy.lib.nemo.vad import run_vad_segmentation
 from besedy.lib.workflow.config import (
     WorkflowConfig,
@@ -449,13 +453,9 @@ def main() -> None:
                 logging.warning(
                     "VAD detected no speech in %s; transcribing full audio.", audio_path
                 )
-                fallback_segments = [
-                    {
-                        "start": 0.0,
-                        "end": total_duration,
-                        "chunk_alias": None,
-                    }
-                ]
+                fallback_segments = split_without_speech(
+                    total_duration, args.chunk_length or MAX_SEGMENT_SECONDS
+                )
                 artifacts = VadArtifacts(segments=fallback_segments, chunks=artifacts.chunks)
                 segments = fallback_segments
                 used_fallback = True

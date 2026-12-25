@@ -8,6 +8,7 @@ This module handles:
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -173,7 +174,8 @@ def _find_split_time(
         split_time = candidate_idx * frame_unit
         if split_time <= start_time:
             return round(limit_time, params.precision)
-        return round(split_time, params.precision)
+        # The last frame can end just after the limit.
+        return round(min(split_time, limit_time), params.precision)
 
     return round(limit_time, params.precision)
 
@@ -262,6 +264,19 @@ def ensure_max_segment_length(
         List of segments respecting max_segment_length.
     """
     return split_segments_like_faster_whisper(list(chunk_segments), frame_probs, frame_unit, params)
+
+
+def split_without_speech(duration: float, max_segment_length: float) -> list[dict]:
+    """Cover a recording in which VAD found no speech with segments within the cap."""
+    count = max(1, math.ceil(duration / max_segment_length))
+    return [
+        {
+            "start": index * max_segment_length,
+            "end": min((index + 1) * max_segment_length, duration),
+            "chunk_alias": None,
+        }
+        for index in range(count)
+    ]
 
 
 # ---------------------------------------------------------------------------

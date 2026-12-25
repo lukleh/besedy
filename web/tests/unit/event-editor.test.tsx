@@ -95,6 +95,36 @@ describe("EventEditor", () => {
     await screen.findByText("recording-of-page-2");
   });
 
+  it("opens a page again that was empty before", async () => {
+    await openEditor({ released: false, releaseNotifies: false });
+    const respond = vi.mocked(fetchJson).getMockImplementation()!;
+    let total = 26;
+    vi.mocked(fetchJson).mockImplementation(async (url, init) => {
+      if (!String(url).includes("unassigned")) return respond(url, init);
+      const page = Number(new URL(String(url), "https://x.test").searchParams.get("page"));
+      const totalPages = Math.ceil(total / 25);
+      return {
+        entries: page > totalPages ? [] : [{ audioHash: `recording-of-page-${page}` }],
+        pagination: { page, limit: 25, total, totalPages },
+      };
+    });
+    await screen.findByText("recording-of-page-1");
+    click("Next");
+    await screen.findByText("recording-of-page-2");
+
+    // Another change to the event refreshes the list, now one page long.
+    total = 25;
+    click("Release");
+    await screen.findByText("recording-of-page-1");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Next" })).toBeNull());
+
+    total = 26;
+    await waitFor(() => expect(screen.getByRole("button", { name: "Release" })).toBeEnabled());
+    click("Release");
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+    await screen.findByText("recording-of-page-2");
+  });
+
   it("asks before the first release and says it was released", async () => {
     await openEditor({ released: false, releaseNotifies: true });
 

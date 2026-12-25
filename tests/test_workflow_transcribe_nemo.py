@@ -17,6 +17,7 @@ import importlib.util
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 import yaml
 
@@ -243,3 +244,25 @@ class TestChunkingDefaults:
             (65.0, 95.0),
             (95.0, 100.0),
         ]
+
+    def test_a_silence_across_the_limit_does_not_stretch_a_piece_past_30_seconds(self):
+        segments = self._load_segments_module()
+        silence = np.zeros(4000, dtype=np.float32)
+
+        pieces = segments.ensure_max_segment_length(
+            [{"start": 0.01, "end": 60.0}], silence, 0.02, segments.ChunkingParams()
+        )
+
+        assert max(piece["end"] - piece["start"] for piece in pieces) <= 30.0 + 1e-6
+
+    def test_a_recording_without_detected_speech_is_split_too(self):
+        segments = self._load_segments_module()
+
+        pieces = segments.split_without_speech(70.5, 30.0)
+
+        assert [(piece["start"], piece["end"]) for piece in pieces] == [
+            (0.0, 30.0),
+            (30.0, 60.0),
+            (60.0, 70.5),
+        ]
+        assert len(segments.split_without_speech(0.0, 30.0)) == 1
