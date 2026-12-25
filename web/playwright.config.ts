@@ -81,8 +81,8 @@ export default defineConfig({
    * (.github/workflows/e2e-nightly.yml); the tablet only runs by hand.
    *
    * "iPhone 14" is Playwright's WebKit with an iPhone's screen and touch, not
-   * iOS itself, so the lock screen and background audio still need a real
-   * phone. Firefox is not covered.
+   * iOS itself; `just device-check` covers Safari in the iOS Simulator. The lock
+   * screen and background audio still need a real phone. Firefox is not covered.
    */
   projects: [
     {

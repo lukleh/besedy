@@ -132,7 +132,8 @@ Search in the test stack is answered by its `rag-mock` service
 (`web/tests/e2e/rag-mock/`), never by the shared ColBERT container.
 
 From the repository root: `just mcp-smoke` (isolated copy of the test stack),
-`just test-down` (stop, keep data), `just test-down-clean` (also delete volumes).
+`just device-check` (Android emulator and iOS Simulator on a Mac, by hand before
+a deploy that touches playback or menus; see `web/TESTING.md`), `just test-down` (stop, keep data), `just test-down-clean` (also delete volumes).
 Test output goes to `~/.local/state/lukleh/besedy/web/test-output/<timestamp>/`
 by default.
 

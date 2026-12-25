@@ -1088,6 +1088,10 @@ test-ready:
 
     echo "Test environment ready"
 
+# Check touch and offline playback on an Android emulator and an iOS Simulator (web/TESTING.md).
+device-check *args:
+    cd web && npx playwright test --config=playwright.devices.config.ts {{ args }}
+
 # Rebuild this checkout and run the authenticated MCP v2 smoke test.
 mcp-smoke:
     #!/usr/bin/env bash
