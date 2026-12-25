@@ -449,8 +449,9 @@ def register_parser(
 Finds catalog entries whose source files no longer exist (moved, deleted, or
 unmounted). Can also delete their staged audio, transcripts, and subtitle files.
 Entries whose audio still exists under a path in the catalog's _duplicates CSV
-(where `catalog add` lists a moved file) are kept and reported, and so are
-entries whose listed path is in a folder that is missing, unless --force is given.
+are kept and reported, and so are entries whose listed path is in a folder that
+is missing, unless --force is given. If files were moved, run `catalog add` with
+the folder they are in now first: it writes their new path to the catalog.
 
 Example:
   catalog clean                           # Dry-run: show what would be deleted
@@ -620,7 +621,8 @@ def _clean_missing_entries(
     if duplicates and output_format == "text":
         print(
             f"Kept: {len(duplicates)} entries whose Full Path is missing, "
-            "but whose audio exists under another path:"
+            "but whose audio exists under another path (`just catalog add <its folder>` "
+            "updates the catalog):"
         )
         for audio_hash, path in duplicates.items():
             print(f"  {audio_hash[:12]}...  {path}")

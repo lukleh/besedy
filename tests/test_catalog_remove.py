@@ -9,6 +9,7 @@ import pytest
 
 from besedy.cli.catalog import build_parser
 from besedy.lib.catalog import remover
+from besedy.lib.catalog.manager import load_csv
 
 KEEP = "a" * 64
 GONE = "b" * 64
@@ -201,6 +202,19 @@ def test_plan_removes_an_aac_copy_the_manifest_did_not_record(layout: Layout) ->
     plan = _plan(layout, GONE, delete_source=True)
 
     assert plan.archived_files == [layout.archived[GONE], layout.archived_aac[GONE]]
+
+
+def test_plan_keeps_a_source_that_another_recording_names_too(layout: Layout) -> None:
+    """The name was used again: the old recording's row still points at the new file."""
+    columns, rows = load_csv(layout.catalog_csv, encoding="utf-8")
+    for row in rows:
+        row["Full Path"] = str(layout.sources[KEEP])
+    _write_csv(layout.catalog_csv, columns, rows)
+
+    plan = _plan(layout, GONE, delete_source=True)
+
+    assert plan.source_files == []
+    assert plan.shared_source_files == [layout.sources[KEEP]]
 
 
 def test_plan_without_delete_source_keeps_the_original(layout: Layout) -> None:

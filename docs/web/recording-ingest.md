@@ -482,7 +482,7 @@ The two removal paths are
   `_loudness_archived`, `_duplicates` and `_joined` generations, where joined
   rows match on `Output Hash` so a join that used the hash as a source part
   keeps its provenance; deletes the
-  source file + `.audiohash` unless another catalog references that same path,
+  source file + `.audiohash` unless another recording or catalog references that same path,
   the staged WAV and the archived audio unless another catalog's manifest lists
   that same file, every
   selected catalog's `transcripts_<TS>/<backend>/<model>/<hash>/` and

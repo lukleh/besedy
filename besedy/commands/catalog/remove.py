@@ -107,7 +107,7 @@ def _format_plan(plan: RemovalPlan, *, executed: RemovalResult | None) -> str:
         lines.append("  shared hash artifacts retained; hash is still referenced by:")
         lines.extend(f"    {path}" for path in plan.shared_catalog_refs)
     if plan.shared_source_files:
-        lines.append("  source files retained because another catalog uses them:")
+        lines.append("  source files retained because another recording or catalog uses them:")
         lines.extend(f"    {path}" for path in plan.shared_source_files)
     if plan.shared_derived_files:
         lines.append("  staged/archived files retained because another catalog lists them:")

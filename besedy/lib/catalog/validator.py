@@ -494,6 +494,7 @@ def format_validation_report(result: ValidationResult, verbose: bool = False) ->
     if result.missing_original_hashes:
         issues_found = True
         lines.append(f"\n⚠️  Missing source audio ({len(result.missing_original_hashes)}):")
+        lines.append("    If the files were moved: just catalog add <new folder>  # Updates their paths")
         if verbose:
             for h, path in result.missing_original_hashes[:10]:
                 lines.append(f"    - {h}  {path}")

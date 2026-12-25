@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 from collections import defaultdict
+from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,6 +45,7 @@ def add_files_to_catalog(
     hash_to_original_path: dict[str, str],
     *,
     existing_duplicate_paths: set[str] | None = None,
+    missing_source_hashes: Collection[str] = (),
     ffprobe_binary: str = "ffprobe",
     ffprobe_timeout: int = 30,
     skip_enrich: bool = False,
@@ -59,6 +61,8 @@ def add_files_to_catalog(
         existing_hashes: Set of hashes already in the catalog.
         hash_to_original_path: Mapping of hash to original file path (for duplicates CSV).
         existing_duplicate_paths: Set of paths already in duplicates CSV (to skip re-processing).
+        missing_source_hashes: Hashes whose cataloged file is gone. Every file found with
+            one is returned as a duplicate, listed before or not: it may be the moved source.
         ffprobe_binary: Path to ffprobe binary.
         ffprobe_timeout: Timeout for ffprobe calls.
         skip_enrich: If True, skip ffprobe metadata enrichment.
@@ -120,7 +124,10 @@ def add_files_to_catalog(
                     original_path = hash_to_original_path.get(hash_value, "")
                     if record_path != original_path:
                         # Skip if already in duplicates CSV
-                        if record_path not in existing_duplicate_paths:
+                        if (
+                            record_path not in existing_duplicate_paths
+                            or hash_value in missing_source_hashes
+                        ):
                             duplicate_records.append(record)
                     # else: same file already in catalog, skip
                     progress.advance(task)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import sys
+from collections import Counter
 from pathlib import Path
 
 from besedy.commands.catalog.file_processing import (
@@ -19,7 +20,9 @@ from besedy.core.symlinks import (
     validate_symlink_can_be_created,
 )
 from besedy.lib.catalog.manager import (
+    FileRecord,
     append_csv,
+    build_record_for_file,
     check_ffmpeg,
     check_ffprobe,
     collect_input_files,
@@ -30,6 +33,7 @@ from besedy.lib.catalog.manager import (
     require_catalog_schema,
     require_csv_columns,
     resolve_hash_column,
+    write_merged_csv,
 )
 from besedy.lib.data.atomic_io import atomic_path, rewrite_lock
 
@@ -45,10 +49,15 @@ def register_parser(
         description="""\
 Scans for new files and appends them to the catalog without re-processing
 existing entries. Skips files whose hash already exists in the catalog.
+When the cataloged file is gone and one of the scanned files has the same audio,
+the file was moved and its new path is written to the catalog. If the old folder
+and its Scan Root are missing or empty, the drive may only be unmounted, so such
+paths are updated only with --moved.
 
 Example:
   catalog add /mnt/new_recordings --csv audio_catalog.csv
   catalog add  # Re-scans Scan Root directories from existing catalog
+  catalog add /mnt/new_disk/recordings --moved  # The whole folder moved there
 """,
         formatter_class=formatter_class,
     )
@@ -101,12 +110,117 @@ Example:
         help="Show what would be added without updating the catalog or duplicates CSV.",
     )
     parser.add_argument(
+        "--moved",
+        action="store_true",
+        help="Also update paths whose old folder and Scan Root are missing or empty. Use when the files were moved, not just unmounted.",
+    )
+    parser.add_argument(
         "--no-symlink",
         action="store_true",
         help="Do not create or update any symlinks (duplicates report).",
     )
     parser.set_defaults(func=handle_add)
     return parser
+
+
+# What changes in a catalog row when its source file moves. The metadata tags and
+# `added_at` stay as they are.
+_SOURCE_FILE_COLUMNS = ("Filename", "Size (bytes)", "Size (human)", "Full Path", "Scan Root")
+
+
+def _source_is_gone(path: Path, audio_hash: str, *, shared: bool) -> bool:
+    """Whether a recording's cataloged file is missing or holds another recording now.
+
+    A file is only read when the catalog names it more than once, since at most one of
+    the entries is right.
+    """
+    if not path.exists():
+        return True
+    record = build_record_for_file(path)[0] if shared else None
+    return record is not None and record.hash != audio_hash
+
+
+def _find_moved_sources(
+    candidates: list[FileRecord], listed_duplicates: dict[str, str]
+) -> dict[str, FileRecord]:
+    """The file that replaces each missing source, by hash.
+
+    With several copies, the file that moved is the one that was not listed as a
+    duplicate before, or else (this is a second run, with --moved) the one listed
+    last. ``listed_duplicates`` maps each listed path to its ``added_at``.
+    """
+    moved: dict[str, FileRecord] = {}
+    by_path = sorted(candidates, key=lambda r: str(r.full_path))
+    for record in sorted(
+        by_path, key=lambda r: listed_duplicates.get(str(r.full_path), "~"), reverse=True
+    ):
+        moved.setdefault(record.hash, record)
+    return moved
+
+
+def _source_folders(row: dict[str, str]) -> list[Path]:
+    """The folder a source was in and its Scan Root, which may be the file itself."""
+    scan_root = (row.get("Scan Root") or "").strip()
+    folder = Path(row["Full Path"].strip()).parent
+    return [folder, Path(scan_root)] if scan_root else [folder]
+
+
+def _has_files(folder: Path) -> bool:
+    """False for a missing or empty folder, which may be where a drive is mounted."""
+    try:
+        return any(folder.iterdir())
+    except OSError:
+        return False
+
+
+def _folders_no_longer_scanned(
+    rows: list[dict[str, str]], moved: dict[str, FileRecord], new_records: list[FileRecord]
+) -> list[str]:
+    """The Scan Roots that lost their last recording: `add` without a folder skips them."""
+    left: set[str] = set()
+    scanned = {record.scan_root for record in [*moved.values(), *new_records]}
+    for row in rows:
+        scan_root = (row.get("Scan Root") or "").strip()
+        (left if (row.get("Hash") or "").strip() in moved else scanned).add(scan_root)
+    return sorted(
+        folder
+        for folder in left
+        if folder
+        and Path(folder).is_dir()
+        and not any(Path(folder).is_relative_to(root) for root in scanned if root)
+    )
+
+
+def _update_source_paths(csv_path: Path, moved: dict[str, FileRecord], *, encoding: str) -> None:
+    with rewrite_lock(csv_path):
+        columns, rows = load_csv(csv_path, encoding=encoding)
+        for row in rows:
+            record = moved.get((row.get("Hash") or "").strip())
+            if record is not None:
+                row.update(file_record_to_row(record, _SOURCE_FILE_COLUMNS))
+        write_merged_csv(csv_path, rows, columns=columns, encoding=encoding)
+
+
+def _update_duplicates_of_sources(
+    duplicates_csv: Path,
+    moved: dict[str, FileRecord],
+    new_records: list[FileRecord],
+    *,
+    encoding: str,
+) -> None:
+    """Stop listing files that are sources now, and name the moved ones as the originals."""
+    sources = {str(record.full_path) for record in [*moved.values(), *new_records]}
+    with rewrite_lock(duplicates_csv):
+        columns, rows = load_csv(duplicates_csv, encoding=encoding)
+        kept: list[dict[str, str]] = []
+        for row in rows:
+            if (row.get("Duplicate Path") or "").strip() in sources:
+                continue
+            record = moved.get((row.get("Hash") or "").strip())
+            if record is not None:
+                row["Original Path"] = str(record.full_path)
+            kept.append(row)
+        write_merged_csv(duplicates_csv, kept, columns=columns, encoding=encoding)
 
 
 def handle_add(args: argparse.Namespace) -> int:
@@ -149,6 +263,7 @@ def handle_add(args: argparse.Namespace) -> int:
     # Extract existing hashes and paths
     existing_hashes: set[str] = set()
     hash_to_original_path: dict[str, str] = {}
+    source_rows: dict[str, dict[str, str]] = {}
     for row in existing_rows:
         value = (row.get(hash_column, "") or "").strip()
         if value:
@@ -156,6 +271,7 @@ def handle_add(args: argparse.Namespace) -> int:
             full_path = (row.get("Full Path", "") or "").strip()
             if full_path and value not in hash_to_original_path:
                 hash_to_original_path[value] = full_path
+                source_rows[value] = row
 
     # Load existing duplicates CSV to skip already-known duplicates
     existing_duplicate_paths: set[str] = set()
@@ -175,6 +291,14 @@ def handle_add(args: argparse.Namespace) -> int:
         except (OSError, ValueError, csv.Error) as exc:
             print(f"Error reading {duplicates_csv_path}: {exc}", file=sys.stderr)
             return 1
+
+    # The path of a source may also be the source of another recording, or a listed copy.
+    named = Counter([*hash_to_original_path.values(), *existing_duplicate_paths])
+    missing_sources = {
+        value: source_rows[value]
+        for value, path in hash_to_original_path.items()
+        if _source_is_gone(Path(path), value, shared=named[path] > 1)
+    }
 
     # Auto-detect paths if not provided: use unique Scan Root values from catalog
     if not args.paths:
@@ -232,6 +356,11 @@ def handle_add(args: argparse.Namespace) -> int:
         )
         return 1
 
+    listed_duplicates = {
+        (row.get("Duplicate Path") or "").strip(): (row.get("added_at") or "").strip()
+        for row in existing_duplicate_rows
+    }
+
     # Process each scan root separately to assign correct Scan Root values
     all_new_records: list = []
     all_duplicate_records: list = []
@@ -257,6 +386,7 @@ def handle_add(args: argparse.Namespace) -> int:
             existing_hashes=existing_hashes,
             hash_to_original_path=hash_to_original_path,
             existing_duplicate_paths=existing_duplicate_paths,
+            missing_source_hashes=missing_sources.keys(),
             ffprobe_binary=args.ffprobe_binary,
             ffprobe_timeout=args.ffprobe_timeout,
             skip_enrich=args.skip_enrich,
@@ -283,6 +413,41 @@ def handle_add(args: argparse.Namespace) -> int:
         print("No files discovered to add.")
         return 0
 
+    # Files renumbered, or a name used again, since the last run: a path where this run
+    # found another recording is no source either.
+    found_at = {str(r.full_path): r.hash for r in [*all_new_records, *all_duplicate_records]}
+    for row in existing_rows:
+        value = (row.get(hash_column) or "").strip()
+        if found_at.get((row.get("Full Path") or "").strip(), value) != value:
+            missing_sources.setdefault(value, row)
+
+    # Files found for a missing source: one becomes the source again, the others
+    # stay duplicates.
+    found_sources = _find_moved_sources(
+        [record for record in all_duplicate_records if record.hash in missing_sources],
+        listed_duplicates,
+    )
+    moved: dict[str, FileRecord] = {}
+    not_updated: list[str] = []
+    for hash_value, record in found_sources.items():
+        row = missing_sources[hash_value]
+        folders = _source_folders(row)
+        if args.moved or any(_has_files(folder) for folder in folders):
+            # Stay with the Scan Root, which may be wider than the path of this run.
+            scan_root = (row.get("Scan Root") or "").strip()
+            if scan_root and record.full_path.is_relative_to(scan_root):
+                record.scan_root = scan_root
+            moved[hash_value] = record
+            hash_to_original_path[hash_value] = str(record.full_path)
+        else:
+            not_updated.append(str(folders[0]))
+    known_paths = {*listed_duplicates, *(str(record.full_path) for record in moved.values())}
+    unlisted_duplicates: dict[str, FileRecord] = {}
+    for record in all_duplicate_records:
+        if str(record.full_path) not in known_paths:
+            unlisted_duplicates.setdefault(str(record.full_path), record)
+    all_duplicate_records = list(unlisted_duplicates.values())
+
     # Create combined result for rest of function
     result = AddFilesResult(
         new_records=all_new_records,
@@ -302,6 +467,21 @@ def handle_add(args: argparse.Namespace) -> int:
     if result.new_records and not args.dry_run:
         rows_to_append = [file_record_to_row(record, columns) for record in result.new_records]
         append_csv(catalog_path, rows_to_append, columns=columns, encoding=args.encoding)
+
+    if moved and not args.dry_run:
+        # `catalog archive` reads the source paths from the loudness catalog.
+        for csv_path in (
+            catalog_path,
+            catalog_path.with_name(f"{catalog_path.stem}_loudness.csv"),
+        ):
+            if csv_path.is_file():
+                _update_source_paths(csv_path, moved, encoding=args.encoding)
+
+    new_paths_listed = any(str(r.full_path) in listed_duplicates for r in result.new_records)
+    if (moved or new_paths_listed) and not args.dry_run and duplicates_csv_path.is_file():
+        _update_duplicates_of_sources(
+            duplicates_csv_path, moved, result.new_records, encoding=args.encoding
+        )
 
     # Write duplicates CSV (merge existing + new)
     dup_count = 0
@@ -383,6 +563,32 @@ def handle_add(args: argparse.Namespace) -> int:
         print("Added:")
         for record in result.new_records:
             print(f"  {record.hash[:16]}... -> {record.full_path}")
+
+    if moved:
+        print("Paths to update:" if args.dry_run else "Paths updated:")
+        for hash_value, record in moved.items():
+            old_path = missing_sources[hash_value]["Full Path"]
+            print(f"  {hash_value[:16]}... {old_path} -> {record.full_path}")
+        for folder in _folders_no_longer_scanned(existing_rows, moved, result.new_records):
+            print(f"  `catalog add` without a folder no longer scans {folder}")
+    if not_updated:
+        print(
+            f"Paths not updated: {len(not_updated)}. The files were found at another path, but "
+            "their old folder is missing or empty, so its drive may only be unmounted. "
+            "If the files were moved, run this again with --moved."
+        )
+        for folder in sorted(set(not_updated)):
+            print(f"  {folder} ({not_updated.count(folder)})")
+    # `check` reports a path that does not exist, but cannot see this.
+    replaced = [
+        (hash_value, row["Full Path"])
+        for hash_value, row in missing_sources.items()
+        if hash_value not in found_sources and Path(row["Full Path"]).exists()
+    ]
+    if replaced:
+        print("File not found, and its path holds another recording now:")
+        for hash_value, path in replaced:
+            print(f"  {hash_value[:16]}... {path}")
 
     if result.duplicate_records:
         print(f"Duplicates: {len(result.duplicate_records)}")

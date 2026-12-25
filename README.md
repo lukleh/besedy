@@ -244,12 +244,12 @@ alignment model for the detected language. See
 
 | Command | Description |
 |---------|-------------|
-| `catalog add [dir]` | Add new files to existing catalog (auto-detects from Scan Root if dir omitted) |
+| `catalog add [dir]` | Add new files to existing catalog and update the paths of moved ones (auto-detects from Scan Root if dir omitted) |
 | `catalog run-pipeline` | Process pending catalog entries through audio preparation, transcription, indexing, and derived outputs |
 | `catalog create <dir>` | Bootstrap a catalog by scanning a directory and computing hashes and metadata |
 | `catalog merge <a> <b>` | Merge two catalog CSVs |
 | `catalog clean` | Remove entries for missing source files and derivatives; keeps recordings whose audio exists under a path in the duplicates report |
-| `catalog check` | Verify pipeline integrity |
+| `catalog check` | Verify pipeline integrity, including the playback files |
 | `catalog loudness` | Run the loudness-analysis pipeline step directly for diagnosis or recovery |
 | `catalog stage-audio` | Run the 16 kHz mono staging step directly for diagnosis or recovery |
 | `catalog transcribe` | Run configured transcription workflows directly |

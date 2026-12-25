@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,6 +29,7 @@ from besedy.core.paths import (
     resolve_catalogs_root,
     resolve_transcripts_parent,
 )
+from besedy.lib.catalog.manager import check_ffprobe
 from besedy.lib.data.encoding import load_json_utf8
 
 # Default tolerance in seconds for duration comparisons
@@ -55,6 +57,14 @@ class DurationRecord:
     path_original: Path | None = None
     path_staged: Path | None = None
     path_archived: Path | None = None
+
+
+# Audio files compared per recording: report name -> (path field, duration field)
+_AUDIO_SOURCES = {
+    "Original audio": ("path_original", "audio_original"),
+    "Staged WAV": ("path_staged", "audio_staged"),
+    "Archived audio": ("path_archived", "audio_archived"),
+}
 
 
 def parse_duration_hhmmss(duration_str: str | None) -> float | None:
@@ -255,6 +265,7 @@ def register_parser(
         description="""\
 Compares durations from: catalog CSV, staged audio files, and transcript metadata.
 Mismatches may indicate truncated files, encoding errors, or incomplete transcription.
+Audio files that are missing or cannot be read are reported and fail the check too.
 
 Example:
   catalog check-durations --tolerance 5.0     # Allow 5 second difference
@@ -423,57 +434,59 @@ def handle_check_durations(args: argparse.Namespace) -> int:
             console.print("  [yellow]N/A[/yellow] Archived CSV:     not found")
 
     # Probe audio files (unless skipped)
+    if not skip_audio_probe and not check_ffprobe(ffprobe):
+        print(
+            f"ffprobe not found at '{ffprobe}'. Install ffmpeg or rerun with --skip-audio-probe.",
+            file=sys.stderr,
+        )
+        return 1
+    unreadable: list[tuple[str, str, Path, str]] = []  # (audio_hash, source, path, problem)
     if not skip_audio_probe:
-        # Collect files to probe
-        files_to_probe: list[tuple[str, str, Path]] = []  # (audio_hash, attr, path)
-
+        files_to_probe: list[tuple[str, str, Path]] = []  # (audio_hash, source, path)
         for audio_hash, record in records.items():
-            if record.path_original and record.path_original.exists():
-                files_to_probe.append((audio_hash, "audio_original", record.path_original))
-            if record.path_staged and record.path_staged.exists():
-                files_to_probe.append((audio_hash, "audio_staged", record.path_staged))
-            if record.path_archived and record.path_archived.exists():
-                files_to_probe.append((audio_hash, "audio_archived", record.path_archived))
+            for source, (path_attr, _) in _AUDIO_SOURCES.items():
+                path = getattr(record, path_attr)
+                if path is None:
+                    continue
+                if path.is_file():
+                    files_to_probe.append((audio_hash, source, path))
+                else:
+                    unreadable.append((audio_hash, source, path, "file missing"))
 
-        if files_to_probe and output_format == "text":
+        if output_format == "text":
             console.print(f"\nProbing {len(files_to_probe)} audio files...")
 
-            with Progress(
-                SpinnerColumn(),
-                TextColumn("[progress.description]{task.description}"),
-                BarColumn(),
-                TaskProgressColumn(),
-                TimeElapsedColumn(),
-                console=console,
-            ) as progress:
-                task = progress.add_task("Probing audio durations", total=len(files_to_probe))
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            TaskProgressColumn(),
+            TimeElapsedColumn(),
+            console=console,
+            disable=output_format != "text",
+        ) as progress:
+            task = progress.add_task("Probing audio durations", total=len(files_to_probe))
+            with ThreadPoolExecutor(max_workers=8) as executor:
+                futures = {
+                    executor.submit(probe_audio_duration, item[2], ffprobe): item
+                    for item in files_to_probe
+                }
+                for future in as_completed(futures):
+                    audio_hash, source, path = futures[future]
+                    duration = future.result()
+                    if duration is None:
+                        unreadable.append((audio_hash, source, path, "no readable audio"))
+                    setattr(records[audio_hash], _AUDIO_SOURCES[source][1], duration)
+                    progress.advance(task)
 
-                def probe_one(item: tuple[str, str, Path]) -> tuple[str, str, float | None]:
-                    audio_hash, attr, path = item
-                    duration = probe_audio_duration(path, ffprobe)
-                    return (audio_hash, attr, duration)
-
-                with ThreadPoolExecutor(max_workers=8) as executor:
-                    futures = {executor.submit(probe_one, item): item for item in files_to_probe}
-
-                    for future in as_completed(futures):
-                        audio_hash, attr, duration = future.result()
-                        if audio_hash in records:
-                            setattr(records[audio_hash], attr, duration)
-                        progress.advance(task)
-
-            # Count probed files by type
-            original_count = sum(1 for r in records.values() if r.audio_original is not None)
-            staged_count = sum(1 for r in records.values() if r.audio_staged is not None)
-            archived_count = sum(1 for r in records.values() if r.audio_archived is not None)
-
-            source_counts["Original audio"] = original_count
-            source_counts["Staged WAV"] = staged_count
-            source_counts["Archived audio"] = archived_count
-
-            console.print(f"  [green]OK[/green] Original audio:   {original_count} files probed")
-            console.print(f"  [green]OK[/green] Staged WAV:       {staged_count} files probed")
-            console.print(f"  [green]OK[/green] Archived audio:   {archived_count} files probed")
+        for source, (_, duration_attr) in _AUDIO_SOURCES.items():
+            probed = sum(getattr(r, duration_attr) is not None for r in records.values())
+            source_counts[source] = probed
+            failed = sum(item[1] == source for item in unreadable)
+            if output_format == "text":
+                status = f"[red]{failed} not readable[/red]" if failed else "[green]OK[/green]"
+                console.print(f"  {status} {source + ':':<17} {probed} files probed")
+        unreadable.sort(key=lambda item: (item[1], str(item[2])))
     else:
         if output_format == "text":
             console.print("\n  [dim]Audio probing skipped (--skip-audio-probe)[/dim]")
@@ -535,10 +548,15 @@ def handle_check_durations(args: argparse.Namespace) -> int:
                 }
                 for audio_hash, record, diff in issues
             ],
+            "unreadable_count": len(unreadable),
+            "unreadable": [
+                {"hash": audio_hash, "source": source, "path": str(path), "problem": problem}
+                for audio_hash, source, path, problem in unreadable
+            ],
         }
         print_json_result(
             name="check-durations",
-            status="error" if issues else "success",
+            status="error" if issues or unreadable else "success",
             result=result,
         )
     else:
@@ -582,11 +600,25 @@ def handle_check_durations(args: argparse.Namespace) -> int:
                 console.print(f"\n[dim]... and {len(issues) - 20} more issues[/dim]")
 
             console.print("\n[yellow]Run with --verbose to see all details[/yellow]")
-        else:
+        elif not unreadable:
             console.print(
                 f"[green bold]All {len(records)} files have consistent durations[/green bold] "
                 f"(tolerance: {tolerance}s)"
             )
+
+        if unreadable:
+            console.print(
+                f"[red bold]{len(unreadable)} audio files could not be checked[/red bold]"
+            )
+            for audio_hash, source, path, problem in unreadable[:20]:
+                console.print(
+                    f"  {audio_hash[:8]}  {source}: {path} ({problem})",
+                    markup=False,
+                    highlight=False,
+                    soft_wrap=True,
+                )
+            if len(unreadable) > 20:
+                console.print(f"  ... and {len(unreadable) - 20} more (--format json)")
 
         if verbose and not issues:
             # Show summary table for verbose mode
@@ -612,4 +644,4 @@ def handle_check_durations(args: argparse.Namespace) -> int:
             if len(records) > 50:
                 console.print(f"\n[dim]... showing first 50 of {len(records)} files[/dim]")
 
-    return 1 if issues else 0
+    return 1 if issues or unreadable else 0
