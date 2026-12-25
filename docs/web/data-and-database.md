@@ -75,8 +75,8 @@ reconciliation succeeds, without rebuilding the projection or advancing that
 last-success timestamp.
 
 Every reconciliation also removes orphaned event-recording assignments and
-repairs events that lost their primary recording, even when all source bytes
-are unchanged. A cleanup failure returns an error while preserving the committed
+repairs released events that lost their primary recording, even when all source
+bytes are unchanged. A cleanup failure returns an error while preserving the committed
 source fingerprints; the next normal reconciliation retries cleanup without
 requiring `--force` or another CSV change.
 

@@ -1970,6 +1970,7 @@
       "restore": {
         "title": "Obnovit přístup",
         "description": "Obnovit přístup {level} pro {name}?",
+        "extras": "Vrátí se i tato dodatečná oprávnění:",
         "confirm": "Obnovit přístup"
       },
       "removePending": {

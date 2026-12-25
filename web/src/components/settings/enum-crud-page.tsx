@@ -37,6 +37,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { clearStoredFilters } from "@/components/catalog/catalog-list/constants";
 import { useToast } from "@/hooks/use-toast";
 import { catalogLookupsApiPath, type CatalogLookupResource } from "@/lib/catalog/lookup-paths";
 import { fetchJson } from "@/lib/api/fetch-json";
@@ -225,6 +226,8 @@ export function EnumCrudPage({
       tab: "recordings",
       [filterKey]: item.id.toString(),
     });
+    // Saved filters would narrow the list further than the row that was clicked.
+    clearStoredFilters(catalogId);
     router.push(`/catalog/${catalogId}?${params.toString()}`);
   };
 

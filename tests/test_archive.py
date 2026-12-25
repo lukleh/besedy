@@ -1131,6 +1131,19 @@ class TestArchiveAndBackfill:
         _, rows = _read_rows(loudness.with_name(f"{loudness.stem}_archived.csv"))
         assert [row["Hash"] for row in rows] == ["d" * 64]
 
+    def test_archives_past_a_row_without_a_duration_and_reports_it(
+        self, tmp_path, require_ffmpeg, monkeypatch, capsys
+    ):
+        loudness, archived = self._catalog(tmp_path, monkeypatch)
+        with loudness.open("a", encoding="utf-8") as handle:
+            handle.write(f"{'e' * 64},{tmp_path / 'media' / 'no-duration.mp3'},\n")
+
+        request = ArchiveRequest(csv=loudness, no_symlink=True, aac_copy=False)
+        assert handle_archive(request) == EXIT_ROWS_SKIPPED
+        assert "no-duration.mp3" in capsys.readouterr().err
+        _, rows = _read_rows(archived)
+        assert [row["Hash"] for row in rows] == ["d" * 64]
+
 
 class TestBackfillSafety:
     """Backfill selection, locking and manifest writes."""

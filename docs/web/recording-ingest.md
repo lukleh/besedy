@@ -132,10 +132,10 @@ The form blocks the upload while that lookup is loading, and when it fails
 (with a retry).
 
 Attaching uses the same code as the event page
-(`web/src/lib/catalog-events/attach-recordings.ts`). An event without a
-primary recording (its only recording was removed) gets the joined recording
-as its primary, so it is also the recording a post-ingest event command runs
-for. If attaching fails (for example the recording is already on another
+(`web/src/lib/catalog-events/attach-recordings.ts`). An event with no
+recordings left gets the joined recording as its primary, so it is also the
+recording a post-ingest event command runs for. If the event has other
+recordings but no primary, a curator chooses it. If attaching fails (for example the recording is already on another
 event), the row reports `event_not_created` with the reason. A chosen event
 that is deleted before the ingest finishes is not reported:
 `target_event_id` is cleared with it, so the recording then joins its batch's

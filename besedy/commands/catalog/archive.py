@@ -1527,4 +1527,4 @@ def handle_archive(
     # Existing output satisfies the row; missing sources and encoding failures
     # leave requested work incomplete even though the command itself ran.
     has_errors = any(s.reason != "output already exists" for s in skipped)
-    return EXIT_ROWS_SKIPPED if has_errors else 0
+    return EXIT_ROWS_SKIPPED if has_errors else clean_exit

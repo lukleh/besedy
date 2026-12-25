@@ -1971,6 +1971,7 @@
       "restore": {
         "title": "Restore Access",
         "description": "Restore {level} access for {name}?",
+        "extras": "These additional permissions come back too:",
         "confirm": "Restore Access"
       },
       "removePending": {

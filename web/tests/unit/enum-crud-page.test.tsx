@@ -4,6 +4,7 @@ import { Mic } from "lucide-react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EnumCrudPage } from "@/components/settings/enum-crud-page";
+import { getFilterStorageKey } from "@/components/catalog/catalog-list/constants";
 import { fetchJson } from "@/lib/api/fetch-json";
 
 vi.mock("next-intl", () => ({
@@ -92,6 +93,12 @@ describe("EnumCrudPage catalog scoping", () => {
     expect(url.pathname).toBe("/catalog/catalog-a");
     expect(url.searchParams.get("tab")).toBe("recordings");
     expect(url.searchParams.get("recorder")).toBe("7");
+    // Filters saved earlier must not narrow the clicked one, so they go first.
+    const removeItem = vi.mocked(window.localStorage.removeItem);
+    expect(removeItem).toHaveBeenCalledExactlyOnceWith(getFilterStorageKey("catalog-a"));
+    expect(removeItem.mock.invocationCallOrder[0]).toBeLessThan(
+      push.mock.invocationCallOrder[0]
+    );
   });
 
   it("sends create, update, and delete to the catalog in the path", async () => {
