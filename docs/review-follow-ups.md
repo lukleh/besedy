@@ -1,6 +1,6 @@
 # Review Follow-ups
 
-> Last updated: 2026-12-25
+> Last updated: 2026-12-26
 
 Deferred items from a full review of the code and the interface at `e0f74f4d`.
 Some come from later reviews of the pull requests that followed it. Each entry
@@ -363,7 +363,7 @@ rest are small and best fixed when the next change touches the same code.
 
 ### Deployment and recovery
 
-- **[medium]** **After a production rollback the default image tags still point to the failed release.** The rollback starts the old web and jobs images by name but does not move the `:prod` tags. A later command that creates containers from the default tags can start the failed release against the restored older database, and the next web-only build can save the failed jobs image under a good commit. The smallest fix is to move the configured tags to the chosen commit after the restore and start with the default names. The rollback docs should also say that the host ingest worker must be redeployed at the same commit. (`Justfile`, `docs/web/operations.md`)
+- **[medium]** **After a production rollback the default image tags still point to the failed release.** The rollback starts the old web and jobs images by name but does not move the `:prod` tags. A later command that creates containers from the default tags can start the failed release against the restored older database, and the next web-only build can save the failed jobs image under a good commit. The smallest fix is to move the configured tags to the chosen commit after the restore and start with the default names. Then remove the warning about the tags from the rollback docs. (`Justfile`, `docs/web/operations.md`)
 
 - **A restored database misses the permissions set on the database itself.** `just prod-restore` drops and creates the database, and a dump does not contain `GRANT … ON DATABASE`. Tables, rows and their permissions all come back, but `besedy_migrator` may then no longer create a schema or an extension. No migration does that today, so nothing fails yet. The smallest fix is to repeat the two database grants of `web/init-db-users.sh` after `createdb`. (`Justfile`, `web/init-db-users.sh`)
 

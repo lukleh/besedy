@@ -8,6 +8,9 @@ x-prefect-database-url: &prefect-database-url
 # The server version lives here and must match the prefect== pin in
 # pyproject.toml. Set PREFECT_IMAGE in the host env file only to pin a
 # different version on purpose; a copied value goes stale at the next bump.
+# A server image built from the jobs image runs as a non-root user, so it must
+# set PREFECT_UI_STATIC_DIRECTORY to a writable directory. Without it the server
+# is healthy but has no UI.
 x-prefect-image: &prefect-image
   ${PREFECT_IMAGE:-prefecthq/prefect:3.8.9-python3.13}
 
