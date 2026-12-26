@@ -23,7 +23,7 @@ dependencies = [
 
 [project.optional-dependencies]
 jobs = [
-    "prefect==3.8.7",
+    "prefect==3.8.9",
 ]
 ml = [
     # Optional host-side helpers for RAG, speaker tooling, and workflow scripts.

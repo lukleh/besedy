@@ -60,7 +60,7 @@ if [[ -z "$image" ]]; then
   echo "No prefect-server image found in the resolved compose config" >&2
   exit 1
 fi
-# prefecthq/prefect:3.8.7-python3.13 -> 3.8.7. Anything else (a digest, a
+# prefecthq/prefect:3.8.9-python3.13 -> 3.8.9. Anything else (a digest, a
 # prerelease or custom tag, `latest`) has no version we can compare.
 image_version=""
 if [[ "${image##*:}" =~ ^([0-9]+\.[0-9]+\.[0-9]+)(-python[0-9.]+)?$ ]]; then
