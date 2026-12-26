@@ -42,6 +42,8 @@ support multilingual catalogs.
 - Separate speakers with pyannote and build a search index across transcripts.
 - Browse recordings, stream audio, read transcripts, and search spoken content
   from the web app.
+- Correct transcripts in the web app, save recordings for offline listening, and
+  upload new recordings as an administrator.
 - Connect AI agents through the read-only MCP server to inspect event and
   recording metadata, retrieve bounded transcript passages, and search across
   transcripts.
@@ -70,8 +72,8 @@ recordings → catalog and prepare → transcribe and identify speakers
 The web service includes a remote, read-only
 [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server. It
 serves event and recording metadata, bounded transcript passages and transcript
-search, limited to released events and published recordings in catalogs the
-signed-in user may open. Clients need no Besedy package or checkout.
+search, limited to released events and published recordings in the deployment's
+catalog, for signed-in users with access to it. Clients need no Besedy package or checkout.
 
 Access uses the same Google sign-in and preallowed-user admission as the web
 app; no credential is pasted into the client. For the maintainer deployment:
@@ -166,15 +168,29 @@ just catalog run-pipeline
 With no path argument, `catalog add` re-scans the `Scan Root` values already in
 the catalog. Pass one or more paths to ingest a new location explicitly.
 
-`run-pipeline` is the normal entry point. The single steps (`loudness`,
-`stage-audio`, `transcribe`, `diarize`, ...) are separate commands for diagnosis,
-recovery and targeted reruns; `just catalog --help` lists them. Speaker
-detection runs only with `speakers = true` under `[pipeline]`: a host that shows
-the web app's Speakers layer needs it, or new recordings come without speakers.
+`run-pipeline` is the normal entry point. The commands you are most likely to
+need besides it:
 
-To transcribe files without a catalog, use `just transcribe-oneoff <audio>`. To
-compare and check transcripts, see
-`uv run python besedy/cli/analyze.py --help`.
+| Command | What it does |
+|---------|--------------|
+| `just catalog check` | Shows which recordings are missing audio, transcripts or speakers |
+| `just catalog clean` | Lists entries whose source files are gone; `--execute` deletes them |
+| `just catalog transcribe` | Runs only the transcription, for example with another backend |
+| `just catalog diarize` | Runs only the speaker detection |
+| `just transcribe-oneoff <audio>` | Transcribes a file without adding it to a catalog |
+| `uv run python besedy/cli/analyze.py compare` | Compares the transcripts of one recording across models |
+
+`just catalog --help` lists the rest, and `--help` after a command describes its
+options. In the pipeline, speaker detection runs only with `speakers = true` under
+`[pipeline]`: a host that shows the web app's Speakers layer needs it, or new
+recordings come without speakers.
+
+### Web app
+
+To try the web app on your own machine, follow
+[web/README.md](web/README.md#development). It runs in Docker with test users, so
+no Google account is needed. For a production host, follow
+[docs/bootstrap.md](docs/bootstrap.md).
 
 ### Transcription language
 
@@ -206,16 +222,28 @@ are heavier:
   several GB. See [Third-party models & licenses](#third-party-models--licenses)
   for the full list, licenses, and which are gated.
 
-Transcription: NeMo Canary, faster-whisper, WhisperX, Qwen3-ASR, and the
-optional remote Gemini Transcribe, which is off by default because it uploads
-the audio to Google (see
-[docs/backends.md](docs/backends.md#gemini-transcribe-remote-service)).
-Diarization: pyannote.
+### Available backends
+
+- **faster-whisper**: a fast Whisper implementation, the default for search
+- **WhisperX**: Whisper with word-level alignment
+- **NeMo Canary**: NVIDIA's multilingual model
+- **Qwen3-ASR**: Qwen's multilingual model
+- **Gemini Transcribe**: Google's remote service, off by default because it
+  uploads the audio to Google (see
+  [docs/backends.md](docs/backends.md#gemini-transcribe-remote-service))
+- **pyannote**: speaker diarization
 
 ## Documentation
 
-[docs/README.md](docs/README.md) is the index. Development conventions and
-checks are in [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
+[docs/README.md](docs/README.md) lists everything. Good places to start:
+
+- [Architecture](docs/architecture.md): how the pipeline is designed, and why
+- [Backends](docs/backends.md): GPU setup, models and tuning
+- [Bootstrap](docs/bootstrap.md) and [operations](docs/web/operations.md):
+  installing and running a production host
+- [Troubleshooting](docs/troubleshooting.md): common pipeline errors
+- [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md): development
+  conventions and checks
 
 ## License
 

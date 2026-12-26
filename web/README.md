@@ -1,6 +1,10 @@
 # Besedy Web Application
 
-Web interface for browsing and managing audio catalogs and transcripts.
+The Next.js app of [Besedy](../README.md). People browse events, listen to recordings,
+read along, search what was said, and save recordings for offline listening. People
+with the permission correct transcripts, and administrators manage access and upload
+recordings. It also
+serves the read-only MCP endpoint for AI agents.
 
 ## Prerequisites
 
