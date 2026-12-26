@@ -1,483 +1,79 @@
 # Offline Mode
 
-## Status and intent
+A person downloads events while online and can then listen and read without a
+connection. Downloads (`/downloads`) is the offline library; a downloaded event opens
+at its normal URL, in the normal page. There is no offline catalog, search or editing.
 
-This document defines the offline experience and the boundary that supports
-it. Downloads is the offline library; downloaded events use their normal event
-pages, and an already-open event keeps playing its downloaded recording when
-the connection drops. The header carries the single connectivity indicator.
-Underneath, the service worker serves audio from the chunked cache on every
-browser, as described under Current implementation (#162). #163, the
-segmented-playback design, was closed as superseded.
-
-The [current implementation](#current-implementation) section records what
-is in production today as an operational fact. The remaining sections are the
-specification the implementation is held to.
-
-The offline scope is listening and reading downloaded content. A person who
-prepared events while connected can keep listening when connectivity
-disappears and find their other downloads in Downloads. Catalog browsing needs
-a connection; it has no second local event collection, filters, or list adapter.
-
-The product promise is:
-
-1. A downloaded event remains playable when the device loses connectivity,
-   including while it is already playing.
-2. While offline, the person can find and switch among downloaded events in
-   Downloads.
-3. Each downloaded event presents the familiar event page, using local content
-   where necessary.
-
-Downloads manages local packages and opens the shared event page. Connection
-loss does not navigate away from or reload an already-open event.
-
-## Current implementation
-
-Today, offline support is a device-local Downloads library plus a local-mode
-bootstrap for the normal pages. A user downloads an event or recording while
-online. Without a connection, the service worker answers any failed
-application navigation with the cached session-free `/downloads` document at
-the requested URL, and that document renders the Downloads library or the
-normal event and recording pages from local packages. Failed navigation to
-the home or catalog list shows Downloads directly, without another network
-request or redirect. Opening a download from
-Downloads navigates to the normal event or recording URL. An already-open
-normal event or recording page keeps playing a downloaded selected recording
-after connectivity drops.
-
-The normal event and recording pages already contain the first half of the
-content-source seam. Their data queries call the API first and, when the
-request itself cannot be made, read the same shapes from a complete local
-package through `web/src/lib/offline/local-source.ts`: event detail, recording
-entry with package-derived capabilities, and the stored transcript and
-diarization. Audio prefers a complete local package even while online when it
-matches the selected source; the local source URL carries a `local=1` marker
-that the worker and server ignore, so the browser treats the switch to local
-playback as a new media resource rather than resuming a network stream that
-may have died, and the player carries position and play intent across that
-switch. Resume positions and completion flags belong to the signed-in user and
-audio hash. The session-free shell uses the download owner and queues progress
-for that account on reconnect. A one-time storage cleanup removes
-older playback entries that have no listener. A late network failure cannot
-queue an earlier position after a newer seek in the same view. Once a failed
-save is queued, later positions in that view go through the queue too, so the
-queue never sends an older position over a newer one.
-
-Its data and transport behavior are as follows.
-
-### Local data and caches
-
-The `besedy-offline` IndexedDB database currently has three stores:
-
-- `downloads` is the lightweight registry and source of truth for state,
-  progress, byte counts, selected audio URL, event/recording snapshots, and
-  download status.
-- `downloadBundles` holds the recording-entry payload and, for event downloads,
-  the complete event-detail payload the shared pages render from. Permitted
-  transcript, diarization and published artwork payloads are optional. Audio
-  is never stored here.
-- `pendingPlaybackProgress` retains local playback changes for later account
-  synchronisation.
-
-Audio is written in 2 MiB chunks to Cache Storage (`besedy-audio-v5`). A
-metadata entry records size, MIME type, chunk sizes, and completion state; the
-service worker streams valid byte ranges from complete chunks without joining a
-recording in memory. Each `206` carries at most 4 MiB (`MAX_RANGE_RESPONSE_BYTES`
-in `web/public/sw.js`) however much the request asks for, so the event log and
-network panel show runs of short responses such as `bytes 0-4194303/…` and
-`bytes 4194304-8388607/…`: Safari's media loader on iOS keeps every byte a
-service worker sends it in the GPU process and does not stop reading, so an
-uncapped `bytes=0-` for a multi-hour recording pushed that process past its
-memory limit and WebKit terminated the page. A suffix range keeps its tail; a
-request without `Range` still gets the whole body as a `200`.
-
-Each package is keyed by the current URL's `source` and `format`
-(`getAudioCacheKey` and the worker's `getCacheKey`, which must agree), with the
-defaults `archived` and `webm` dropped. Retired `listening`, `variant` and `group`
-selectors are rejected. WebKit browsers download and play the AAC-in-MP4 copy
-(`format=aac`) when `/audio/sources` lists it. WebM and AAC remain current browser
-formats; online playback follows the selected codec, while offline playback
-uses the complete local package.
-
-Audio metadata has one current schema (`schemaVersion: 1`) and a required
-per-download generation. On hydration, readable metadata outside that contract
-is discarded under the shared cache lock and its Downloads row becomes retryable.
-Retry requests current source metadata and chooses the browser's current codec;
-there is no separate historical-format upgrade flow. Unreadable storage stays
-intact and is marked retryable. Destructive migration is also skipped when Web
-Locks are unavailable, so a stale read cannot delete another tab's replacement;
-unsupported packages still become retryable. Playback progress remains separate.
-
-The remaining caches are intentionally small:
-
-- `besedy-offline-shell-v1` stores the session-free `/downloads` document.
-- `besedy-offline-static-v1` stores up to 96 content-hashed Next.js assets
-  requested by that Downloads root, plus app icons and the web manifest.
-
-Normal application HTML and API JSON are not placed in an offline cache.
-
-### Diagnosing local playback on a device
-
-A complete local recording reaches the media element one way on every browser:
-the player loads the recording URL with a `local=1` marker and the service
-worker answers Range requests from the chunked cache. The AAC copy provides
-that same transport on WebKit. No whole-recording Blob or inline audio copy
-is constructed.
-
-Select the connection or offline indicator in the player to open playback
-diagnostics. The panel shows the source
-kind the element was handed (`network` or `worker-cache`), whether a worker
-controls the page, and whether the browser reports itself online. To test a
-phone: open a downloaded recording, switch to airplane mode with Wi-Fi off too
-(iOS keeps Wi-Fi on in airplane mode if it was turned back on there before),
-play and seek, then read the event log in the same panel.
-
-### Download manager and lifecycle
-
-`web/src/lib/offline/download-manager.ts` owns downloads in the page because
-idle service workers are not reliable owners of long mobile transfers. It
-selects an audio source, writes resumable Range chunks, persists progress after
-each chunk, stores permitted transcript/diarization and artwork payloads, and
-requires a controlling service worker before reporting a cache-backed download
-complete.
-
-On hydration the manager accepts only packages that already satisfy the current
-stored shape: a complete recording-entry payload, a matching event-detail payload
-for an event download, and current artwork fields. It does not rename old
-artwork, reconstruct page data from snapshots, backfill missing payloads, or
-recover retired inline-audio formats. Unsupported packages become retryable
-Downloads rows: their identity and display snapshots remain, while their bundle
-and cached audio are discarded. Retry fetches the current metadata and downloads
-the recording again. Only packages whose payloads and audio metadata both satisfy the current
-contracts remain complete. The audio metadata cutover requires earlier saved
-recordings to be downloaded again.
-
-The same verification checks the audio metadata and every cached chunk. Missing,
-incomplete or unreadable audio becomes a retryable error; Retry resumes from the
-longest contiguous prefix that survived. Registry state alone never proves
-playability. A new download cannot become complete until the recording-entry
-request, the event-detail request for event downloads, and package validation
-succeed. The header's Downloads badge counts only verified complete packages.
-
-The database remains at version 6. No data conversion or database migration runs
-for this policy. The `pendingPlaybackProgress` store is left intact, including
-when an unsupported download is discarded, so unsynchronised listening progress
-can still reach the server. The rule applies to completed packages received from
-other tabs as well as those found at startup.
-
-One queued download runs at a time. A global Web Lock prevents queue ownership
-in two tabs, a per-download lock prevents concurrent mutation of one record,
-and a BroadcastChannel shares registry changes and abort requests. The manager
-requests persistent storage before the first download. User-paused downloads
-resume on demand; network-paused downloads resume after reconnection; a
-download interrupted by page close returns to `queued` at hydration.
-
-A third, per-recording storage lock (`besedy-audio-cache:<cache key>`) is
-shared with the service worker. The page holds it while it commits a chunk
-and its metadata, or rewrites metadata when a download resumes; network
-fetches happen outside it. Each download attempt writes a fresh `generation`
-marker into the metadata. Before the worker deletes a download it found
-damaged during playback, it takes the same lock and rechecks that the stored
-metadata is still the exact text it read when the request started, so a
-response that discovers damage after another download has already repaired
-the bytes deletes nothing. Without Web Locks the worker fails the damaged
-response but keeps the bytes; a wrong-size chunk then needs a manual remove
-and re-download.
-
-On startup and reconnect, the manager rechecks completed packages for the
-signed-in account. If the account no longer has transcript-download
-permission, it removes the stored transcript and diarization while retaining
-audio and artwork. It refreshes stored speaker permission and removes the
-overlay when that permission is revoked. It does not repair unsupported package
-formats. This best-effort revocation cannot remove data from a device
-that remains offline; temporary network or authentication failures are not
-treated as permission decisions. Signing out deletes the database and
-protected audio/shell caches.
-
-### Local-mode shell and worker
-
-`/downloads` has a session-free Next.js root layout that renders the shared
-Header and `LocalModeShell`. The shell reads the document URL after hydration
-and renders Downloads for `/downloads`, `/`, `/catalog`, and `/catalog/{id}`,
-`EventDetail` for an event URL, or `RecordingContent` for a recording URL; any
-other URL gets a non-blocking "not available offline" state. A failed catalog
-navigation keeps its requested URL and displays Downloads without attempting
-another navigation. The shared pages are imported
-statically so their chunks belong to this document. After the first completed
-download, the manager warms the document's HTML and asset graph through a
-hidden `?warm=1` frame; a normal online visit refreshes it. Navigation between
-local pages is ordinary Next.js navigation: when the data fetch fails, Next
-falls back to a full navigation, which the worker answers with this document
-again. The former `?item=<download-key>` selection, the separate
-`OfflineDownloadDetail` renderer, and the fixed offline banner have been
-removed; the header's crossed-Wi-Fi indicator links to Downloads and is the
-only connectivity cue. In the shell the Header renders after hydration, and
-while the session is unknown (offline without a session, or the client
-session request still pending) it shows neither sign-in nor the signed-out
-appearance toggles. When the connection returns, the shell requests the
-session again so the header shows the signed-in account without a full
-navigation.
-
-`web/public/sw.js` serves complete downloaded audio first, serves `/downloads`
-network-first with a cached-shell fallback, and answers other failed app
-navigations with that cached document at the requested URL, marked with the
-`x-besedy-offline` header. It cache-serves existing Downloads static assets,
-handles manifest/app-icon fallback, and leaves API requests alone. It also
-retains the web-update, push-notification, and notification-click protocols.
-
-## Target user experience
-
-### Connectivity indicator
-
-Offline state is represented by a crossed-Wi-Fi icon in the persistent app
-menubar. It is visible on desktop and mobile, has an accessible offline label,
-and is the single app-level connectivity indicator. It may open the local
-downloads view, but it must not obscure content or interrupt playback.
-The session-free local-mode bootstrap must render this same Header without a
-server session, so the indicator is also present after an offline reload or
-cold start.
-
-The existing fixed offline banner/overlay is removed. Connection loss is a
-state change, not an error dialog: a downloaded recording that is playing
-continues, and the menubar icon tells the person why network-only actions are
-unavailable.
-
-### Finding and switching downloaded events
-
-Downloads is the offline library and management surface. It lists all local
-downloads, progress, storage usage, retry, and remove actions. Selecting an
-event opens its normal event route and shared event-page presentation. There
-is no offline catalog list or separate offline event-detail renderer.
-
-If a catalog navigation fails, the local shell shows Downloads directly. An
-already-open online catalog page may retain its loaded results, but offline
-support does not reconstruct catalog results from downloads or promise further
-catalog browsing.
-
-### Event-page parity
-
-An event opened from local data has the same information hierarchy and core
-components as the normal event page. The page is clearly allowed to adapt
-actions whose data or authority cannot exist offline: server-only edits,
-search, fresh permission checks, and recordings that were not downloaded are
-not offered as working offline actions. This is capability adaptation, not a
-second offline-specific page.
-
-The transcript is part of that parity. The shared transcript component renders
-the locally retained default transcript exactly as it does online: the same
-segments, timestamps, speaker labels when diarization is stored, and
-click-to-seek into the player. Only actions that need the server, such as
-transcript search or re-fetching another transcript, are omitted. There is no
-separate offline transcript renderer and no reduced offline transcript mode.
-
-If a normal event page is already open when connectivity disappears, playback
-of a downloaded selected recording continues. If playback starts after the
-transition, the player resolves a complete local playable asset before
-attempting the network. The asset can use any supported, versioned media
-transport; the page and visible player do not depend on its storage format.
-The same rule applies whether the person arrived from the normal list or
-Downloads.
-
-## Change inventory
-
-The following tables are the implementation scope for this target design. They
-separate visible product changes from the supporting work so a future delivery
-can be divided into reviewable slices without reintroducing a separate offline
-application.
-
-### Affected UI elements
-
-| Element | Visual change | Behavioral change |
-| --- | --- | --- |
-| Persistent app menubar/header | Add a crossed-Wi-Fi icon while offline on both desktop and mobile; provide an accessible label. Render the same Header in the session-free local bootstrap. | Becomes the single app-level connectivity indicator and an optional entry point to local downloads. It never blocks the page or playback, including after an offline reload or cold start. |
-| Fixed offline banner/overlay | Remove it entirely. | Remove its redirect-style “view downloads” recovery path; connection loss is communicated by the menubar icon instead. |
-| Downloads entry and library | Retain the Downloads entry; present it as a library/management surface, not as a replacement app. | Continue to list all packages and provide progress, retry, remove, and storage management. Opening an event delegates to the shared event page. |
-| Event cards (desktop and mobile) | Show the same downloaded marker, artwork, title, and playback affordances at every breakpoint. | Determine the marker from the durable completed package identity while browsing online. |
-| Normal event list | Keep catalog browsing online. | A failed catalog navigation shows Downloads; do not build a local catalog collection or list adapter. |
-| Normal event page | Preserve its information hierarchy and core components for local events; do not use a visually reduced offline page. | Resolve through the local source when necessary and adapt or omit only actions that require server data or a non-downloaded recording. |
-| Audio player | Keep the usual player controls and optionally identify local availability without introducing a new visible player. | Continue active playback across connection loss and start, seek, and resume a complete downloaded recording without exposing local storage details to the UI. |
-| Transcript panel | Render the shared transcript component unchanged; no reduced offline mode. | Display the locally retained permitted default transcript with the same timestamps, speaker labels, and click-to-seek as online; omit only server-backed actions such as transcript search. |
-| Event artwork | Use the same published artwork placement, styling, and no-artwork fallback as the normal event page. | Resolve published artwork from the local package when offline; an event with no published artwork remains downloadable. |
-| Current `OfflineDownloadDetail` | Retire the separate reduced detail frame, badges, and bespoke layout after migration. | Replace it with navigation to the shared event page; it no longer owns playback or transcript rendering. |
-| Offline-unavailable state | Provide a clear, non-blocking empty/unavailable state for events without a completed package. | Do not expose a false play action or attempt a server-only page when no local source can satisfy it. |
-
-### Non-UI elements
-
-| Element | Required change |
-| --- | --- |
-| Shared event-page models | Define source-neutral event-page models plus explicit capabilities. The shared page consumes the same response shapes from the API and complete local packages. |
-| Content-source seam | Implement online and local sources behind the same contract. The online source reads current API data; the local source reads only completed event packages. |
-| Source selection | Page data comes from the server whenever the document or data request succeeds; the local source is used when that request fails and a complete local package exists. Audio prefers a complete local package even while online, because it is the same bytes by hash and avoids the online-to-offline transition as a special case. Do not use `navigator.onLine` as the sole decision because it does not prove a request will succeed. |
-| Routing and application shell | Cache a session-free local-mode bootstrap that can start after a reload or browser/PWA restart without changing the requested URL. Render Downloads for home/catalog navigation and the shared downloaded event or recording page at its normal URL. |
-| Download package schema | Store selected recording identity and every read-only display value required by the shared event-page and event-card models. Store published artwork and, when permitted, the default transcript together with its diarization, in the same shape the shared transcript component consumes online, with an explicit content-availability manifest. |
-| Download completion and markers | Mark an event complete only after the local playback implementation loads its package, reaches metadata, performs a silent non-zero seek, and reaches `canplay` without calling `play()`. Required model data must be durable, and each conditional payload must be stored or authoritatively known to be unavailable or not permitted. Derive status from catalog/event identity and recording hash; unsupported stored shapes require a new download. |
-| Audio storage and transport | Keep media storage and online/local resolution behind a boundary that is invisible to pages and components. The worker or media layer transports local audio; neither decides product routing nor owns long-running downloads. |
-| Permissions and lifecycle | Retain transcript content only when permitted, reconcile it after a successful reconnect, and delete user-owned packages and protected caches on sign-out. |
-| Playback progress | Preserve local playback position while offline and synchronise it when the account reconnects, using the existing durable pending-progress mechanism. |
-| Compatibility and cleanup | Retain packages that already satisfy the current shape. Discard unsupported bundle/audio content while keeping retryable identity, display snapshots and unsynchronised playback progress. Retire legacy selection and navigation paths. |
-| Test coverage | Add browser-level coverage for offline transition, offline cold start and reload, event switching, shared-page parity, marker visibility on mobile/desktop, transcript parity, events with and without artwork, permissions, and unavailable local content. |
-
-## Offline event package
-
-A completed event download is an atomic local event package for the purpose of
-offline presentation. Atomic means that each required or conditional part has
-reached a durable, known state; it does not mean that every event has artwork
-or a transcript. The package contains only the material needed for the
-experience above:
-
-| Content | Offline behavior |
-| --- | --- |
-| Audio | The selected recording identity and a durable local playback package. Its cache, file, segment, or transport representation is private to the media layer. |
-| Transcript | The default transcript and its diarization, when they exist and the user may retain them, in the same shape the online transcript viewer consumes. The offline transcript renders with timestamps, speaker labels, and click-to-seek exactly as online. |
-| Artwork | The published event artwork used by the normal event page when one exists. A package records the no-artwork state otherwise so the shared page can render its normal fallback. |
-| Event and recording metadata | Every read-only display value required to construct the shared event-page and event-card models. At minimum this includes catalog and event identity, catalog label, event title and description, date, location, session ordering, and the selected recording's hash, title, artist, duration, and recorder. |
-| Availability manifest | The playback-package format/version and whether conditional artwork and transcript content is stored, unavailable, or not permitted. The local source uses this state to derive capabilities instead of treating a missing value as a completed fetch. |
-
-An event is marked downloaded only after its local playback implementation can
-load the complete package, reach metadata, silently seek to a non-zero
-position, and reach `canplay` without calling `play()`. Its required model data
-must be durable, and every conditional part must be stored or authoritatively
-known to be unavailable or not permitted. File presence or registry state alone
-does not prove playability. If the online event model advertises artwork or a
-permitted transcript but retrieving it fails, the download remains incomplete
-and can be retried; a transient failure must not be recorded as absence. The
-downloaded state is derived from durable local identity (catalog/event key and
-selected recording hash), rather than a stale event-card snapshot. The same
-state is rendered on desktop and mobile event cards.
-
-The package excludes non-downloaded recordings and other server-backed event
-data. It does not strip the transcript down to plain text: the transcript
-payload is the same one the online viewer uses, so the shared component needs
-no offline-specific mode and the current bundle contents remain valid.
-
-Transcript download permission still applies. If no default transcript exists
-or the user is not entitled to retain it, the availability manifest records
-that state and the package can still complete without transcript content. On a
-later successful connection, the app reconciles retained protected content
-with the user’s current entitlement. This is best effort: a device that remains
-offline necessarily retains its local package until it reconnects.
+- An open event keeps playing its downloaded recording when the connection drops.
+- The crossed-Wi-Fi icon in the header is the only connectivity indicator. Losing the
+  connection never covers the page, navigates away or stops playback.
+- An event that was not downloaded says so, instead of showing a page that fails.
 
 ## The online/offline content seam
 
-Online and offline are modes of the same pages, not two applications. They
-meet at a content-source seam, rather than at independent page implementations
-or service-worker routing rules. The shared event and recording pages consume
-the same response shapes from the API and completed local packages. Downloads
-reads its local registry; the normal catalog list has no local source.
+Online and offline are modes of the same pages. The event and recording pages get the
+same response shapes from the API or, through
+`web/src/lib/offline/local-source.ts`, from a complete local package. Do not build a
+second offline page or infer offline behaviour from the route.
 
-The seam has two sources:
+- **The source follows the request, not `navigator.onLine`**, which does not prove
+  that a request will succeed. If the request works, the page shows server data; if it
+  fails, the local package.
+- **Audio prefers a complete local package even while online.** The bytes are the same
+  by hash, and the switch to offline stops being a special case. The local URL carries
+  `local=1`, which the worker and the server ignore, so that the browser treats it as a
+  new media resource instead of resuming a network stream that may have died.
+- React Query's default `online` network mode pauses a query before it runs once the
+  browser reports offline, so the fallback would never be reached. Every reader behind
+  `withLocalFallback` therefore sets `networkMode: "offlineFirst"`, and queries that
+  read only IndexedDB set `"always"`.
+- The local source derives what is allowed from the package. It never stores a copy of
+  the person's online rights.
+- The service worker carries bytes. It does not decide which page is shown and does
+  not own downloads.
 
-| Source | Responsibility |
-| --- | --- |
-| Online source | Retrieves current event and recording data and permissions from the API. |
-| Local source | Reads completed local event packages in the same page response shapes, with only the capabilities and content that the package provides. |
+A failed navigation returns the cached, session-free `/downloads` document at the
+requested URL, and that document renders Downloads or the event from the URL. It
+contains no session or event data. Normal HTML and API responses are never cached, so
+a stale page is never mistaken for an authenticated one.
 
-Source selection follows the request, not `navigator.onLine`. When the
-document or data request for a page succeeds, the page renders server data, so
-an online page is always current. When that request fails, the session-free
-bootstrap or the open page asks the local source for a complete package at the
-same URL and renders it through the same components. Audio is the exception
-and prefers a complete local package even while online: the bytes are identical
-by hash, playback starts without the network, and the online-to-offline
-transition stops being a special case for the player. Presentation components
-never see URLs, manifests, segments, caches, or player engines.
+## Audio in the browser
 
-React Query's default `online` network mode would pause such a query before
-its function runs once the browser reports offline, so the fallback would never
-be reached. Every reader that goes through `withLocalFallback` therefore sets
-`networkMode: "offlineFirst"`, and queries that only read IndexedDB (local audio,
-artwork) set `networkMode: "always"`.
+Audio is stored in 2 MiB chunks in Cache Storage, and the service worker answers range
+requests from them.
 
-The source returns explicit capabilities (for example, `canPlay`,
-`hasTranscript`, and `canManageDownload`) together with the model. The local
-source derives them from the durable package and its availability manifest;
-it does not persist a stale copy of online authority. Shared event-page
-components use those capabilities to show valid actions; they must not infer
-offline behavior from the current route or duplicate presentation in an
-`OfflineDownloadDetail` component. The service worker remains a possible
-transport for local media and app assets, not the owner of product routing or
-page data.
+- **Each `206` carries at most 4 MiB** (`MAX_RANGE_RESPONSE_BYTES` in
+  `web/public/sw.js`), however much is asked for. Safari on iOS keeps every byte a
+  service worker sends it in the GPU process and does not stop reading, so an uncapped
+  answer for a recording of several hours made WebKit kill the page.
+- WebKit downloads and plays the AAC-in-MP4 copy when there is one.
+- The page's `getAudioCacheKey` and the worker's `getCacheKey` must agree.
 
-This seam is also the migration boundary:
+To diagnose playback on a device, select the connection or offline indicator in the
+player: it shows whether the audio comes from the network or the worker cache, and an
+event log. On an iPhone turn Wi-Fi off too, because airplane mode can leave it on.
 
-1. Define the shared event-page models and capability contract.
-2. Make the current normal pages consume the online source through that
-   contract.
-3. Build the local source from completed event packages and render it through
-   the same pages/components.
-4. Make Downloads link to those shared pages, then retire the separate offline
-   detail renderer and the fixed offline banner.
+## Downloads
 
-Since [#162](https://github.com/lukleh/besedy/issues/162) every browser uses
-the worker transport described under Current implementation, and no open issue
-tracks further transport work. The segmented design of
-[#163](https://github.com/lukleh/besedy/issues/163) was closed as superseded and
-is the one to reopen only if device measurements require it. This document
-requires only that every supported transport serve the same source-neutral
-models and visible player, without deepening dependencies on the temporary
-offline-detail page.
+`web/src/lib/offline/download-manager.ts` runs downloads in the page, because an idle
+service worker is not a reliable owner of a long transfer. They continue only while an
+app page is open.
 
-## Storage boundary
+- **A registry row never proves that a download plays.** At startup every package and
+  chunk is checked. A damaged one becomes retryable, and Retry continues from the part
+  that survived. A failed fetch of the transcript or artwork leaves the download
+  incomplete; it is never recorded as "has none".
+- A package in an older format is not converted. It keeps its row, loses its content
+  and has to be downloaded again. Unsent listening progress is always kept.
+- Web Locks keep two tabs from running the queue or changing one download at once. A
+  third lock (`besedy-audio-cache:<cache key>`) is shared with the worker: before the
+  worker deletes a damaged download it takes the lock and checks that the metadata is
+  still what it read, so it cannot delete a repaired copy. Without Web Locks the worker
+  deletes nothing, and a damaged chunk needs a manual remove and a new download.
+- Once saving a position fails, later positions of that view go through the queue too,
+  so an older position never overwrites a newer one.
 
-The local event package and its availability manifest are stored durably, and
-the minimal app assets needed for the local experience are cached. Those assets
-include a session-free local-mode bootstrap that can start Downloads and the
-shared event pages after a reload or browser/PWA restart while offline. A
-download may be reported complete only after the non-playing readiness check
-defined above succeeds against its durable local package.
-
-When an application navigation cannot reach the server, the worker returns the
-local-mode bootstrap as a transport fallback without changing the requested
-normal URL. The bootstrap contains no session or event data. It shows Downloads
-for home/catalog navigation; event and recording URLs resolve complete local
-packages through the shared components or show the offline-unavailable state.
-This generic fallback does not make the worker the owner of product routing.
-
-Normal online HTML and API JSON must not be blindly cached as an offline
-mirror. The local source owns the small, explicit, permission-aware package
-described above. This keeps offline behavior predictable, limits retained data,
-and avoids treating a stale server-rendered document as an authenticated page.
-
-Downloads run while an app page is open. They can resume after a network
-interruption, but background fetch and periodic sync are not requirements.
-Signing out deletes user-owned local packages and protected media storage for
-every supported local representation.
-
-## Out of scope
-
-Offline mode does not promise a full offline catalog, global search, edits,
-fresh access checks, administration, or arbitrary server navigation. An event
-that was not downloaded must explain that it is unavailable offline rather than
-showing an apparently functional page that fails on interaction. These limits
-are compatible with seamless offline listening and event switching through
-Downloads.
-
-## Verification criteria for the implementation
-
-- A downloaded marker is visible on the same event card on desktop and mobile.
-- Start a downloaded recording online, disable connectivity, and verify that
-  audio continues and seeking still works.
-- Disable connectivity before pressing play on an already-open downloaded event
-  and verify that it starts from local audio.
-- Verify download readiness without a user gesture: load the local package,
-  wait for metadata, perform a silent non-zero seek, and reach `canplay`
-  without calling `play()` or emitting audio.
-- While offline, open the menubar indicator, reach downloaded events, and
-  switch between at least two downloaded event pages without an API response.
-- After completing those downloads, close every Besedy tab or terminate the
-  installed PWA, disable connectivity, and reopen Besedy. Verify that the
-  Downloads library and both event pages load and playback starts without an
-  API response.
-- Reload a downloaded event at its normal event URL while offline and verify
-  that the session-free local-mode bootstrap preserves the URL and renders the
-  shared event page from its local package.
-- Navigate to a catalog while offline and verify that Downloads appears at
-  the requested URL without a redirect loop or catalog API response. Open a
-  download there and verify that its shared event page and playback work.
-- For an event with a permitted transcript and published artwork, verify that
-  the offline transcript renders the same segments, timestamps, speaker labels,
-  and click-to-seek as the online page, and that the artwork is present.
-- Download an event with no published artwork and verify that it reaches the
-  complete state and the shared page renders its normal no-artwork fallback.
-- Verify that an event without a completed local package exposes no false
-  offline-playback affordance.
+**Permissions.** On startup and reconnect the manager checks the account's rights
+again and removes a stored transcript, or its speaker labels, when the right is gone.
+It cannot do that on a device that stays offline, and a network or sign-in failure does
+not count as a refusal. Signing out deletes the database and the protected caches.

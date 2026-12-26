@@ -37,14 +37,6 @@ builders, eight read functions, and the search serializer. Splitting into
 cost nothing and make ownership obvious. Do it when the next feature touches
 the file rather than as a standalone change.
 
-## Documentation
-
-**The tool reference is hand-maintained.** `mcp-tools.md` reproduces the zod
-schemas and example JSON by hand and drifted several times during the review
-week. Either generate the per-tool section from `output-schemas.ts` and the
-registrar descriptions, or trim it to prose and point at `tools/list` for the
-exact shapes.
-
 ## Product
 
 **`get_transcript` carries no recording duration.** The field was removed

@@ -106,10 +106,8 @@ export function canDownloadTranscripts(context: CatalogPolicyContext): boolean {
 }
 
 /**
- * The machine text under a corrected transcript. No role carries it, and
- * nothing serves it yet: there are no corrections, so there is no text
- * underneath one. Named and gated now so the correction work has a permission
- * to hang the variant on rather than inventing one then.
+ * The machine text under a corrected transcript. Curators and catalog
+ * administrators have it by role; it is not a grantable extra.
  */
 export function canDownloadOriginalTranscript(
   context: CatalogPolicyContext
