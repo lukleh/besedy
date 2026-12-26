@@ -102,8 +102,8 @@ unreleased recordings stay hidden here even from a curator.
 
 ## Usage telemetry
 
-`/admin/mcp` shows who used which tool. Raw rows are kept for 180 days and daily totals for
-400. Deleting an account clears the link to the person but not the stored actor ID.
+`/admin/mcp` shows who used which tool; `web/scripts/mcp-usage-retention.sh` deletes old
+rows. Deleting an account clears the link to the person but not the stored actor ID.
 
 **Never record** tokens, search queries, transcript text, complete arguments or
 response content, neither here nor in logs, metrics or errors. Denied requests also
