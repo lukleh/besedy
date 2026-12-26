@@ -1,6 +1,6 @@
 # ADR 0012: Correction data contract for reuse in model training
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-10-19
 - **Amends:** [ADR 0006](0006-transcript-correction.md) (span boundaries, unclear
   speech, playback as recorded fact, guide convention)

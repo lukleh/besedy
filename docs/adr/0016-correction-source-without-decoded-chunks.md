@@ -1,6 +1,6 @@
 # ADR 0016: Transcript check on a source without decoded chunks
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-11
 - **Canonical references:** [correction data contract](0012-correction-data-contract.md), [transcript correction](0006-transcript-correction.md), [remote transcription service](0015-remote-transcription-service.md), [segmentation contract](../web/data-and-database.md#correction-segmentation-contract)
 

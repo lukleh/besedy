@@ -19,8 +19,8 @@ compatibility server.
 - Authorization is rebuilt on every request: token, live consent, portal status and
   catalog grant. The effective scopes are those in both the token and the current
   consent, so an old token cannot keep a revoked scope.
-- Tool discovery is not authorization. Every active user sees every tool except
-  `list_bookmarks`, and every content call checks access itself.
+- Tool discovery is not authorization. Everyone with access to the catalog sees every
+  tool except `list_bookmarks`, and every content call still checks access itself.
 - Tools call the shared read services, never Besedy's own HTTP routes, and contain
   no policy or authorization queries of their own.
 - Use `not_found` where another answer would reveal that something hidden exists.
@@ -59,7 +59,7 @@ those of a `listener`.
 | Person | Can read |
 | --- | --- |
 | Not signed in, pending or blocked | nothing |
-| Active, without access to the catalog | nothing; the tools are listed but answer `not_found` |
+| Active, without access to the catalog | nothing; every request is refused with HTTP 403, even listing the tools |
 | Any role in the catalog | released material, transcripts included |
 | System administrator | the same, without needing a role |
 
