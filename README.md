@@ -111,7 +111,10 @@ tool schemas do not say.
 - Python 3.13 (3.12 also works)
 - [uv](https://github.com/astral-sh/uv) package manager
 - [just](https://github.com/casey/just) command runner
-- ffmpeg/ffprobe (required for audio processing)
+- ffmpeg/ffprobe. Recordings are identified by their decoded audio, so only builds
+  that decode exactly like the pinned test files are accepted. Homebrew's ffmpeg
+  9.0.2 is not; see
+  [troubleshooting](docs/troubleshooting.md#ffmpeg-cannot-reproduce-the-pinned-audio-hashes)
 
 The above covers the core CLI. Transcription and diarization have extra
 requirements (GPU, Docker, a Hugging Face token) — see
@@ -126,9 +129,10 @@ full step order, GPU prerequisites, and an acceptance checklist).
 just setup
 ```
 
-This installs the core CLI and dev tooling. ML backends run in Docker, so their
-dependencies are not on the host. Optional extras: `just setup-ml` (retrieval
-and speaker helpers), `just setup-jobs` (Prefect), `just setup-all`.
+This installs the core CLI and dev tooling. The transcription and diarization
+backends run in Docker. Optional extras: `just setup-ml` (speaker helpers and the
+search index, which `run-pipeline` builds on a GPU host), `just setup-jobs`
+(Prefect), `just setup-all`.
 
 ### Configuration
 
@@ -174,11 +178,11 @@ need besides it:
 | Command | What it does |
 |---------|--------------|
 | `just catalog check` | Shows which recordings are missing audio, transcripts or speakers |
-| `just catalog clean` | Lists entries whose source files are gone; `--execute` deletes them |
+| `just catalog clean` | Lists entries whose source files are gone; `--execute` deletes them with their staged audio, transcripts and speaker data |
 | `just catalog transcribe` | Runs only the transcription, for example with another backend |
 | `just catalog diarize` | Runs only the speaker detection |
 | `just transcribe-oneoff <audio>` | Transcribes a file without adding it to a catalog |
-| `uv run python besedy/cli/analyze.py compare` | Compares the transcripts of one recording across models |
+| `just analyze compare --hash <hash>` | Compares the transcripts of one recording across models |
 
 `just catalog --help` lists the rest, and `--help` after a command describes its
 options. In the pipeline, speaker detection runs only with `speakers = true` under
@@ -187,9 +191,10 @@ recordings come without speakers.
 
 ### Web app
 
-To try the web app on your own machine, follow
-[web/README.md](web/README.md#development). It runs in Docker with test users, so
-no Google account is needed. For a production host, follow
+To try the web app on your own machine,
+[start it with test data](web/README.md#try-it-with-test-data). It runs in Docker
+with invented recordings and test users, so you need no catalog, GPU or Google
+account. For a production host, follow
 [docs/bootstrap.md](docs/bootstrap.md).
 
 ### Transcription language

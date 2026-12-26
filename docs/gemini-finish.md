@@ -49,7 +49,8 @@ Finish the gaps before the review: a reviewed transcript cannot be filled.
 
 The brief decides what counts as an error. It is knowledge about the deployment's
 speakers and topics, so it lives next to `besedy.toml`, in
-`gemini-finish/review-brief.md`, and not in this repository. The markers it must contain
+`gemini-finish/review-brief.md`, and not in this repository. The operator's runbook and
+notes about particular recordings can live in the same folder. The markers it must contain
 are listed in `besedy/lib/gemini_finish/review.py`. Names and terms belong in the
 workflow's `vocabulary_file`.
 

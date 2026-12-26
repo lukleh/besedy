@@ -12,8 +12,9 @@ the database, and nothing else in the web app parses them.
 
 ### Sync Rules
 
-- A sync owns only what the CSV files contain. Whatever people decide in the web app,
-  such as publication, is never overwritten by it.
+- A sync owns only what the CSV files contain. It does not overwrite what people
+  decide in the web app, with one exception: a recording that left the CSV files is also
+  removed from its event, which can unrelease the event.
 - Invalid input changes nothing: the last good data stays live, because an outdated
   catalog is better than an empty one.
 - Start one with **Sync Catalog** in catalog management or `npm run catalog:sync` in

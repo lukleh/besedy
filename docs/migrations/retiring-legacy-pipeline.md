@@ -6,7 +6,8 @@ Work in a maintenance window with ingest stopped, and back up each file first.
 - **Old catalogs:** create them again from the source audio with `catalog create`. Never
   relabel an old hash as a decoded-audio hash.
 - **Archive manifests without AAC columns:** they cannot be created again. Use
-  `uv run python -m scripts.migrate_archive_manifest <file>`, first without `--apply`, then
+  `uv run python -m scripts.migrate_archive_manifest <file>`, first without `--apply` to
+  review the plan, then with `--apply`, then
   `just catalog archive --csv <loudness file> --backfill-aac`. Keep the backup until both
   are checked.
 - **Joined manifests without hashes or order:** recover those values only from the audio

@@ -33,7 +33,7 @@ Two parts, both static:
 1. **Fixed bridge names.** Every network Besedy creates uses a Linux bridge named
    `br-bsdy*`. Subnets stay automatic, and the policy never refers to them. A new network
    needs such a name and `enable_ipv6: false`; `tests/test_egress_isolation.py` checks
-   the Compose files.
+   the Compose files it lists, so add a new one there.
 
 2. **One nftables table**
    ([`web/setup/egress/besedy-egress.nft`](../../web/setup/egress/besedy-egress.nft)),
@@ -75,7 +75,7 @@ Why this shape:
 ### No route to the host
 
 `host.docker.internal` is not available in any container. ColBERT is reached over
-`besedy-internal`, and its host port binds `127.0.0.1` for the host CLI. A
+the internal Docker networks, and its host port binds `127.0.0.1` for the host CLI. A
 development Prefect worker cannot call a web app that runs outside Compose; use
 the dev web container. The ingest worker runs on the host and is not affected.
 
@@ -83,7 +83,7 @@ the dev web container. The ingest worker runs on the host and is not affected.
 
 Run once per host, during a maintenance window. Containers lose access to the
 host and LAN as soon as the table loads, so ColBERT must already be reachable
-over `besedy-internal` (step 2) before production web is checked.
+over the internal Docker networks (step 2) before production web is checked.
 
 1. Update the env files that set `RAG_COLBERT_URL` (the resolved
    `web.env.prod` and `web.env.dev`) to `http://besedy-colbert:8192/query`,
@@ -103,10 +103,11 @@ over `besedy-internal` (step 2) before production web is checked.
    # Each `down` also removes that project's own network.
    just prod-down; just dev-down; just test-down
    just jobs-prod-down; just jobs-dev-down; just jobs-test-down   # where running
-   just prefect-down
+   just prefect-down; just prefect-prod-down
    just rag-services-down                # from the checkout that owns besedy-colbert
    # Shared and run-only networks have no owning project:
-   docker network rm besedy-internal besedy-prefect besedy-backends_default
+   docker network rm besedy-internal besedy-prefect besedy-prod-internal \
+     besedy-prod-prefect besedy-backends_default
    docker network ls --filter name=besedy   # expect no output
    ```
 

@@ -48,7 +48,7 @@ end to end on Ubuntu 24.04 with an RTX 5070 Ti, starting from `git clone`.
 6. **First catalog.** See [First Catalog](#first-catalog) below.
 7. **Production web:** [First Deployment on a New Host](web/operations.md#first-deployment-on-a-new-host).
 8. **Prefect and the production jobs runtime:**
-   [Jobs deploy order](web/operations.md#deploy-order).
+   [Jobs deploy order](web/operations.md#deploy-order), steps 1 and 2.
 9. **ColBERT query server:** `just colbert-up`; see
    [preloading](backends.md#colbert-sidecar-architecture).
 10. **Host ingest worker:** [Host worker](web/recording-ingest.md#host-worker),

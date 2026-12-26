@@ -4,7 +4,8 @@ set -euo pipefail
 
 # Production-relevant paths whose tracked content (plus a few build-shaping
 # env values below) determine the web-v2-<hash> fingerprint. Keep this in
-# sync with what actually ends up in the production web image.
+# sync with what actually ends up in the production web image. An input missing
+# here means people keep the old version.
 production_inputs=(
   "web/src"
   "web/public"

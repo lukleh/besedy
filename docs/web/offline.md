@@ -27,8 +27,9 @@ second offline page or infer offline behaviour from the route.
   browser reports offline, so the fallback would never be reached. Every reader behind
   `withLocalFallback` therefore sets `networkMode: "offlineFirst"`, and queries that
   read only IndexedDB set `"always"`.
-- The local source derives what is allowed from the package. It never stores a copy of
-  the person's online rights.
+- The local source derives what is allowed from the package. The only stored
+  right it uses is whether speaker labels may be shown; the manager refreshes it on
+  reconnect.
 - The service worker carries bytes. It does not decide which page is shown and does
   not own downloads.
 
@@ -61,8 +62,9 @@ app page is open.
 
 - **A registry row never proves that a download plays.** At startup every package and
   chunk is checked. A damaged one becomes retryable, and Retry continues from the part
-  that survived. A failed fetch of the transcript or artwork leaves the download
-  incomplete; it is never recorded as "has none".
+  that survived. A lost connection while fetching the transcript or artwork
+  leaves the download incomplete. A server error must do the same, but today it is stored
+  as "has none" ([known defect](../review-follow-ups.md#downloads-and-offline)).
 - A package in an older format is not converted. It keeps its row, loses its content
   and has to be downloaded again. Unsent listening progress is always kept.
 - Web Locks keep two tabs from running the queue or changing one download at once. A

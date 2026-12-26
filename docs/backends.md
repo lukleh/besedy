@@ -126,16 +126,21 @@ curl -s http://localhost:3000/api/version | jq          # web revision
 curl -fsS http://127.0.0.1:8192/health | jq             # ColBERT healthy
 curl -fsS http://127.0.0.1:8192/resolve \
   -H 'Content-Type: application/json' \
-  -d '{"workflow_group_id":"<wg_id>","backend_key":"<bk>","colbert_model":"jinaai/jina-colbert-v2","root_dir":"/data/state/rag_colbert"}' | jq
+  -d '{"workflow_group_id":"<wg_id>","backend_key":"<bk>","colbert_model":"jinaai/jina-colbert-v2","colbert_root_dir":"/data/state/rag_colbert"}' | jq
 ```
 
 ### Rollback
 
-Point `COLBERT_PRELOAD_INDEX_DIR` in the rag-services env file at the previous
-known-good bundle (a concrete `index_<timestamp>/colbert_index` path, since the
-`index` symlink follows the newest build) and recreate ColBERT. Only the bundle
-the current one replaced is kept; each switch removes the older ones. Put the symlink
-path back afterwards. Then rebuild the web container if needed.
+With no index update running, point the `index` symlink back at the kept bundle, in the
+folder that holds it:
+
+```bash
+ln -sfn index_<timestamp> index
+```
+
+The next search loads it. Leave `COLBERT_PRELOAD_INDEX_DIR` and
+`active_<model_slug>.json` alone. Only the bundle the current one replaced is kept; each
+switch removes the older ones.
 
 ### Index Rebuild Triggers
 

@@ -79,7 +79,7 @@ schema is lost in conversion.
 
 Artifacts live under
 `<workflow>/<output-component>/<audio_hash>/`, where the last directory is the
-full 64-character SHA-256. Commands accept short prefixes, but a prefix is never
+full 64-character SHA-256. Some commands accept short prefixes, but a prefix is never
 a stored identity. The output component carries the language (`@lang-cs`,
 `@lang-auto`), so transcripts made with different settings never mix.
 

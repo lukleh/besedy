@@ -26,7 +26,10 @@ source exists, because the jobs API and the worker have no database access.
 ## Registering a source on a new database
 
 Apply the migrations first. `DATABASE_URL` must already point at the intended database,
-because the command loads no env file. Give the paths as the web container sees them.
+because the command loads no env file. On the production host use the value from
+`web.env.prod` with `127.0.0.1:5432` instead of `db:5432`. In development run the command
+in `just dev-shell`, where it is already set, without the `cd`. Give the paths as the web
+container sees them.
 
 ```bash
 cd web
@@ -36,9 +39,13 @@ BESEDY_ARCHIVE_ID=YYYYMMDD_HHMMSS npm run archive:register -- \
   --label Besedy
 ```
 
-Then run the preflight below and `npm run catalog:sync -- --group <source-id>`.
-Registering gives nobody access; the superadmin comes from `db:seed`. Change an existing
-source on its settings page instead.
+Then run the preflight below and sync the catalog. Production syncs when web starts, so
+deploy again; in development run `npm run catalog:sync -- --group <source-id>` in
+`just dev-shell`.
+
+Registering gives nobody access; the first administrator is created when the
+`superadmin_email` address first signs in. Change an existing source on its settings page
+instead.
 
 ## Membership
 

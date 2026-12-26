@@ -25,6 +25,8 @@ private places outside the checkout and fill them in; their comments explain the
 
 - [snapshot.env.example](./snapshot.env.example), once per root, with mode `0600`
 - [besedy-extra.paths.example](./besedy-extra.paths.example), the map of the extra root
+- [audio.include](./audio.include), unchanged; the map names your copy, so that switching
+  the checkout cannot change what is backed up
 - [ops.env.example](./ops.env.example) as `~/.config/lukleh/besedy/ops.env`, for the health
   checks
 

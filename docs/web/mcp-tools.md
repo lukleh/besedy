@@ -27,8 +27,7 @@ in [mcp-server.md](mcp-server.md).
 
 `get_transcript` reads the text that search indexes: the corrected transcript once it
 is published for search, otherwise the one `RAG_BACKEND_KEY` selects. Its time window
-is half-open but keeps whole segments. Full mode stops at 200,000 characters
-(`response_too_large`); use page mode or a narrower window then.
+is half-open but keeps whole segments.
 
 Segment and match links seek to the passage and stop once at its end; pressing play
 again continues.

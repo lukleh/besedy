@@ -28,8 +28,8 @@ about old cookies. Therefore:
 
 ## Route Protection
 
-The proxy signs people out of pages, but it does not authenticate `/api/*`: every route
-handler must call its own guard. `tests/unit/api-route-guards.test.ts` finds a route
+The proxy keeps signed-out visitors away from pages, but it does not authenticate
+`/api/*`: every route handler must call its own guard. `tests/unit/api-route-guards.test.ts` finds a route
 without one. It cannot tell whether the guard asks for the right permission.
 
 Rate limiting depends on `TRUST_PROXY_HEADERS`; read the warning in
@@ -59,7 +59,8 @@ Rules for changes:
   imports and serves, so no catalog role can authorize changing one.
 - **Seeing unreleased material does not open unfinished transcripts.** It widens which
   recordings exist for a person, not which text is fit to be read. For a recording in
-  correction, the reader shows the published text or none. The machine text that search
+  correction scope (an event's current primary recording, or any with a live correction
+  workspace), the reader shows the published text or none, even before correction starts. The machine text that search
   and MCP fall back to must never become a fallback for the reading page
   ([ADR 0006](../adr/0006-transcript-correction.md)).
 - **Publishing is not a third review.** A publisher cannot carry an unfinished or disputed
@@ -92,12 +93,16 @@ An attacker could:
 
 - read all mounted audio and transcripts,
 - write to the artwork, sources, uploads and corrections directories,
-- read and change the database as the app's user (it cannot delete audit entries),
+- read and change the database as the app's user (it cannot delete audit entries, but it
+  can alter or forge them),
+- start ingest and removal jobs with the service secret, which can delete recordings
+  uploaded through the web,
 - reach the containers on the same Docker networks,
 - send data to the internet, which has to stay open for sign-in.
 
-They could not change the published audio, reach the host, the LAN or the tailnet (see
-[egress-isolation.md](egress-isolation.md)), or read the tunnel's credentials. Secrets are
+They could not write to the mounted audio, open connections to the host, the LAN or the
+tailnet (see [egress-isolation.md](egress-isolation.md)), or read the tunnel's
+credentials. A kernel exploit remains a low, accepted risk. Secrets are
 environment variables and visible inside the container, which is acceptable for a home
 deployment. Rotate all of them after a suspected compromise.
 
@@ -106,5 +111,5 @@ deployment. Rotate all of them after a suspected compromise.
 The search service answers anyone who can reach it and takes the index directory from the
 caller. It is published only on the host's loopback address; do not expose it further.
 Search from outside goes through the MCP server, which checks access. **Residual risk:**
-every container on the `besedy-internal` network can query it directly, past the access
-rules.
+every container that shares a Docker network with it, production web and the jobs API
+included, can query it directly, past the access rules.

@@ -11,15 +11,26 @@ production (3000) can run at the same time.
 
 ## Development Setup
 
+Development shows a catalog of your own, made with the
+[pipeline](../../README.md#basic-workflow). To look at the app without one, use the
+[test stack](../../web/README.md#try-it-with-test-data).
+
 First run from a fresh clone:
 
 ```bash
 mkdir -p ~/.config/lukleh/besedy
 cp web/.env.dev.example ~/.config/lukleh/besedy/web.env.dev
-# edit AUTH_SECRET, the VAPID keys and the data directories
+# edit AUTH_SECRET, the VAPID keys, the data directories and BESEDY_ARCHIVE_ID
 just dev-up
 just dev-migrate   # development does not migrate by itself
-just dev-seed      # test users for the mock sign-in; no Google account needed
+```
+
+Then [register the source](single-archive.md#registering-a-source-on-a-new-database) and
+sync it, both inside `just dev-shell`. After that create the test users for the mock
+sign-in, which needs no Google account:
+
+```bash
+just dev-seed
 ```
 
 Run `just dev-migrate` again after pulling new migrations. After the catalog's CSV files
@@ -188,6 +199,17 @@ backup=deploy/besedy_deploy_<commit>_<timestamp>.sql.gz
 CONFIRM_PROD_RESTORE="$backup" just prod-restore "$backup"
 ```
 
+The restore starts nothing. If the dump is older than the last migration of the release
+you will run, first run `just prod-migrate` from that release's checkout; otherwise new
+code runs on an old schema. Then start the services again. Do not use `just prod-up` here:
+it also starts a backup, which can push out the oldest daily dump.
+
+```bash
+just prod-restart
+just jobs-prod-start
+systemctl --user start besedy-ingest-worker
+```
+
 Afterwards check `just prod-status`, `just jobs-prod-status`, the version and sign-in.
 
 Nothing removes the backups in `deploy/`; delete them by hand once a release is accepted.
@@ -203,7 +225,7 @@ A Prefect server of production's own, one jobs API per environment, and the host
 
 1. Copy `jobs-service/.env.prefect-prod.example` to
    `~/.config/lukleh/besedy/jobs.env.prefect-prod` with mode 0600 and fill it in. Copy
-   the scheduler credential to `jobs.env.prod` and `ingest-worker.env`.
+   the scheduler credential to `jobs.env.prod`.
 2. Start and register:
 
    ```bash
@@ -212,7 +234,8 @@ A Prefect server of production's own, one jobs API per environment, and the host
    just jobs-prod-deploy
    ```
 
-3. Install the [host worker](recording-ingest.md#host-worker) at web's commit.
+3. Install the [host worker](recording-ingest.md#host-worker) at web's commit, with the
+   same credential in `ingest-worker.env`.
 4. Upload a short recording and check that it becomes playable. If web and the worker
    cannot reach each other, compare `BESEDY_JOB_SERVICE_SECRET` in the three env files.
 

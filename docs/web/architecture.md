@@ -24,7 +24,8 @@ the related query keys.
 ## API routes
 
 Each `route.ts` decides who may call it; see [security.md](security.md#route-protection).
-Hiding a button is never an authorization check. No route falls back to another catalog:
+Hiding a button is never an authorization check. Write an audit log entry for every
+sensitive change; no test notices a missing one. No route falls back to another catalog:
 the website serves the one in `BESEDY_ARCHIVE_ID`
 ([single-archive.md](single-archive.md)).
 
@@ -59,8 +60,6 @@ Below 768px the app shows its mobile layout. Two techniques, chosen by what is i
   corrections survive the reload.
 - Signed-out pages update without asking, because an outdated sign-in page can break
   sign-in.
-- `WEB_VERSION` changes only with files that affect the browser. When you add a new kind
-  of input to the web build, add it to that list, or people keep the old version.
 - iOS keeps the start address from the day the app was added to the Home Screen, so older
   installations resume on the last page only after they are added again. Do not change the
   manifest's `id`; browsers would treat the app as a new one.
