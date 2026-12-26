@@ -35,7 +35,7 @@ The header lists the image's top-level requirements to install.
 `besedy-colbert` is a long-lived query server on the CPU, shared by development
 and production web; an ephemeral GPU container, `colbert-indexer`, builds the
 indexes. The test stack answers search from its own `rag-mock` and must never
-query the shared container. The web app reaches ColBERT over `besedy-internal`;
+query the shared container. The web app reaches ColBERT over the internal Docker networks;
 the host port `127.0.0.1:8192` is for the host CLI only
 ([egress isolation](web/egress-isolation.md)).
 

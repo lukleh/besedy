@@ -191,24 +191,38 @@ CONFIRM_PROD_ROLLBACK="$previous_commit:$backup" \
   just prod-rollback "$previous_commit" "$backup"
 ```
 
-To restore only the database, first stop web, the jobs API and the worker. A daily dump
-works too, as `backup=besedy_YYYYMMDD_HHMMSS.sql.gz`:
+To restore only the database and keep the current release, stop everything that writes and
+save the current state first; whatever was written after the chosen dump is lost. Do not
+stop with `just prod-down`: the restore needs the running database.
+
+```bash
+just _prod-quiesce   # stops web and the jobs API, only when no job is running
+systemctl --user stop besedy-ingest-worker
+just prod-backup
+```
+
+A daily dump works too, as `backup=besedy_YYYYMMDD_HHMMSS.sql.gz`:
 
 ```bash
 backup=deploy/besedy_deploy_<commit>_<timestamp>.sql.gz
 CONFIRM_PROD_RESTORE="$backup" just prod-restore "$backup"
 ```
 
-The restore starts nothing. If the dump is older than the last migration of the release
-you will run, first run `just prod-migrate` from that release's checkout; otherwise new
-code runs on an old schema. Then start the services again. Do not use `just prod-up` here:
-it also starts a backup, which can push out the oldest daily dump.
+A dump from before the [current-schema baseline](data-and-database.md#current-schema-baseline-cutover)
+cannot be restored this way: it needs a pgvector image and the baseline cutover.
+
+The restore starts nothing. If the dump is older than the last migration of the stopped
+release, run `just prod-migrate` from that release's checkout; otherwise its code runs on
+an old schema. Then start the same containers again. Do not use `just prod-up` here: it
+also starts a backup, which can push out the oldest daily dump.
 
 ```bash
 just prod-restart
-just jobs-prod-start
+bash scripts/run_jobs_compose.sh production start jobs-api
 systemctl --user start besedy-ingest-worker
 ```
+
+To run another release than the stopped one, use `just prod-rollback` or a normal deploy.
 
 Afterwards check `just prod-status`, `just jobs-prod-status`, the version and sign-in.
 

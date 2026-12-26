@@ -178,7 +178,7 @@ need besides it:
 | Command | What it does |
 |---------|--------------|
 | `just catalog check` | Shows which recordings are missing audio, transcripts or speakers |
-| `just catalog clean` | Lists entries whose source files are gone; `--execute` deletes them with their staged audio, transcripts and speaker data |
+| `just catalog clean` | Lists entries whose source files are gone; `--execute` deletes them with their staged audio, transcripts and speaker detection results |
 | `just catalog transcribe` | Runs only the transcription, for example with another backend |
 | `just catalog diarize` | Runs only the speaker detection |
 | `just transcribe-oneoff <audio>` | Transcribes a file without adding it to a catalog |
