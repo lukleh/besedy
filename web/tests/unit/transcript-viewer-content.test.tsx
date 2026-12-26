@@ -563,6 +563,41 @@ describe("TranscriptContent scrolling", () => {
     expect(onFollowChange).toHaveBeenCalledWith(false);
   });
 
+  // A busy phone may report nothing until long after the animation ended.
+  it.each([
+    ["ignores the late arrival of its own follow scroll", 610, false],
+    ["treats a late scroll short of its follow scroll's target as the reader's", 500, true],
+  ])("%s", (_name, landedAt, isReaders) => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    try {
+      const onFollowChange = vi.fn();
+      const { container } = render(
+        <TranscriptContent
+          transcript={transcript}
+          clock={createPlaybackClock(2.5)}
+          follow
+          onFollowChange={onFollowChange}
+        />,
+      );
+      const viewport = container.querySelector(VIEWPORT_SELECTOR)!;
+      viewportScrollTop = 300;
+      fireEvent.scroll(viewport);
+
+      vi.advanceTimersByTime(400);
+      viewportScrollTop = landedAt;
+      fireEvent.scroll(viewport);
+      expect(onFollowChange.mock.calls).toEqual(isReaders ? [[false]] : []);
+
+      // From there, any other scroll is the reader's.
+      if (isReaders) return;
+      viewportScrollTop = 600;
+      fireEvent.scroll(viewport);
+      expect(onFollowChange.mock.calls).toEqual([[false]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("treats a scroll away from its follow scroll's target as the reader's", () => {
     const onFollowChange = vi.fn();
     const { container } = render(
