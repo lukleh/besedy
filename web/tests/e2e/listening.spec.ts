@@ -224,14 +224,20 @@ test("Play works again after the player gave up on a lost connection", async ({
     await waitForPageReady(page);
     const play = page.getByTestId("audio-play-button");
     const audio = page.locator("audio");
+    const position = LONG_RECORDING.duration * 0.9;
+    // With the length unknown, the seek below would be dropped.
     await expect
-      .poll(() => audio.evaluate((element: HTMLAudioElement) => element.readyState))
-      .toBeGreaterThan(0);
+      .poll(() =>
+        audio.evaluate(
+          (element: HTMLAudioElement) =>
+            element.readyState > 0 && Number.isFinite(element.duration) ? element.duration : 0
+        )
+      )
+      .toBeGreaterThan(position);
 
     // Before playing, which would load the whole recording at once here, and
     // past what the browser has loaded by now.
     await server.cut();
-    const position = LONG_RECORDING.duration * 0.9;
     await audio.evaluate((element: HTMLAudioElement, time) => {
       element.currentTime = time;
     }, position);
