@@ -1,31 +1,43 @@
 # Besedy Documentation
 
-> **Last Updated:** 2026-10-08
+These pages hold what the code cannot say: reasons, limits, outside systems, and
+steps done by hand. Commands and conventions are in [AGENTS.md](../AGENTS.md).
 
-AGENTS.md is the starting point. These docs extend it with context that is not obvious from the code.
+**Pipeline**
 
-- [architecture.md](architecture.md) -- pipeline flow, module layers, design decisions
-- [adr/](adr/README.md) -- durable architecture decision records and their status
-- [Single-catalog rollout](adr/0014-single-archive-event-listening.md) -- agreed product scope and pull-request sequence for retiring radio, catalog selection and offline catalog browsing
-- [data-model.md](data-model.md) -- data contracts: storage layout, transcript/diarization schemas, directory structure
-- [patterns.md](patterns.md) -- development guardrails: error handling, CLI output, feature checklist, testing, common pitfalls
-- [troubleshooting.md](troubleshooting.md) -- operator runbook: common pipeline errors, causes, and debug commands
-- [bootstrap.md](bootstrap.md) -- new host from `git clone`: step order, GPU prerequisites, sizing, first catalog, acceptance checklist
-- [rag-system.md](rag-system.md) -- ColBERT retrieval architecture and incremental sync
-- [rag-oblique-eval.md](rag-oblique-eval.md) -- time-grounded evaluation for implicit retrieval queries
-- [backends.md](backends.md) -- ML backend infrastructure: serving, config tuning, verification
-- [gemini-finish.md](gemini-finish.md) -- what the pipeline does with a Gemini transcript and the manual step that finishes it: gaps, then autocorrection
-- [web/architecture.md](web/architecture.md) -- web app stack, dev patterns, API surface
-- [web/offline.md](web/offline.md) -- current Downloads/service-worker implementation and the target first-class offline Besedy mode
-- [web/jobs-prefect.md](web/jobs-prefect.md) -- preferred Prefect-based jobs orchestration plan with a thin Besedy-owned API facade
-- [web/recording-ingest.md](web/recording-ingest.md) -- admin recording upload processed by a host Prefect worker, with auto catalog sync
-- [web/data-and-database.md](web/data-and-database.md) -- web data model, database migration safety, configuration
-- [web/security.md](web/security.md) -- auth model, access control, deployment hardening
-- [web/egress-isolation.md](web/egress-isolation.md) -- container egress policy: design, host install, verification
-- [web/egress-control-retirement.md](web/egress-control-retirement.md) -- why the former Docker LAN egress control was removed
-- [web/mcp-server.md](web/mcp-server.md) -- remote MCP server design: OAuth, access matrix, catalog resolution, telemetry, testing
-- [web/mcp-tools.md](web/mcp-tools.md) -- per-tool MCP contract: arguments, result shapes, errors
-- [web/mcp-follow-ups.md](web/mcp-follow-ups.md) -- deferred MCP work with the reasons it was deferred
-- [review-follow-ups.md](review-follow-ups.md) -- deferred findings from the December 2026 review, with the smallest fix for each
-- [web/operations.md](web/operations.md) -- deploy runbook, monitoring, environments
-- [schemas/transcript.schema.json](schemas/transcript.schema.json) -- canonical transcript JSON schema
+- [architecture.md](architecture.md): design decisions and their reasons
+- [data-model.md](data-model.md): on-disk contracts;
+  [transcript.schema.json](schemas/transcript.schema.json) is the transcript format
+- [backends.md](backends.md): ML backends, ColBERT, tuning, rollout
+- [rag-system.md](rag-system.md): search index and its incremental sync;
+  [rag-oblique-eval.md](rag-oblique-eval.md) measures it
+- [gemini-finish.md](gemini-finish.md): finishing a Gemini transcript by hand
+- [patterns.md](patterns.md): conventions for new code
+
+**Web app**
+
+- [web/architecture.md](web/architecture.md): rules for pages, routes, PWA
+- [web/data-and-database.md](web/data-and-database.md): sync, corrections, migrations
+- [web/single-archive.md](web/single-archive.md): the deployment's catalog, registering a source
+- [web/security.md](web/security.md): authentication, access control, deployment hardening
+- [web/offline.md](web/offline.md): downloads and offline mode
+- [web/mcp-server.md](web/mcp-server.md) and [web/mcp-tools.md](web/mcp-tools.md):
+  MCP access, and what the tool schemas do not say
+- [web/recording-ingest.md](web/recording-ingest.md): admin uploads and the host worker
+
+**Operations**
+
+- [bootstrap.md](bootstrap.md): a new host, in order
+- [web/operations.md](web/operations.md): deploy, rollback, monitoring, backups
+- [web/docker-container-topology.md](web/docker-container-topology.md): containers,
+  networks, Prefect jobs
+- [web/egress-isolation.md](web/egress-isolation.md): container egress policy
+- [troubleshooting.md](troubleshooting.md): pipeline errors
+- [Renaming a transcript backend key](migrations/renaming-a-transcript-backend-key.md)
+- [Retiring obsolete pipeline inputs](migrations/retiring-legacy-pipeline.md)
+
+**Decisions and open work**
+
+- [adr/](adr/README.md): decision records
+- [review-follow-ups.md](review-follow-ups.md) and
+  [web/mcp-follow-ups.md](web/mcp-follow-ups.md): deferred work

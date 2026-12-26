@@ -66,8 +66,7 @@ The configuration rename is a hard cut with no compatibility read.
 `ARTWORK_DIR` at `/data/artwork`. A deployment whose untracked TOML or env file
 still carries `posters_dir` / `POSTERS_DIR` fails loudly at the first artwork
 request instead of resolving to a path the container no longer mounts. The
-operator steps to rename both, and the host directory, are in
-`docs/web/operations.md` under "Event artwork cutover".
+rename of both, and of the host directory, was completed in September 2026.
 
 ## Migration
 

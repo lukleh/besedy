@@ -106,6 +106,12 @@ async function getRefreshToken(request: Request): Promise<string | null> {
   }
 }
 
+/**
+ * Runs refreshes of one token one after another. Do not remove this to
+ * simplify: some clients, Codex among them, refresh one credential several
+ * times at once when they start, and Better Auth's replay of a rotated token is
+ * not atomic, so without the lock the second request fails with invalid_grant.
+ */
 export async function serializeMcpRefreshTokenGrant(
   request: Request,
   handler: () => Promise<Response>,

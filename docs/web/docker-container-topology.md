@@ -1,10 +1,9 @@
-# Docker Container Topology
+# Containers, Networks and Jobs
 
-> **Status:** Current operational map
-
-The web application, jobs API and host worker are selected per environment.
-Production has a dedicated scheduler. The ColBERT query sidecar serves both application networks.
-There is no containerized report-generation worker or provider-credential mount.
+What runs where, and which parts may talk to each other. Each environment
+(development, test, production) has its own web app, database and jobs API.
+Production has its own Prefect scheduler; development and test share one. The
+ColBERT query container serves development and production.
 
 ## Runtime map
 
@@ -22,81 +21,36 @@ flowchart LR
   Host --> CLI[Catalog CLI and GPU backend containers]
 ```
 
-The host worker executes ingestion, catalog-scoped removal and correction-index
-sync on the same work pool. It needs the operator's Docker/GPU access and host
-paths. The jobs API only validates/submits runs and reads execution state; it has
-no Docker socket, GPU, host-data bind or provider credentials.
+Recording ingest, recording removal and correction index updates run outside the
+web app. Prefect owns scheduling, cancellation and run history; Besedy owns the
+requests and their outcome, and the web database stays authoritative for intake and
+publication state. [ADR 0013](../adr/0013-jobs-runtime-after-deep-search.md)
+discusses keeping Prefect.
 
-## Stacks and identities
+- The **jobs API** checks the service token, submits runs and reads their state. It
+  has no Docker socket, GPU, host data or credentials mounted.
+- The **host worker** (`besedy-ingest-worker`, a systemd user process) runs the
+  catalog CLI with the operator's Docker, GPU and host paths. It polls the work pool
+  of one environment, uses the scheduler's loopback API and is in no Docker network.
 
-| Stack | Source | Identity | Isolation |
-| --- | --- | --- | --- |
-| Web | `web/docker-compose.yml` plus mode overlays | `besedy-development`, `besedy-test`, `besedy-production` | Separate app/database and volume per mode |
-| Jobs API | `jobs-service/docker-compose.jobs-{dev,test,prod}.yml` | `besedy-{dev,test,prod}-jobs-api` | Separate API secret, pool and deployment names per mode |
-| Control plane | `jobs-service/docker-compose.prefect.yml` | `besedy-prefect-server`, `besedy-prefect-services`, `besedy-prefect-postgres` | Development/test API/UI and orchestration database |
-| Production control plane | `jobs-service/docker-compose.prefect-prod.yml` overlay | `besedy-prod-prefect-*` | Authenticated API, dedicated database and volume |
-| Host worker | `jobs-service/host-worker/besedy-ingest-worker.service` | systemd user process | One environment's pool, callback URL and host configuration |
-| ColBERT | `rag-services/docker-compose.yml` | `besedy-colbert` | Shared read service for explicitly selected catalog/index roots |
-| GPU backends | `backends/docker-compose.yml` | CLI-managed backend containers | Host-launched audio/transcription/diarization/index work |
+## Networks
 
-The web Compose wrapper fixes resource identity independently from runtime
-`APP_ENV`, sanitizes inherited variables, and validates the rendered project,
-container names, networks and database volume. Test instances may use an isolated
-`test-*` project. Production never shares its database volume with dev/test.
+- A database joins only its own environment's network.
+- Give web the full container name of its own jobs API, for example
+  `http://besedy-prod-jobs-api:8390`. Development and test share a network and both answer
+  to the alias `jobs-api`, so the alias can reach the wrong one.
+- The host worker is in no Docker network. It uses the loopback ports of Prefect and web.
+- Every bridge name starts with `br-bsdy`, so that the
+  [egress policy](egress-isolation.md) covers it.
 
-The jobs wrapper similarly fixes its Compose files/environment and rejects pool
-or deployment names belonging to another environment before creating resources.
-Stop/inspect commands stay available for a miswired stack. Its startup recipes
-remove orphan containers from that jobs project; the host worker and shared
-control plane belong to other boundaries and are preserved.
+## Sharing ColBERT
 
-## Networks and routing
+Sharing is suitable only while the environments query the same catalog and index
+roots and coordinate updates. Use a separate stack or host port for new formats,
+models, chunking, destructive rebuilds or load experiments that could affect
+production.
 
-- Each web stack has its own default network. Its database joins only that
-  network. Web also joins `besedy-prod-internal` in production and `besedy-internal` elsewhere.
-- Each jobs API joins its default and application networks plus the scheduler API
-  network, `besedy-prod-prefect` in production and `besedy-prefect` elsewhere.
-- The host worker uses the control plane's loopback API and its selected web
-  callback URL; it is not a member of a Docker bridge network.
-- ColBERT joins its own default network (`br-bsdy-rag`) and both application networks.
-  Its host port is loopback `127.0.0.1:8192`; web uses
-  `RAG_COLBERT_URL=http://besedy-colbert:8192/query`. The test stack uses its own
-  `rag-mock` container instead.
-- Bridge names start with `br-bsdy` and disable IPv6 so the existing host egress
-  policy covers them. See [egress-isolation.md](egress-isolation.md).
-
-A web app must call its own jobs API container:
-
-| Environment | Jobs URL | Host API port | Host-worker pool |
-| --- | --- | --- | --- |
-| Development | `http://besedy-dev-jobs-api:8390` | `127.0.0.1:8390` | `besedy-ingest-dev` |
-| Test | `http://besedy-test-jobs-api:8390` | `127.0.0.1:8392` | `besedy-ingest-test` |
-| Production | `http://besedy-prod-jobs-api:8390` | `127.0.0.1:8391` | `besedy-ingest-prod` |
-
-Never use the shared Compose alias `jobs-api`: development and test on
-`besedy-internal` advertise it. `besedy-jobs-api` is development-only. The web
-wrapper rejects ambiguous or cross-environment jobs hosts. Secrets must match
-between the selected web app, jobs API and host worker.
-
-## ColBERT sharing
-
-The sidecar mounts `${BESEDY_STATE_HOME}/tmp/rag_colbert` at
-`/data/state/rag_colbert`, with model caches in `besedy_colbert_model_cache` and
-`besedy_colbert_torch_cache`. Its preload comes from the resolved
-`rag-services.env`; prefer the stable `index/colbert_index` symlink.
-
-Sharing is suitable only when the environments intentionally query the same
-catalog/index roots and coordinate updates. Use a separate stack or host port
-for new formats, models, chunking, destructive rebuilds or load experiments
-that could affect production. Source roots and model selection remain explicit.
-
-## Deployment inventory and checks
-
-On the target host, confirm each web app has its own database and jobs API,
-expected loopback bindings, and the intended internal network. Confirm all three
-remaining deployments use the environment's ingest pool, with an online host
-worker. Both Prefect database volumes are external and are not removed by
-`prefect-down` or `prefect-prod-down`.
+## Checks on the production host
 
 ```bash
 docker network inspect besedy-prod-internal \
@@ -108,9 +62,9 @@ curl -fsS http://127.0.0.1:3000/api/health
 systemctl --user status besedy-ingest-worker
 ```
 
-The production internal network includes `besedy-production-web`,
-`besedy-prod-jobs-api` and `besedy-colbert`. The production database is not on that network.
+The production internal network holds the web app, the jobs API and ColBERT; the
+database is not on it. Both Prefect database volumes are external, so
+`prefect-down` and `prefect-prod-down` do not remove them.
 
-See [operations.md](operations.md#jobs-production-runtime) for deployment,
-retiring old runtime resources, version checks and recovery; see
-[recording-ingest.md](recording-ingest.md#host-worker) for host-worker setup.
+Deployment and recovery: [operations.md](operations.md#jobs-production-runtime).
+Host worker: [recording-ingest.md](recording-ingest.md#host-worker).

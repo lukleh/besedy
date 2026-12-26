@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-06
-- **Canonical references:** [Prefect jobs](../web/jobs-prefect.md), [system boundaries](0004-system-boundaries.md), [recording ingest](0008-web-recording-ingest.md)
+- **Canonical references:** [containers and jobs](../web/docker-container-topology.md), [system boundaries](0004-system-boundaries.md), [recording ingest](0008-web-recording-ingest.md)
 
 ## Context
 

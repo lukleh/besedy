@@ -563,6 +563,7 @@ prod-restart:
     cd web && {{ prod_compose }} restart web
 
 # Rebuild without the layer cache, then use the normal backup/migration/apply flow.
+# It does not end with the live site check; run `just prod-check` afterwards.
 prod-rebuild:
     just prod-build --no-cache
     just prod-apply

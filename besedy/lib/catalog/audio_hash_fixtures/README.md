@@ -5,7 +5,7 @@
 `tests/test_audio_content_hash.py::TestAudioContentSha256sum::test_decoded_hash_matches_pinned_value`
 tests them. Any ffmpeg build that reproduces these hashes may hash catalog
 audio. A build that does not must not be used until a new algorithm version
-exists (`docs/architecture.md`, Content-Addressed Storage), and
+exists (`docs/architecture.md`, Audio identity), and
 `audio_content_sha256sum` refuses to hash with it.
 
 Never regenerate or replace these files: the pinned hashes describe exactly

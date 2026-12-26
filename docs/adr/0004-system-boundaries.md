@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-07-15
-- **Canonical references:** [Architecture](../architecture.md), [web architecture](../web/architecture.md), [Prefect jobs](../web/jobs-prefect.md)
+- **Canonical references:** [Architecture](../architecture.md), [web architecture](../web/architecture.md), [containers and jobs](../web/docker-container-topology.md)
 
 ## Context
 
