@@ -413,22 +413,36 @@ export async function waitForAudioState(
  */
 export async function waitForAudioLength(context: BrowserContext): Promise<void> {
   await context.addInitScript(() => {
+    const held = new WeakMap<EventTarget, string[]>();
     for (const type of ["loadedmetadata", "canplay"]) {
       window.addEventListener(
         type,
         (event) => {
           const audio = event.target as HTMLAudioElement;
-          if (audio.duration !== Infinity) return;
+          const waiting = held.get(audio);
+          if (!waiting && audio.duration !== Infinity) return;
           event.stopImmediatePropagation();
+          if (waiting) {
+            waiting.push(type);
+            return;
+          }
+          const types = [type];
+          held.set(audio, types);
           const timer = setInterval(() => {
-            if (audio.duration === Infinity) return;
+            const current = held.get(audio) === types;
+            if (current && !Number.isFinite(audio.duration)) return;
             clearInterval(timer);
-            // NaN: the load failed or was replaced, so its event is void.
-            if (audio.duration >= 0) audio.dispatchEvent(new Event(type));
+            if (!current) return;
+            held.delete(audio);
+            for (const name of types) audio.dispatchEvent(new Event(name));
           }, 20);
         },
         true
       );
+    }
+    // A failed or replaced load takes its events with it.
+    for (const type of ["emptied", "error"]) {
+      window.addEventListener(type, (event) => held.delete(event.target!), true);
     }
   });
 }
