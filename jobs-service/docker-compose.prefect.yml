@@ -9,7 +9,7 @@ x-prefect-database-url: &prefect-database-url
 # pyproject.toml. Set PREFECT_IMAGE in the host env file only to pin a
 # different version on purpose; a copied value goes stale at the next bump.
 x-prefect-image: &prefect-image
-  ${PREFECT_IMAGE:-prefecthq/prefect:3.8.7-python3.13}
+  ${PREFECT_IMAGE:-prefecthq/prefect:3.8.9-python3.13}
 
 services:
   prefect-postgres:
