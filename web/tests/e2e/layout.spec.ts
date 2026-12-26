@@ -134,6 +134,9 @@ for (const [folder, visits] of Object.entries(PAGES)) {
         expect.soft(await findLayoutProblems(page), `${locale}: layout`).toEqual([]);
         expect.soft(await axeProblems(page, "target-size"), `${locale}: size of controls`).toEqual([]);
       }
+      // The checks above scroll the transcript, which turns following off, and its
+      // button fades to its other colours. Measure final colours only.
+      await page.addStyleTag({ content: "*, ::before, ::after { transition: none !important; }" });
       // Colours do not depend on the language.
       expect.soft(await axeProblems(page, "color-contrast"), "light: contrast").toEqual([]);
       await page.emulateMedia({ colorScheme: "dark" });
