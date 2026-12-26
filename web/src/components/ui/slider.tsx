@@ -46,9 +46,12 @@ function Slider({
       )}
       // On release Radix commits the value it last rendered. React may put off
       // rendering a move, and a busy phone then released the thumb at an
-      // earlier position, or ignored a quick drag. So render each move at once.
+      // earlier position, or ignored a quick drag. So where the release counts,
+      // render each move at once. An uncontrolled slider reports its changes
+      // from an effect, where React cannot do that.
       onValueChange={(next) => {
-        flushSync(() => onValueChange?.(next))
+        if (value && onValueCommit) flushSync(() => onValueChange?.(next))
+        else onValueChange?.(next)
       }}
       onValueCommit={(next) => {
         if (!cancelledRef.current) onValueCommit?.(next)

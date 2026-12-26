@@ -30,6 +30,8 @@ function drag(...events: [type: string, x: number][]) {
   });
 }
 
+const pointerCapture = ["setPointerCapture", "releasePointerCapture", "hasPointerCapture"] as const;
+
 describe("Slider release", () => {
   beforeEach(() => {
     vi.stubGlobal("ResizeObserver", class {
@@ -51,6 +53,8 @@ describe("Slider release", () => {
 
   afterEach(() => {
     cleanup();
+    // jsdom has none of its own, so there is nothing to put back.
+    for (const name of pointerCapture) delete (HTMLElement.prototype as Partial<HTMLElement>)[name];
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -79,5 +83,23 @@ describe("Slider release", () => {
     drag(["pointermove", 50]);
     drag(["pointermove", 20], ["pointerup", 20]);
     expect(onSeek).not.toHaveBeenCalled();
+  });
+
+  it("commits nothing when the browser cancels before the move was shown", () => {
+    const onSeek = vi.fn();
+    render(<Seekbar onSeek={onSeek} />);
+    drag(["pointerdown", 20]);
+    drag(["pointermove", 90], ["pointercancel", 90], ["lostpointercapture", 90]);
+    expect(onSeek).not.toHaveBeenCalled();
+  });
+
+  it("does not make React warn when the slider keeps its own value", () => {
+    const onChange = vi.fn();
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<Slider defaultValue={[20]} onValueChange={onChange} onValueCommit={vi.fn()} aria-label="Seek" />);
+    drag(["pointerdown", 20]);
+    drag(["pointermove", 90]);
+    expect(onChange).toHaveBeenLastCalledWith([90]);
+    expect(errors).not.toHaveBeenCalled();
   });
 });
