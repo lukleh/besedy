@@ -6,7 +6,9 @@ finishes it, readers see it as it is. This page is the procedure; `catalog gemin
 <step> --help` describes the options, and `besedy/lib/gemini_finish/` the mechanics.
 
 The service is paid per request, so every answer is kept and reused, and none is ever
-overwritten or deleted. A dry run and the `--apply` after it cost one request.
+overwritten or deleted. A dry run of `fill`, `replace` or `pieces` already
+sends the audio and costs money, for `pieces` once per piece. `--apply` with the same
+times reuses the stored answers.
 
 ## 1. Gaps
 

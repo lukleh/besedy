@@ -5,8 +5,9 @@ How the ML backends are deployed and tuned. Config keys are described in
 
 ## Runtime Model
 
-Transcription, diarization and ColBERT run in Docker; the host needs an NVIDIA
-GPU with CUDA and the NVIDIA Container Toolkit. The CLI starts one container per
+Transcription, diarization and ColBERT run in Docker. The local transcription models,
+diarization and index builds need an NVIDIA GPU with CUDA and the NVIDIA Container
+Toolkit; Gemini Transcribe is a remote service and needs no GPU. The CLI starts one container per
 run with the caller's UID and GID. Model caches stay on the host, or in named
 volumes, between runs.
 

@@ -9,7 +9,7 @@ On-disk contracts of the pipeline. The web database is in
 |------|------------|
 | **Audio hash** | SHA-256 of decoded signed 16-bit PCM audio (`pcm-s16le-16000hz-mono-sha256-v1`, 64 hex chars). Ignores container metadata, so the same decoded audio has the same hash in every file. The recording's identifier everywhere. |
 | **Speaker ID** | `SPEAKER_01` and the like are unique only within one audio file. |
-| **Backend key** | `<workflow>/<output-component>`, for example `faster-whisper/large-v3@silero_vad_v6@lang-cs`. The component is `{model}[{strategy}]@{vad}[@{align}]@lang-{language}`; the strategy exists only for NeMo (`[greedy]`, `[beam]`), and Gemini Transcribe has no VAD part. |
+| **Backend key** | `<workflow>/<output-component>`, for example `faster-whisper/large-v3@silero_vad_v6@lang-cs`. The component names the model and settings that made the output. The language is part of it, so transcripts made with different language settings never mix. |
 
 Workflow IDs are defined in `besedy/lib/backend_ids.py`. `canary-nemo-beam` writes
 under the `canary-nemo` directory.
