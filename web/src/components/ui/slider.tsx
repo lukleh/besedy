@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { flushSync } from "react-dom"
 import * as SliderPrimitive from "@radix-ui/react-slider"
 
 import { cn } from "@/lib/utils"
@@ -12,6 +13,7 @@ function Slider({
   min = 0,
   max = 100,
   "aria-label": ariaLabel,
+  onValueChange,
   onValueCommit,
   onPointerDown,
   onPointerCancel,
@@ -42,6 +44,12 @@ function Slider({
         "relative flex w-full touch-none items-center select-none data-[disabled]:opacity-50 data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-44 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col",
         className
       )}
+      // On release Radix commits the value it last rendered. React may put off
+      // rendering a move, and a busy phone then released the thumb at an
+      // earlier position, or ignored a quick drag. So render each move at once.
+      onValueChange={(next) => {
+        flushSync(() => onValueChange?.(next))
+      }}
       onValueCommit={(next) => {
         if (!cancelledRef.current) onValueCommit?.(next)
       }}
