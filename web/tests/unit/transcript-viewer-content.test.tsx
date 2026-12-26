@@ -588,9 +588,10 @@ describe("TranscriptContent scrolling", () => {
       fireEvent.scroll(viewport);
       expect(onFollowChange.mock.calls).toEqual(isReaders ? [[false]] : []);
 
-      // From there, any other scroll is the reader's.
+      // It arrives once: later even a small scroll is the reader's.
       if (isReaders) return;
-      viewportScrollTop = 600;
+      vi.advanceTimersByTime(400);
+      viewportScrollTop = 609;
       fireEvent.scroll(viewport);
       expect(onFollowChange.mock.calls).toEqual([[false]]);
     } finally {

@@ -88,8 +88,8 @@ function playheadDirection(element: Element, band: Band): PlayheadDirection | nu
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End"]);
 
 // A follow scroll that makes no progress for this long has ended or been
-// interrupted, and later scroll events are the reader's again, unless they
-// are at its target.
+// interrupted, and later scroll events are the reader's again. Only its arrival
+// at the target may still come later.
 const FOLLOW_SCROLL_STALL_MS = 250;
 const FOLLOW_SCROLL_TOLERANCE_PX = 2;
 
@@ -145,7 +145,13 @@ function useReaderScroll(
   useEffect(() => {
     followingRef.current = following;
   }, [following]);
-  const followScrollRef = useRef<{ target: number; distance: number; at: number } | null>(null);
+  const followScrollRef = useRef<{
+    target: number;
+    distance: number;
+    at: number;
+    /** An event at the target has come; a later one there is not the arrival. */
+    arrived: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (!scroller) return;
@@ -186,13 +192,14 @@ function useReaderScroll(
         const distance = Math.abs(scroller.scrollTop - followScroll.target);
         const now = performance.now();
         // Browsers can end a smooth scroll a pixel either side of the target
-        // and round once more after arriving. A busy page may hear of
-        // the arrival only long after it.
-        const arrived = distance <= FOLLOW_SCROLL_TOLERANCE_PX;
+        // and round once more after arriving.
+        const atTarget = distance <= FOLLOW_SCROLL_TOLERANCE_PX;
+        // A busy page may hear of the arrival only long after it.
+        const arriving = atTarget && !followScroll.arrived;
+        const stalled = now - followScroll.at >= FOLLOW_SCROLL_STALL_MS;
         // No closer yet: the event of a follow scroll this one replaced.
-        const closingIn =
-          distance <= followScroll.distance && now - followScroll.at < FOLLOW_SCROLL_STALL_MS;
-        if (arrived || closingIn) {
+        if (arriving || (!stalled && (atTarget || distance <= followScroll.distance))) {
+          if (atTarget) followScroll.arrived = true;
           followScroll.distance = Math.min(distance, followScroll.distance);
           followScroll.at = now;
           return;
@@ -222,7 +229,12 @@ function useReaderScroll(
     const distance = Math.abs(clamped - target.scrollTop);
     // Even one that goes nowhere: the event of the follow scroll before it may
     // still be to come, and the virtualizer ends on the exact pixel.
-    followScrollRef.current = { target: clamped, distance, at: performance.now() };
+    followScrollRef.current = {
+      target: clamped,
+      distance,
+      at: performance.now(),
+      arrived: false,
+    };
   }, []);
 }
 
