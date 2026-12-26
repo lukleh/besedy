@@ -5,7 +5,7 @@ fine-tunes Whisper large-v3 on human corrections
 ([ADR 0012](../docs/adr/0012-correction-data-contract.md)). The steps other than training
 run from the main checkout, and each command's `--help` describes its options.
 
-Choose the test recordings before the first export; see
+Choose the test recordings before their correction starts; see
 [the rules](../docs/web/data-and-database.md#correction-test-recordings-and-training-export).
 The export runs on the web host with `BESEDY_INTERNAL_BASE_URL` and
 `BESEDY_JOB_SERVICE_SECRET` set.

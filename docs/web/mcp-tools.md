@@ -34,21 +34,11 @@ again continues.
 
 ## Search
 
-`search_transcripts` ranks passages by meaning and is never exhaustive: an empty
-result does not show that a topic is absent. `find_transcript_mentions` matches
-wording exhaustively, but does no stemming, so another word form is a miss. Its
-`totalMatches` counts index chunks, not events.
+Both search tools cover each event's primary recording only. The other recordings are
+parallel captures of the same session: they would return the same passages again, and
+they are not independent evidence.
 
-- Both cover each event's primary recording only. The other recordings are parallel
-  captures of the same session and would return the same passages again, so they are
-  not independent evidence either. `includeSecondaryRecordings`, or naming a
-  recording in `audioHashes`, overrides this.
-- `locationIds` and `dateYears` refer to the event. A hidden or unknown ID in
-  `eventIds` or `audioHashes` fails the whole call with `not_found`.
-- Each result has a `transcriptRequest` for `get_transcript`. Unchanged, it replays
-  only the passage already shown, so an agent has to widen the times to verify it.
-  When it is `null` there is no transcript to check against, and the passage must not
-  be used as important evidence on its own.
+`find_transcript_mentions` does no stemming, so another word form is a miss.
 
 ## Bookmarks
 

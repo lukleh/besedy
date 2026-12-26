@@ -18,7 +18,7 @@ the database, and nothing else in the web app parses them.
 - Invalid input changes nothing: the last good data stays live, because an outdated
   catalog is better than an empty one.
 - Start one with **Sync Catalog** in catalog management or `npm run catalog:sync` in
-  `web/` (`--group <id>`, `--force`). It also runs when the server starts.
+  `web/` (`--group <id>`, `--force`).
 
 ### Contracts shared with Python
 

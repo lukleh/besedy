@@ -217,7 +217,8 @@ are heavier:
 
 - **GPU / Docker.** Transcription and diarization run as Docker images and
   require an **NVIDIA GPU with CUDA** plus the **NVIDIA Container Toolkit** (no
-  CPU path). See [docs/backends.md](docs/backends.md).
+  CPU path). Only Gemini Transcribe, a remote service, needs no GPU. See
+  [docs/backends.md](docs/backends.md).
 - **Hugging Face token (gated models).** Speaker diarization and clustering use gated pyannote
   models: create a free Hugging Face account, accept the conditions on each
   model's page, and export `HF_TOKEN` before the first run. Transcription models

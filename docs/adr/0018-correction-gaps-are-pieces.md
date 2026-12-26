@@ -1,6 +1,6 @@
 # ADR 0018: A gap between segments is a piece of the check
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-13
 - **Supersedes:** [ADR 0017](0017-correction-stretches-between-spans.md)
 - **Canonical references:** [correction data contract](0012-correction-data-contract.md), [transcript correction](0006-transcript-correction.md), [source without decoded chunks](0016-correction-source-without-decoded-chunks.md)

@@ -1,6 +1,6 @@
 # ADR 0015: An optional remote transcription service
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-11
 - **Canonical references:** [ML backends](../backends.md#gemini-transcribe-remote-service), [system boundaries](0004-system-boundaries.md), [correction data contract](0012-correction-data-contract.md)
 
