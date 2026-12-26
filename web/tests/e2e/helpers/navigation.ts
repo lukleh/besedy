@@ -405,26 +405,45 @@ export async function waitForAudioState(
 }
 
 /**
- * On a busy machine Playwright's Linux WebKit sometimes reports audio as loaded
+ * Playwright's Linux WebKit sometimes reports audio as loaded and ready to play
  * before it knows the length, and a seek at that moment lands at 0:00. A bare
- * audio element does the same, so hold that event back until the length is known.
+ * audio element does the same, mostly when it reloads through a service worker
+ * after a failed load. WebKit on macOS and Safari on iOS did not in any load
+ * measured. So hold those events back until the length is known.
  */
 export async function waitForAudioLength(context: BrowserContext): Promise<void> {
   await context.addInitScript(() => {
-    window.addEventListener(
-      "loadedmetadata",
-      (event) => {
-        const audio = event.target as HTMLAudioElement;
-        if (audio.duration !== Infinity) return;
-        event.stopImmediatePropagation();
-        const timer = setInterval(() => {
-          if (audio.duration === Infinity) return;
-          clearInterval(timer);
-          audio.dispatchEvent(new Event("loadedmetadata"));
-        }, 20);
-      },
-      true
-    );
+    const held = new WeakMap<EventTarget, string[]>();
+    for (const type of ["loadedmetadata", "canplay"]) {
+      window.addEventListener(
+        type,
+        (event) => {
+          const audio = event.target as HTMLAudioElement;
+          const waiting = held.get(audio);
+          if (!waiting && audio.duration !== Infinity) return;
+          event.stopImmediatePropagation();
+          if (waiting) {
+            waiting.push(type);
+            return;
+          }
+          const types = [type];
+          held.set(audio, types);
+          const timer = setInterval(() => {
+            const current = held.get(audio) === types;
+            if (current && !Number.isFinite(audio.duration)) return;
+            clearInterval(timer);
+            if (!current) return;
+            held.delete(audio);
+            for (const name of types) audio.dispatchEvent(new Event(name));
+          }, 20);
+        },
+        true
+      );
+    }
+    // A failed or replaced load takes its events with it.
+    for (const type of ["emptied", "error"]) {
+      window.addEventListener(type, (event) => held.delete(event.target!), true);
+    }
   });
 }
 
