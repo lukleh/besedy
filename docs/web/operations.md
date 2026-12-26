@@ -118,6 +118,9 @@ which the web container listens.
       changes run the whole `npm run test:e2e`.
 - [ ] A recent backup exists, and the host's daily snapshot job is paused if it could
       overlap the deployment.
+- [ ] If the `prefect==` pin in `pyproject.toml` differs from the live release, follow
+      [Prefect upgrades and state](#prefect-upgrades-and-state). `just prod-deploy` leaves
+      the Prefect server and the jobs API on the old version, and no deploy check notices.
 - [ ] For a database older than November 2026, the
       [baseline cutover](data-and-database.md#current-schema-baseline-cutover) is done.
 
@@ -191,6 +194,21 @@ CONFIRM_PROD_ROLLBACK="$previous_commit:$backup" \
   just prod-rollback "$previous_commit" "$backup"
 ```
 
+Everything written after that backup is lost from production. The recipe first saves the
+current state as another dump in `deploy/`, and a repeated deploy adds one too, all named
+after the checked-out commit. Take the first dump made after the previous release last ran;
+later ones may already have the failed release's schema.
+
+A rollback does not touch the ingest worker, so deploy it next:
+`just ingest-worker-deploy "$previous_commit"`. The Prefect server also stays as it is. If
+the failed release upgraded it, the old clients now use a newer server, which is untested.
+
+The `:prod` image tags still point to the failed release. Until the next deploy, do not run
+a recipe that creates containers from them, such as `just jobs-prod-start`,
+`just jobs-prod-deploy`, or `just prod-up` after `just prod-down`. Make that deploy
+`just prod-deploy-with-jobs`: a web-only one would keep the failed jobs image under the new
+commit's name.
+
 To restore only the database and keep the current release, stop everything that writes and
 save the current state first; whatever was written after the chosen dump is lost. Do not
 stop with `just prod-down`: the restore needs the running database.
@@ -255,9 +273,23 @@ A Prefect server of production's own, one jobs API per environment, and the host
 
 ### Prefect upgrades and state
 
-The server and its clients must run the same version. To upgrade production, check that
-`just jobs-prod-check-idle` passes, stop the worker, then run `just prefect-prod-down` and
-`just prefect-prod-up`, and redeploy the jobs API and the worker.
+The server and its clients must run the same version. To upgrade production, work from the
+checkout of the new release:
+
+1. Run `bash scripts/check_prefect_server_version.sh --production`. If it fails, remove or
+   update `PREFECT_IMAGE` in `jobs.env.prefect-prod` now: `just prefect-prod-down` does not
+   check it, but `just prefect-prod-up` refuses to start.
+2. Check that `just jobs-prod-check-idle` passes, then stop the worker:
+   `systemctl --user stop besedy-ingest-worker`.
+3. Run `just prefect-prod-down`, then `just prefect-prod-up`.
+4. Start the new worker at once: `just ingest-worker-deploy "$(git rev-parse HEAD)"`. Without
+   a worker an upload stays queued, and the idle check in the next step refuses.
+5. Run `just prod-deploy-with-jobs`.
+
+If the release needs the worker stopped (see [Release Workflow](#release-workflow)), run
+`just prod-build` and then `just _prod-quiesce` in place of the idle check in step 2, and do
+step 4 last. Web then stays down from step 2, so nothing can be queued; building first finds
+a failing check before the outage.
 
 Never delete the Prefect database volume to recover from a problem. Queued runs would be
 lost, and registering the deployments again does not bring them back.
@@ -315,5 +347,9 @@ host. Setup, coverage and restore drills are in
 - **Sign-in fails with a callback error:** `AUTH_URL` must match the domain exactly,
   including `www`, and the redirect URI at Google.
 - **Audio does not play:** UID 1001 must be able to read the files under `AUDIO_DIR`.
+- **A change in `web.env.prod` has no effect:** run `just prod-deploy` from the live
+  release's checkout, or `just prod-deploy-with-jobs` if that release was reached by a
+  [rollback](#rollback). `just prod-restart` and `just prod-up` keep the old values, and
+  `NEXT_PUBLIC_*` values are built into the image.
 - **Logs:** `just prod-logs`, `journalctl -u cloudflared`, and daily files in
   `WEB_LOGS_DIR`.
