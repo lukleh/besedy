@@ -1,8 +1,10 @@
 # Container Egress Isolation
 
-**Status:** Shipped in the repository; installed per host with the steps below.
-It replaces the control retired in
-[egress-control-retirement.md](egress-control-retirement.md) (issue #189).
+Installed per host with the steps below. It replaces an earlier control that
+matched one hardcoded Docker subnet: networks got other subnets when they were
+recreated, so its rules stayed loaded and matched nothing. Discovering subnets
+dynamically was rejected ([PR #123](https://github.com/lukleh/besedy/pull/123)) as
+too much machinery that still failed open.
 
 ## Threat Model and Scope
 
@@ -28,36 +30,15 @@ Docker's default bridge) are out of scope.
 
 Two parts, both static:
 
-1. **Fixed bridge names.** Every network Besedy creates uses a Linux bridge
-   named `br-bsdy*`:
+1. **Fixed bridge names.** Every network Besedy creates uses a Linux bridge named
+   `br-bsdy*`. Subnets stay automatic, and the policy never refers to them. A new network
+   needs such a name and `enable_ipv6: false`; `tests/test_egress_isolation.py` checks
+   the Compose files.
 
-   | Network | Bridge | Set by |
-   | --- | --- | --- |
-   | `besedy-internal` | `br-bsdy-int` | `scripts/docker_network.sh` |
-   | `besedy-prod-internal`, `besedy-prod-prefect` | `br-bsdy-<crc>` | `scripts/docker_network.sh` |
-   | Production scheduler database | `br-bsdy-pfdb` | Production Prefect overlay |
-   | `besedy-prefect` | `br-bsdy-pfct` | `scripts/docker_network.sh` |
-   | `besedy-production_default` | `br-bsdy-wprod` | `scripts/run_web_compose.sh` |
-   | `besedy-development_default` | `br-bsdy-wdev` | `scripts/run_web_compose.sh` |
-   | `besedy-test_default` | `br-bsdy-wtest` | `scripts/run_web_compose.sh` |
-   | isolated `besedy-test-*` instances | `br-bsdy-<crc>` | `scripts/run_web_compose.sh` |
-   | `besedy-jobs-{prod,dev,test}_default` | `br-bsdy-j{prod,dev,test}` | jobs compose files |
-   | `besedy-rag-services_default` | `br-bsdy-rag` | `rag-services/docker-compose.yml` |
-   | `besedy-backends_default` | `br-bsdy-bknd` | `backends/docker-compose.yml` |
-
-   Subnets stay auto-allocated; the policy never refers to them. Every owned
-   network sets `enable_ipv6: false`. `tests/test_egress_isolation.py` fails if
-   a compose network lacks a fixed name.
-
-2. **One nftables table**, `inet besedy_egress`
+2. **One nftables table**
    ([`web/setup/egress/besedy-egress.nft`](../../web/setup/egress/besedy-egress.nft)),
-   loaded by `besedy-container-egress.service`. Its single chain hooks
-   `prerouting` at priority `mangle` and, for packets arriving on `br-bsdy*`:
-   drops all IPv6; accepts replies (`ct state established,related`); drops new
-   connections to any local address of the host and to broadcast and multicast
-   addresses (`fib daddr type { local, broadcast, multicast }`, which also keeps
-   containers away from host daemons such as nmbd and avahi); drops new
-   connections to the private ranges above.
+   loaded at boot by `besedy-container-egress.service`. It drops new connections from
+   those bridges to the host, to private ranges and over IPv6.
 
 Why this shape:
 
@@ -91,16 +72,12 @@ Why this shape:
   survives Docker restarts, `ufw reload`, and network recreation (it matches
   names, not existing interfaces); the unit reloads it at boot.
 
-### Services That Used to Reach the Host
+### No route to the host
 
-- **ColBERT** joined `besedy-internal`; web uses
-  `RAG_COLBERT_URL=http://besedy-colbert:8192/query`. Its host port binds to
-  `127.0.0.1` for the host CLI. Searching from outside Besedy goes through the
-  MCP server (`find_transcript_mentions`), which applies catalog ACLs.
-- **`host.docker.internal`** is gone from web and the Prefect workers. A dev
-  Prefect worker can no longer call a dev web app running outside Compose; use
-  the dev web container.
-- The host ingest worker and host CLI run on the host and are not affected.
+`host.docker.internal` is not available in any container. ColBERT is reached over
+`besedy-internal`, and its host port binds `127.0.0.1` for the host CLI. A
+development Prefect worker cannot call a web app that runs outside Compose; use
+the dev web container. The ingest worker runs on the host and is not affected.
 
 ## Installing on a Host
 
@@ -156,36 +133,33 @@ over `besedy-internal` (step 2) before production web is checked.
 To change the policy later, install the new file and run
 `sudo systemctl reload besedy-container-egress.service`.
 
-**Rollback:** `sudo systemctl disable --now besedy-container-egress.service`
+### Removing the earlier control
+
+A host that ran the old control keeps its files and live rules until someone
+removes them. In a maintenance window:
+
+1. Disable and remove any `besedy-egress`, `besedy-egress-watch` and
+   `besedy-egress-refresh` systemd units or timers.
+2. Remove `/usr/local/bin/iptables-egress.sh` if present.
+3. Inspect `DOCKER-USER` for rules whose comments contain `besedy-egress` and
+   remove them.
+4. Remove a leftover `BESEDY-EGRESS` chain once nothing refers to it.
+5. Run `systemctl daemon-reload` and check the firewall and the application.
+
+This is not automated on purpose: look at who owns each rule, and at their order,
+before deleting.
+
+### Rollback
+
+`sudo systemctl disable --now besedy-container-egress.service`
 deletes the table. The bridge names and the ColBERT move can stay.
 
 ## Verification
 
-`just egress-check` (also run by `just prod-status`) runs
-[`scripts/egress-check.sh`](../../scripts/egress-check.sh) as root. For every
-running container on a `besedy*` network it:
-
-- fails if any of the container's networks lacks a `br-bsdy*` bridge or has
-  IPv6 enabled;
-- connects from the container's network namespace with `nsenter` (no tools
-  needed in the read-only images) and expects a **timeout** for: SSH on the
-  host's LAN address and on every attached network's gateway, TCP 53 on the
-  LAN router, libvirt and the host's tailnet address, Tailscale's
-  `100.100.100.100`, and a port the host publishes on all interfaces. A refused
-  or accepted connection means the packet got past the policy;
-- expects an internet address (`1.1.1.1:443`) to connect and a DNS lookup
-  through Docker's resolver (`dig @127.0.0.11`, run in the container's network
-  namespace) to answer;
-- when the whole host is checked, expects the east-west paths listed in the
-  script to connect: web to its database, jobs API, and ColBERT; the
-  production worker to the Prefect server and production web.
-
-All probes run in parallel, so the check takes about one probe timeout (2 s).
-The `host` and `private` drop counters must grow during the run, so a policy
-that matches nothing (the failure of the retired control) cannot report
-healthy because of timeouts caused elsewhere. A container that cannot be
-entered (stopped or restarting) is reported as such, not as a bypass. The
-script exits non-zero on any failure.
+`just egress-check`, also run by `just prod-status`, sends real packets from every running
+Besedy container. A blocked address must time out: a refused connection means the packet
+got past the policy. The check also needs the policy's own counters to grow, because the
+earlier control matched nothing while everything looked healthy.
 
 ## Assumptions and Residual Risk
 

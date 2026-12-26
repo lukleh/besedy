@@ -40,6 +40,8 @@ import { getMcpResourceUrl } from '@/lib/mcp/config';
 
 export type McpEventOrder = 'asc' | 'desc';
 
+// Deliberate: MCP shows every role only what a listener may see, so no role or
+// permission widens it (docs/web/mcp-server.md).
 const MCP_VISIBILITY_GRANT = grantForRole('listener');
 const MAX_FULL_TRANSCRIPT_TEXT_CHARS = 200_000;
 const MAX_FULL_TRANSCRIPT_SEGMENTS = 2_000;

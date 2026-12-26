@@ -1,7 +1,5 @@
 # New Host Bootstrap
 
-> **Last Updated:** 2026-11-05
-
 The order of one-time steps that turn a fresh Linux host into a working Besedy
 deployment: production web, ingestion/index jobs, ColBERT search, the GPU
 backends, and admin upload ingest. Each step links to the section that owns
@@ -49,19 +47,10 @@ end to end on Ubuntu 24.04 with an RTX 5070 Ti, starting from `git clone`.
    `git clone --depth 1 https://github.com/snakers4/silero-vad.git ~/.cache/torch/hub/snakers4_silero-vad_master`.
 6. **First catalog.** See [First Catalog](#first-catalog) below.
 7. **Production web:** [First Deployment on a New Host](web/operations.md#first-deployment-on-a-new-host).
-   `AUTH_URL` must be an `https://` URL (see the
-   [preflight checklist](web/operations.md#deploy-preflight-checklist)); over
-   plain `http://` every sign-in ends signed out without an error.
 8. **Prefect and the production jobs runtime:**
-   [Jobs deploy order](web/operations.md#deploy-order), steps 2 and 3.
-   `just prefect-prod-up` also needs `~/.config/lukleh/besedy/jobs.env.prefect-prod`,
-   copied from `jobs-service/.env.prefect-prod.example`. `just jobs-prod-deploy`
-   registers ingest, removal and correction-index deployments on the ingest pool.
-9. **ColBERT query server:** `just colbert-up`. Optionally set
-   `COLBERT_PRELOAD_INDEX_DIR` in `~/.config/lukleh/besedy/rag-services.env`
-   (template `rag-services/.env.example`) so it loads the index before it
-   reports healthy; without it the first search loads the index
-   ([ColBERT sidecar](backends.md#colbert-sidecar-architecture)).
+   [Jobs deploy order](web/operations.md#deploy-order).
+9. **ColBERT query server:** `just colbert-up`; see
+   [preloading](backends.md#colbert-sidecar-architecture).
 10. **Host ingest worker:** [Host worker](web/recording-ingest.md#host-worker),
     with `HF_TOKEN` in `ingest-worker.env`.
 11. **Egress policy:** [Installing on a Host](web/egress-isolation.md#installing-on-a-host).
@@ -107,9 +96,9 @@ just catalog create /path/to/recordings
 just catalog run-pipeline
 ```
 
-After production web is up, add it under **Admin -> Catalogs**, which lists the
-catalogs under `<TEXT_DATA_DIR>/catalogs` that are not registered yet. Later
-recordings can arrive through `/admin/ingest`.
+Set its timestamp as `BESEDY_ARCHIVE_ID` in the web, jobs and worker env files, and
+[register it](web/single-archive.md#registering-a-source-on-a-new-database) in the web
+database. Later recordings can arrive through `/admin/ingest`.
 
 ## Acceptance Checklist
 
