@@ -201,7 +201,8 @@ later ones may already have the failed release's schema.
 
 A rollback does not touch the ingest worker, so deploy it next:
 `just ingest-worker-deploy "$previous_commit"`. The Prefect server also stays as it is. If
-the failed release upgraded it, the old clients now use a newer server, which is untested.
+the failed release upgraded it, first
+[go back to the previous Prefect version](#going-back-to-the-previous-prefect-version).
 
 The `:prod` image tags still point to the failed release. Until the next deploy, do not run
 a recipe that creates containers from them, such as `just jobs-prod-start`,
@@ -273,23 +274,63 @@ A Prefect server of production's own, one jobs API per environment, and the host
 
 ### Prefect upgrades and state
 
-The server and its clients must run the same version. To upgrade production, work from the
-checkout of the new release:
+The server and its clients must run the same version. An upgrade can change the Prefect
+database, and an older server does not start on a changed one, so the way back needs a dump
+from before. Web is down from step 3 to step 6, so nothing can be queued in between.
 
-1. Run `bash scripts/check_prefect_server_version.sh --production`. If it fails, remove or
-   update `PREFECT_IMAGE` in `jobs.env.prefect-prod` now: `just prefect-prod-down` does not
-   check it, but `just prefect-prod-up` refuses to start.
-2. Check that `just jobs-prod-check-idle` passes, then stop the worker:
-   `systemctl --user stop besedy-ingest-worker`.
-3. Run `just prefect-prod-down`, then `just prefect-prod-up`.
-4. Start the new worker at once: `just ingest-worker-deploy "$(git rev-parse HEAD)"`. Without
-   a worker an upload stays queued, and the idle check in the next step refuses.
-5. Run `just prod-deploy-with-jobs`.
+Work from the checkout of the new release:
 
-If the release needs the worker stopped (see [Release Workflow](#release-workflow)), run
-`just prod-build` and then `just _prod-quiesce` in place of the idle check in step 2, and do
-step 4 last. Web then stays down from step 2, so nothing can be queued; building first finds
-a failing check before the outage.
+1. Run `bash scripts/check_prefect_server_version.sh --production`. If it fails, note the
+   old value of `PREFECT_IMAGE` in `jobs.env.prefect-prod`, then update or remove it. The
+   check compares only the tag, so make sure that the image exists:
+   `docker image inspect <resolved image> >/dev/null || docker pull <resolved image>`. Keep
+   the old image too; the way back needs it.
+2. Run `just prod-build` and `just jobs-prod-build`, to find a failing build before the outage.
+3. Run `just _prod-quiesce`, then `systemctl --user stop besedy-ingest-worker`.
+4. Save the Prefect database. The dump can hold secrets; delete it once the release is accepted.
+
+   ```bash
+   dump=~/prefect-before-upgrade.dump
+   (umask 077; docker exec besedy-prod-prefect-postgres \
+     sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$dump")
+   docker exec -i besedy-prod-prefect-postgres pg_restore -f /dev/null < "$dump" && echo complete
+   ```
+
+   Go on only if it prints `complete`.
+5. Run `just prefect-prod-down`, `just prefect-prod-up`, then `just prefect-prod-status`.
+6. Run `just prod-deploy-with-jobs`.
+7. Start the new worker: `just ingest-worker-deploy "$(git rev-parse HEAD)"`.
+
+### Going back to the previous Prefect version
+
+This also works when the new server does not start. Everything Prefect recorded since the
+dump is lost.
+
+1. Stop what uses Prefect: `systemctl --user stop besedy-ingest-worker` and
+   `docker stop besedy-production-web besedy-prod-jobs-api`.
+2. Put the old database back. Skip this if the new server was never started.
+
+   ```bash
+   dump=~/prefect-before-upgrade.dump
+   docker stop besedy-prod-prefect-services besedy-prod-prefect-server
+   docker exec -i besedy-prod-prefect-postgres sh -c '
+     dropdb --force -U "$POSTGRES_USER" "$POSTGRES_DB" &&
+     createdb -U "$POSTGRES_USER" "$POSTGRES_DB" &&
+     pg_restore --exit-on-error -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$dump"
+   ```
+
+3. Restore the old value of `PREFECT_IMAGE`, if it had one. In the checkout of the previous
+   release run `just prefect-prod-up`, then `just prefect-prod-status`.
+4. If the upgrade did not get to the backup in its step 6, web and the jobs API are still
+   the old containers. Start them and the old worker again:
+
+   ```bash
+   just prod-restart
+   bash scripts/run_jobs_compose.sh production start jobs-api
+   systemctl --user start besedy-ingest-worker
+   ```
+
+   Otherwise go on with [Rollback](#rollback).
 
 Never delete the Prefect database volume to recover from a problem. Queued runs would be
 lost, and registering the deployments again does not bring them back.
