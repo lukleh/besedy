@@ -307,15 +307,17 @@ Work from the checkout of the new release:
 
 ### Going back to the previous Prefect version
 
-This also works when the new server does not start. If the dump has to be restored,
-everything Prefect recorded since then is lost.
+This also works when the new server does not start. Everything Prefect recorded since the
+dump is lost. If the upgrade stopped before its step 5, the old server still runs: restore
+`PREFECT_IMAGE` and do only step 4.
 
 1. Stop what uses Prefect: `systemctl --user stop besedy-ingest-worker` and
    `docker stop besedy-production-web besedy-prod-jobs-api`.
 2. Restore the old value of `PREFECT_IMAGE`, if it had one. In the checkout of the previous
-   release run `just prefect-prod-up`. If it succeeds, the database still fits: go to step 4.
-3. If it failed because the upgrade changed the database, put the dump back and start again.
-   `docker logs besedy-prod-prefect-db-upgrade` then says `Can't locate revision`.
+   release run `just prefect-prod-up`. It may fail on the changed database; it is needed
+   only to create the database container.
+3. Put the dump back and start again. Do this also when step 2 succeeded: work queued since
+   the dump would block the rollback of web.
 
    ```bash
    dump=<file from step 4 of the upgrade>
