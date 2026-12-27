@@ -184,6 +184,10 @@ Every build keeps its web and jobs images under the commit's name, and every dep
 keeps a backup in `BACKUP_DIR/deploy/`. Pause the host's daily snapshot job first, and
 check that no run of it is active or waiting for its lock.
 
+A rollback leaves the Prefect server as it is. If the failed release upgraded it, first do
+steps 1 to 3 of
+[Going back to the previous Prefect version](#going-back-to-the-previous-prefect-version).
+
 To go back to an earlier release, choose its commit and the backup made just before the
 failed one:
 
@@ -200,9 +204,7 @@ after the checked-out commit. Take the first dump made after the previous releas
 later ones may already have the failed release's schema.
 
 A rollback does not touch the ingest worker, so deploy it next:
-`just ingest-worker-deploy "$previous_commit"`. The Prefect server also stays as it is. If
-the failed release upgraded it, first
-[go back to the previous Prefect version](#going-back-to-the-previous-prefect-version).
+`just ingest-worker-deploy "$previous_commit"`.
 
 The `:prod` image tags still point to the failed release. Until the next deploy, do not run
 a recipe that creates containers from them, such as `just jobs-prod-start`,
@@ -290,15 +292,17 @@ Work from the checkout of the new release:
 4. Save the Prefect database. The dump can hold secrets; delete it once the release is accepted.
 
    ```bash
-   dump=~/prefect-before-upgrade.dump
-   (umask 077; docker exec besedy-prod-prefect-postgres \
-     sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$dump")
-   docker exec -i besedy-prod-prefect-postgres pg_restore -f /dev/null < "$dump" && echo complete
+   dump="$(mktemp ~/prefect-before-upgrade.XXXXXX)"
+   docker exec besedy-prod-prefect-postgres \
+     sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$dump" &&
+     docker exec -i besedy-prod-prefect-postgres pg_restore -f /dev/null < "$dump" &&
+     echo "Complete: $dump"
    ```
 
-   Go on only if it prints `complete`.
+   Go on only if it prints `Complete`, and note the file name.
 5. Run `just prefect-prod-down`, `just prefect-prod-up`, then `just prefect-prod-status`.
-6. Run `just prod-deploy-with-jobs`.
+6. Run `just _prod-apply-with-jobs`, then `just _prod-check-deployed "$(git rev-parse HEAD)"`.
+   That is `just prod-deploy-with-jobs` without building again during the outage.
 7. Start the new worker: `just ingest-worker-deploy "$(git rev-parse HEAD)"`.
 
 ### Going back to the previous Prefect version
@@ -308,11 +312,15 @@ dump is lost.
 
 1. Stop what uses Prefect: `systemctl --user stop besedy-ingest-worker` and
    `docker stop besedy-production-web besedy-prod-jobs-api`.
-2. Put the old database back. Skip this if the new server was never started.
+2. Put the old database back, also when the new server never started: the database is
+   changed before that. Skip this only if `just prefect-prod-up` was not run yet, or
+   refused with `MISMATCH`.
 
    ```bash
-   dump=~/prefect-before-upgrade.dump
+   dump=<file from step 4 of the upgrade>
    docker stop besedy-prod-prefect-services besedy-prod-prefect-server
+   docker start besedy-prod-prefect-postgres
+   until docker exec besedy-prod-prefect-postgres pg_isready; do sleep 1; done
    docker exec -i besedy-prod-prefect-postgres sh -c '
      dropdb --force -U "$POSTGRES_USER" "$POSTGRES_DB" &&
      createdb -U "$POSTGRES_USER" "$POSTGRES_DB" &&
@@ -330,7 +338,8 @@ dump is lost.
    systemctl --user start besedy-ingest-worker
    ```
 
-   Otherwise go on with [Rollback](#rollback).
+   Otherwise run `just prod-rollback` as in [Rollback](#rollback), then deploy the previous
+   worker as described there.
 
 Never delete the Prefect database volume to recover from a problem. Queued runs would be
 lost, and registering the deployments again does not bring them back.
