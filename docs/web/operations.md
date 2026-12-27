@@ -307,30 +307,28 @@ Work from the checkout of the new release:
 
 ### Going back to the previous Prefect version
 
-This also works when the new server does not start. Everything Prefect recorded since the
-dump is lost.
+This also works when the new server does not start. If the dump has to be restored,
+everything Prefect recorded since then is lost.
 
 1. Stop what uses Prefect: `systemctl --user stop besedy-ingest-worker` and
    `docker stop besedy-production-web besedy-prod-jobs-api`.
-2. Put the old database back, also when the new server never started: the database is
-   changed before that. Skip this only if `just prefect-prod-up` was not run yet, or
-   refused with `MISMATCH`.
+2. Restore the old value of `PREFECT_IMAGE`, if it had one. In the checkout of the previous
+   release run `just prefect-prod-up`. If it succeeds, the database still fits: go to step 4.
+3. If it failed because the upgrade changed the database, put the dump back and start again.
+   `docker logs besedy-prod-prefect-db-upgrade` then says `Can't locate revision`.
 
    ```bash
    dump=<file from step 4 of the upgrade>
    docker stop besedy-prod-prefect-services besedy-prod-prefect-server
-   docker start besedy-prod-prefect-postgres
-   until docker exec besedy-prod-prefect-postgres pg_isready; do sleep 1; done
    docker exec -i besedy-prod-prefect-postgres sh -c '
      dropdb --force -U "$POSTGRES_USER" "$POSTGRES_DB" &&
      createdb -U "$POSTGRES_USER" "$POSTGRES_DB" &&
-     pg_restore --exit-on-error -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$dump"
+     pg_restore --exit-on-error -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$dump" &&
+     just prefect-prod-up
    ```
 
-3. Restore the old value of `PREFECT_IMAGE`, if it had one. In the checkout of the previous
-   release run `just prefect-prod-up`, then `just prefect-prod-status`.
-4. If the upgrade did not get to the backup in its step 6, web and the jobs API are still
-   the old containers. Start them and the old worker again:
+4. Run `just prefect-prod-status`. If the upgrade did not get to the backup in its step 6,
+   web and the jobs API are still the old containers. Start them and the old worker again:
 
    ```bash
    just prod-restart
