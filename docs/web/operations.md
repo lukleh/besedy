@@ -309,7 +309,8 @@ Work from the checkout of the new release:
 
 This also works when the new server does not start. Everything Prefect recorded since the
 dump is lost. If the upgrade stopped before its step 5, the old server still runs: restore
-`PREFECT_IMAGE` and do only step 4.
+the old value of `PREFECT_IMAGE`, if it had one, and do only step 4, in the checkout of the
+previous release.
 
 1. Stop what uses Prefect: `systemctl --user stop besedy-ingest-worker` and
    `docker stop besedy-production-web besedy-prod-jobs-api`.
