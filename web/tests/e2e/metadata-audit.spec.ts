@@ -11,6 +11,9 @@ import { URLS, FIRST_RECORDING, TEST_CATALOG_ID } from "./helpers/fixtures";
 import { waitForPageReady } from "./helpers/navigation";
 
 test.describe("Metadata Audit Logging", () => {
+  // Each test edits the first recording, as does one in workflows.spec.ts.
+  test.describe.configure({ lock: "first-recording-metadata" });
+
   test("METADATA_UPDATED: logged when a curator saves metadata changes", async ({
     page,
   }, testInfo) => {
