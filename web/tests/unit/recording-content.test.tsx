@@ -630,10 +630,10 @@ describe("RecordingContent", () => {
     try {
       render(<RecordingContent params={{ catalogId: CATALOG_ID, hash: HASH }} />);
       const options = useQueryMock.mock.calls
-        .map(([arg]) => arg as { queryKey?: unknown[]; queryFn?: () => Promise<unknown> })
+        .map(([arg]) => arg as { queryKey?: unknown[]; queryFn?: (context: object) => Promise<unknown> })
         .find((arg) => arg.queryKey?.[0] === "audio-variants");
 
-      const data = (await options!.queryFn!()) as { sources: Array<{ formats?: string[] }> };
+      const data = (await options!.queryFn!({})) as { sources: Array<{ formats?: string[] }> };
 
       // The response schema must not strip the field the AAC choice depends on.
       expect(data.sources[0].formats).toEqual(["webm", "aac"]);

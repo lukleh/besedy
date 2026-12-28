@@ -142,6 +142,75 @@ test.describe("Listening @smoke", () => {
     await expect(inList(page).getByLabel(/listened/i)).toHaveCount(0);
   });
 
+  // iOS ends Safari's media process when it needs the memory, and WebKit then
+  // reloads the audio by itself in a page that stays open. load() resets the
+  // element the same way; `just device-check` ends the real process.
+  test("the player keeps its place when the browser reloads the audio", async ({ page }) => {
+    await loginAsEmail(page, await newPerson("listener"));
+    await page.goto(URLS.recording(LONG_RECORDING.hash));
+    await waitForPageReady(page);
+    const play = page.getByTestId("audio-play-button");
+    await play.click();
+    await expectPlaybackAdvances(page);
+    await dragPlaybackTo(page, 0.5);
+    await expectPlaybackAdvances(page);
+    await play.click();
+    await expect(play).toHaveAttribute("aria-label", "Play");
+    const stoppedAt = (await playbackPosition(page))!;
+
+    const audio = page.locator("audio");
+    const afterReset = await audio.evaluate((element: HTMLAudioElement) => {
+      element.load();
+      return element.currentTime;
+    });
+    expect(afterReset).toBe(0);
+
+    await expect.poll(() => playbackPosition(page)).toBeCloseTo(stoppedAt, 0);
+    const shown = page.getByRole("slider", { name: /playback progress/i });
+    expect(Math.abs(Number(await shown.getAttribute("aria-valuenow")) - stoppedAt)).toBeLessThan(2);
+    expect(await audio.evaluate((element: HTMLAudioElement) => element.paused)).toBe(true);
+
+    // From 0:00 a skip would save 0:10 over the listener's place.
+    await page.getByTestId("audio-skip-forward").click();
+    await expect.poll(() => savedPosition(page, LONG_RECORDING.hash)).toBeCloseTo(stoppedAt + 10, 0);
+    await play.click();
+    await expectPlaybackAdvances(page);
+  });
+
+  test("an iPhone keeps the AAC copy when a request fails after a reconnect", async ({
+    browser,
+    browserName,
+  }) => {
+    test.skip(browserName !== "webkit", "Other browsers play the WebM from the start");
+    // In WebKit a page's requests bypass page.route once a service worker controls it.
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    await waitForAudioLength(context);
+    const page = await context.newPage();
+    await loginAsEmail(page, await newPerson("listener"));
+    await page.goto(URLS.recording(LONG_RECORDING.hash));
+    await waitForPageReady(page);
+    await dragPlaybackTo(page, 0.5);
+    const audio = page.locator("audio");
+    const source = () => audio.evaluate((element: HTMLAudioElement) => element.currentSrc);
+    const before = await source();
+    expect(new URL(before).searchParams.get("format")).toBe("aac");
+    const stoppedAt = (await playbackPosition(page))!;
+
+    await page.route("**/audio/sources", (route) => route.fulfill({ status: 503 }));
+    const failed = page.waitForResponse(
+      (response) => response.url().endsWith("/audio/sources") && response.status() === 503
+    );
+    await context.setOffline(true);
+    await context.setOffline(false);
+    await failed;
+
+    await page.getByTestId("audio-play-button").click();
+    await expectPlaybackAdvances(page);
+    expect(await source()).toBe(before);
+    expect(await playbackPosition(page)).toBeGreaterThan(stoppedAt);
+    await context.close();
+  });
+
   test("a linked passage plays only that passage and opening it keeps the saved position", async ({
     page,
   }) => {
