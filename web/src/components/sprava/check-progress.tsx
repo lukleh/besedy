@@ -56,8 +56,8 @@ function sumSeconds(items: readonly OverviewItem[]) {
 
 /**
  * Recordings grouped by the day and place of their event, which is what a
- * gathering with several sessions shares. A recording without an event stands
- * alone. The newest event comes first.
+ * gathering with several sessions shares. An event whose day or place is
+ * not known, and a recording without an event, stand alone. The newest event comes first.
  */
 export function groupRecordings(items: readonly OverviewItem[]): RecordingGroup[] {
   const groups = new Map<string, OverviewItem[]>();
@@ -66,7 +66,9 @@ export function groupRecordings(items: readonly OverviewItem[]): RecordingGroup[
     const key =
       recording.eventId === null
         ? `recording:${recording.audioHash}`
-        : `${recording.dateYear}-${recording.dateMonth}-${recording.dateDay}|${recording.locationName}`;
+        : !recording.dateYear || !recording.dateMonth || !recording.dateDay || !recording.locationName
+          ? `event:${recording.eventId}`
+          : `${recording.dateYear}-${recording.dateMonth}-${recording.dateDay}|${recording.locationName}`;
     groups.set(key, [...(groups.get(key) ?? []), item]);
   }
   const dateOf = ({ items: [{ recording }] }: RecordingGroup) =>
@@ -128,6 +130,12 @@ export function describeShare(done: number, total: number): { share: string; per
   return { share: near ? near[0] : "percent", percent };
 }
 
+/** A part in percent. Rounding hides neither work that is there nor work that is left. */
+function formatPercent(part: number, total: number): string {
+  if (part <= 0) return "0 %";
+  return `${part >= total ? 100 : Math.min(99, Math.max(1, Math.round((part / total) * 100)))} %`;
+}
+
 /** Whole hours, or minutes while there is less than one. */
 function formatHours(seconds: number): string {
   return seconds >= 3600 ? `${Math.round(seconds / 3600)} h` : formatHoursMinutes(seconds);
@@ -181,6 +189,9 @@ function Summary({ items }: { items: OverviewItem[] }) {
   const t = useTranslations("checkProgress");
   const { seconds, totalSeconds } = sumSeconds(items);
   if (totalSeconds === 0) return <p className="rounded-xl border p-4 sm:p-5">{t("empty")}</p>;
+  const [doneHours, totalHours] = [seconds.done, totalSeconds].map((value) => Math.round(value / 3600));
+  // In whole hours, unfinished work can look finished. Then the minutes are said too.
+  const looksFinished = seconds.done < totalSeconds && doneHours === totalHours;
 
   return (
     <section
@@ -190,12 +201,12 @@ function Summary({ items }: { items: OverviewItem[] }) {
     >
       <p className="text-lg">
         <strong>{t("share", describeShare(seconds.done, totalSeconds))}</strong>{" "}
-        {seconds.done >= 3600
-          ? t("checkedHours", {
-              done: Math.round(seconds.done / 3600),
-              total: Math.round(totalSeconds / 3600),
-            })
-          : t("checked", { done: formatHours(seconds.done), total: formatHours(totalSeconds) })}
+        {seconds.done >= 3600 && !looksFinished
+          ? t("checkedHours", { done: doneHours, total: totalHours })
+          : t("checked", {
+              done: formatHoursMinutes(seconds.done),
+              total: looksFinished ? formatHoursMinutes(totalSeconds) : formatHours(totalSeconds),
+            })}
       </p>
       <StateBar
         seconds={seconds}
@@ -443,7 +454,7 @@ function Events({ groups }: { groups: Array<{ group: RecordingGroup; names: stri
       <tbody className={BODY}>
         {groups.map(({ group, names }) => {
           const { seconds, totalSeconds, lastActivityAt } = group;
-          const percent = (state: SpanState) => `${Math.round((seconds[state] / totalSeconds) * 100)} %`;
+          const percent = (state: SpanState) => formatPercent(seconds[state], totalSeconds);
           // What is left to read; after that, what the event still waits for.
           const left = formatHoursMinutes(Math.max(60, seconds.not_reviewed));
           const waitsFor = (["needs_second_approval", "needs_attention", "done"] as const).find(

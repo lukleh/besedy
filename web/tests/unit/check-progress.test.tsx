@@ -109,6 +109,21 @@ describe("groupRecordings", () => {
     const alone = { recording: { eventId: null } };
     expect(groupRecordings([check("a", { done: 1 }, alone), check("b", { done: 1 }, alone)])).toHaveLength(2);
   });
+
+  it("keeps events apart when their day or place is not known", () => {
+    const unknown = (eventId: number, more: Partial<Recording>) =>
+      check(`e${eventId}`, { done: 1 }, { recording: { eventId, ...more } });
+    expect(
+      groupRecordings([
+        unknown(21, { dateYear: null, dateMonth: null, dateDay: null }),
+        unknown(22, { dateYear: null, dateMonth: null, dateDay: null }),
+        unknown(23, { dateDay: null }),
+        unknown(24, { dateDay: null }),
+        unknown(25, { locationName: null }),
+        unknown(26, { locationName: null }),
+      ])
+    ).toHaveLength(6);
+  });
 });
 
 describe("describeShare", () => {
@@ -233,6 +248,20 @@ describe("CheckProgress", () => {
         name: "Hotovo 96 h, čeká na druhé čtení 18 h, sporné 3 h, nezkontrolováno 283 h",
       })
     ).toBeInTheDocument();
+  });
+
+  it("does not call the work finished because of rounding", async () => {
+    const data = design();
+    data.workspaces = [check("almost", { done: 358_900, needs_second_approval: 1_700 })];
+    data.notStarted = [];
+    data.disputes = { total: 0, items: [] };
+    await open(data);
+
+    const summary = screen.getByTestId("check-progress-summary");
+    expect(summary).toHaveTextContent("Hotovo je 99 %. 99 h 42 min z 100 h 10 min nahrávek má zkontrolovaný přepis.");
+    expect(within(screen.getByTestId("check-progress-event")).getByRole("img")).toHaveAccessibleName(
+      /^Hotovo 99 %, čeká na druhé čtení 1 %/
+    );
   });
 
   it("says what waits for somebody and opens the list in place", async () => {
