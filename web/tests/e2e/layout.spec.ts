@@ -55,6 +55,7 @@ const PAGES: Record<string, Visit[] | string> = {
   "(app)/admin/corrections": [{ to: "/admin/corrections" }],
   "(app)/admin/ingest": [{ to: "/admin/ingest" }],
   "(app)/admin/mcp": [{ to: "/admin/mcp" }],
+  "(app)/admin/people": [{ to: "/admin/people" }, { to: "/admin/people", as: "host" }],
   "(app)/admin/transcript-order": [{ to: "/admin/transcript-order" }],
   "(app)/admin/users": [{ to: "/admin/users" }],
   "(app)/admin/users/[id]": [{ to: async () => `/admin/users/${await getUserIdByEmail(ROLE_EMAILS.superadmin)}` }],

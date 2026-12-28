@@ -36,7 +36,7 @@ test.describe("Invitation sign-in @smoke", () => {
     try {
       const host = await hostContext.newPage();
       await devLogin(host, "host");
-      await host.goto(URLS.catalogSettings);
+      await host.goto(URLS.people);
       await addPerson(host, email, /^Reader/);
       let row = await findPerson(host, email);
       await expect(row).toContainText("Reader");
@@ -53,6 +53,8 @@ test.describe("Invitation sign-in @smoke", () => {
       const accessApi = `/api/catalogs/${TEST_CATALOG_ID}/access`;
       expect((await page.request.get(accessApi)).status()).toBe(403);
       await page.goto(URLS.catalogSettings);
+      await expect(page).toHaveURL(URLS.catalog);
+      await page.goto(URLS.people);
       await expect(page).toHaveURL(URLS.catalog);
 
       await host.reload();

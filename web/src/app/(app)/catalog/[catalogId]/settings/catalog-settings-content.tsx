@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { useCatalogContext } from "@/hooks/use-catalog-context";
 import { ApiError, fetchJson } from "@/lib/api/fetch-json";
-import { PeopleSection } from "@/components/people/people-section";
 import { CatalogSettingsConfigCard } from "./catalog-settings-config-card";
 import { CatalogSettingsCorrectionGuideCard } from "./catalog-settings-correction-guide-card";
 import { CatalogSettingsEventHealthCard } from "./catalog-settings-event-health-card";
@@ -290,27 +289,15 @@ export default function CatalogSettingsContent({
     );
   }
 
-  // A person with nothing else here gets a page about people, not a section of
-  // a page about the catalog.
-  const hasOtherCards = Object.entries(cards).some(
-    ([card, isShown]) => isShown && card !== "access"
-  );
-
   return (
     <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      {hasOtherCards && (
-        <div>
-          <div className="flex items-center gap-2">
-            <Settings className="h-5 w-5" />
-            <h1 className="text-2xl font-bold">{t("titleDefault")}</h1>
-          </div>
-          <p className="text-muted-foreground">{t("description")}</p>
+      <div>
+        <div className="flex items-center gap-2">
+          <Settings className="h-5 w-5" />
+          <h1 className="text-2xl font-bold">{t("titleDefault")}</h1>
         </div>
-      )}
-
-      {cards.access && (
-        <PeopleSection catalogId={catalogId} heading={hasOtherCards ? "h2" : "h1"} />
-      )}
+        <p className="text-muted-foreground">{t("description")}</p>
+      </div>
 
       {cards.transcriptExports && (
         <CatalogSettingsTranscriptExportsCard

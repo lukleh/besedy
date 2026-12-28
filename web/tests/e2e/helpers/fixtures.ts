@@ -51,6 +51,7 @@ export const URLS = {
   recording: (hash: string) => `/catalog/${TEST_CATALOG_ID}/recording/${hash}`,
   recordingEdit: (hash: string) => `/catalog/${TEST_CATALOG_ID}/recording/${hash}/edit`,
   event: (eventId: number) => `/catalog/${TEST_CATALOG_ID}/event/${eventId}`,
+  people: "/admin/people",
   catalogSettings: `/catalog/${TEST_CATALOG_ID}/settings`,
   settings: "/settings",
   admin: "/admin",

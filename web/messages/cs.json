@@ -24,9 +24,7 @@
     "settings": "Nastavení",
     "bookmarks": "Záložky",
     "downloads": "Stažené",
-    "admin": "Administrace",
     "enums": "Číselníky katalogu",
-    "catalogSettings": "Správa katalogu",
     "signIn": "Přihlásit",
     "signOut": "Odhlásit",
     "toggleTheme": "Přepnout téma",
@@ -603,11 +601,12 @@
     "clearField": "Vymazat {field}"
   },
   "admin": {
-    "title": "Administrace",
+    "title": "Správa",
     "nav": {
       "dashboard": "Přehled",
+      "people": "Lidé",
       "users": "Uživatelé",
-      "catalogs": "Katalogy",
+      "catalogs": "Správa katalogu",
       "ingest": "Nahrání záznamů",
       "corrections": "Kontrola přepisů",
       "transcripts": "Pořadí přepisů",
@@ -1801,7 +1800,7 @@
   },
   "catalogSettings": {
     "titleDefault": "Správa katalogu",
-    "description": "Správa přístupu, metadat a nastavení katalogu",
+    "description": "Seznamy, pravidla a nastavení katalogu",
     "lookups": {
       "title": "Číselníky katalogu",
       "description": "Zvukaři, místa a alba, ze kterých vybírají metadata tohoto katalogu."

@@ -15,6 +15,10 @@ vi.mock("@/lib/access/capabilities", () => ({
   getAdminCapability: vi.fn(),
 }));
 
+vi.mock("@/lib/access/require-sprava-page", () => ({
+  getSpravaPageIds: vi.fn().mockResolvedValue(["people"]),
+}));
+
 describe("me permissions route", () => {
   let requireAuth: ReturnType<typeof vi.fn>;
   let getAdminCapability: ReturnType<typeof vi.fn>;
@@ -44,6 +48,7 @@ describe("me permissions route", () => {
       isSuperadmin: false,
       isAdmin: true,
       canAccessAdmin: true,
+      spravaPages: ["people"],
     });
     expect(getAdminCapability).toHaveBeenCalledWith("admin-1");
   });

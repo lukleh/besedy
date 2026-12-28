@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET } from "@/app/api/catalogs/[id]/capability/route";
-import { grantForRole } from "@/lib/policy/catalog-permissions";
 
 vi.mock("@/lib/auth/permissions", () => ({
   requireAuth: vi.fn(),
@@ -90,7 +89,6 @@ describe("catalog capability route", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
-      canAccessSettings: true,
       canViewCorrectionOverview: true,
     });
     expect(getCatalogCapability).toHaveBeenCalledWith(
@@ -98,35 +96,6 @@ describe("catalog capability route", () => {
       "user-1",
       { activeCatalogOnly: false }
     );
-  });
-
-  // The answer is worked out from real grants, by the rule the page itself uses.
-  it.each([
-    ["curator", true],
-    ["host", true],
-    ["corrector", false],
-    ["listener", false],
-  ] as const)("tells a %s whether Manage catalog opens: %s", async (role, expected) => {
-    const { buildCatalogCapability } = await vi.importActual<
-      typeof import("@/lib/access/capabilities")
-    >("@/lib/access/capabilities");
-    requireAuth.mockResolvedValue("user-1");
-    getCatalogCapability.mockResolvedValue(
-      buildCatalogCapability(
-        { userId: "user-1", isAuthenticated: true, userStatus: "ACTIVE", canEnterPortal: true },
-        "20260201_120000",
-        true,
-        grantForRole(role),
-        false
-      )
-    );
-
-    const response = await GET(
-      new NextRequest("http://localhost/api/catalogs/20260201_120000/capability"),
-      { params: Promise.resolve({ id: "20260201_120000" }) }
-    );
-
-    await expect(response.json()).resolves.toMatchObject({ canAccessSettings: expected });
   });
 
   it("follows the correction page, which publishing alone does not open", async () => {
@@ -184,7 +153,6 @@ describe("catalog capability route", () => {
     );
 
     await expect(response.json()).resolves.toMatchObject({
-      canAccessSettings: true,
       canViewCorrectionOverview: false,
     });
   });

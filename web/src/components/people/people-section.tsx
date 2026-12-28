@@ -28,8 +28,6 @@ const FOLDED_LENGTH = 15;
 
 interface PeopleSectionProps {
   catalogId: string;
-  /** The heading is the page's own when nothing else is on the page. */
-  heading?: "h1" | "h2";
 }
 
 /**
@@ -38,7 +36,7 @@ interface PeopleSectionProps {
  * Loads its own data and takes what the viewer may change from the server's
  * answer, so a page only has to place it.
  */
-export function PeopleSection({ catalogId, heading: Heading = "h2" }: PeopleSectionProps) {
+export function PeopleSection({ catalogId }: PeopleSectionProps) {
   const t = useTranslations("people");
   const query = usePeople(catalogId);
   // Kept when a refresh fails: an open form must not vanish with what was typed.
@@ -54,12 +52,12 @@ export function PeopleSection({ catalogId, heading: Heading = "h2" }: PeopleSect
   if (!data) {
     return (
       <div className="space-y-4">
-        <Heading className="text-2xl font-bold">{t("title")}</Heading>
+        <h1 className="text-2xl font-bold">{t("title")}</h1>
         <LoadError query={query} />
       </div>
     );
   }
-  return <People catalogId={catalogId} heading={Heading} query={query} {...data} />;
+  return <People catalogId={catalogId} query={query} {...data} />;
 }
 
 function LoadError({ query }: { query: ReturnType<typeof usePeople> }) {
@@ -84,11 +82,10 @@ const WAITS = "transition-opacity aria-disabled:opacity-50 aria-disabled:delay-5
 
 function People({
   catalogId,
-  heading: Heading,
   query: peopleQuery,
   people,
   permissions,
-}: Required<PeopleSectionProps> & {
+}: PeopleSectionProps & {
   query: ReturnType<typeof usePeople>;
   people: Person[];
   permissions: PeoplePermissions;
@@ -162,7 +159,7 @@ function People({
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <Heading className="text-2xl font-bold">{t("title")}</Heading>
+          <h1 className="text-2xl font-bold">{t("title")}</h1>
           <p className="text-muted-foreground">{t("description")}</p>
         </div>
         {permissions.manageableRoles.length > 0 && (

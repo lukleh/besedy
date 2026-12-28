@@ -262,7 +262,7 @@ test.describe("Pending Admission Management", () => {
       test(`${viewer} can add a person and change them before they sign in`, async ({ page }) => {
         const email = uniqueEmail(`${viewer}-added`);
         await loginAs(page, viewer);
-        await page.goto(URLS.catalogSettings);
+        await page.goto(URLS.people);
         await waitForPageReady(page);
 
         await addPerson(page, email, /^Reader/);

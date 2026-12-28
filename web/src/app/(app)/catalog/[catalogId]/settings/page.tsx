@@ -23,8 +23,9 @@ export default async function CatalogSettingsPage({
     (await findActiveCatalog(catalogId)) !== null
   );
 
-  if (!canOpenCatalogSettings(cards)) {
-    redirect(`/catalog/${catalogId}`);
+  if (!canOpenCatalogSettings({ ...cards, access: false })) {
+    // People moved to the administration; old links and bookmarks follow.
+    redirect(cards.access ? "/admin/people" : `/catalog/${catalogId}`);
   }
 
   // Catalog paths and the default and active flags stay with system admins

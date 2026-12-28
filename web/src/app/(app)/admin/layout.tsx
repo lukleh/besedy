@@ -1,4 +1,4 @@
-import { requireAdminPageAccess } from "@/lib/access/require-admin-page";
+import { requireAnySpravaPage } from "@/lib/access/require-sprava-page";
 import AdminLayoutClient from "./admin-layout-client";
 
 export default async function AdminLayout({
@@ -6,7 +6,7 @@ export default async function AdminLayout({
 }: {
   children: React.ReactNode;
 }) {
-  await requireAdminPageAccess();
+  const { pageIds } = await requireAnySpravaPage();
 
-  return <AdminLayoutClient>{children}</AdminLayoutClient>;
+  return <AdminLayoutClient pageIds={pageIds}>{children}</AdminLayoutClient>;
 }

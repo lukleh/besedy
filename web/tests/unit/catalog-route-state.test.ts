@@ -62,7 +62,7 @@ describe("catalog route state helpers", () => {
     expect(result.backTargetLabel).toBe("Back");
   });
 
-  it.each(["/", "/catalog", "/catalog/20260101_120000", "/admin", "/admin/users/u1", "/auth/signin", "/unknown"])(
+  it.each(["/", "/catalog", "/catalog/20260101_120000", "/auth/signin", "/unknown"])(
     "shows the logo on %s",
     (pathname) => {
       const result = buildCatalogRouteState(pathname, LABELS);
@@ -83,6 +83,9 @@ describe("catalog route state helpers", () => {
     ["/downloads", "/catalog"],
     ["/settings", "/catalog"],
     ["/bookmarks", "/catalog"],
+    ["/admin", "/catalog"],
+    ["/admin/people", "/catalog"],
+    ["/admin/users/u1", "/admin/users"],
     ["/catalog/c1/settings", "/catalog/c1"],
     ["/catalog/c1/events/unassigned", "/catalog/c1?tab=events"],
     ["/catalog/c1/event/7/artwork", "/catalog/c1/event/7"],
@@ -93,7 +96,7 @@ describe("catalog route state helpers", () => {
     expect(result.backTargetUrl).toBe(parent);
   });
 
-  it.each(["/settings", "/bookmarks", "/catalog/c1/settings"])(
+  it.each(["/settings", "/bookmarks", "/admin/people", "/catalog/c1/settings"])(
     "returns from %s to the page it was opened from",
     (pathname) => {
       const result = buildCatalogRouteState(pathname, LABELS, {

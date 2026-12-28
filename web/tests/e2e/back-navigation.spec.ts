@@ -2,7 +2,7 @@
  * Header back control: placement and one-step origin.
  *
  * Every page below the catalog list shows the circular back control in place
- * of the logo. Downloads, Settings and catalog settings return to the page
+ * of the logo. Downloads, Settings and the people page return to the page
  * they were opened from; a Downloads card's event returns to Downloads; the
  * catalog list is home. Chromium only for the offline part (see offline.spec).
  */
@@ -142,16 +142,16 @@ test.describe('Header back navigation', () => {
     await expect(page).toHaveURL(recording);
   });
 
-  test('catalog settings returns to the page it was opened from', async ({ page }) => {
+  test('the people page returns to the page it was opened from', async ({ page }) => {
     await loginAs(page, 'host');
     const recording = URLS.recording(FIRST_RECORDING.hash);
     await page.goto(recording);
     await waitForPageReady(page);
 
-    const settingsLink = page.locator(`header a[href^="${URLS.catalogSettings}"]`);
+    const settingsLink = page.locator(`header a[href^="${URLS.people}"]`);
     await expect(settingsLink).toHaveAttribute(
       'href',
-      `${URLS.catalogSettings}?backTo=${encodeURIComponent(recording)}`,
+      `${URLS.people}?backTo=${encodeURIComponent(recording)}`,
     );
     await settingsLink.click();
     await expect(headerBack(page)).toHaveAttribute('href', recording);
