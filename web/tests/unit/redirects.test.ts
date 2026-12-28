@@ -1,5 +1,6 @@
-import { pathToRegexp } from "next/dist/compiled/path-to-regexp";
 import { describe, expect, it } from "vitest";
+// @ts-expect-error Next.js ships the matcher it uses for redirects without types.
+import { pathToRegexp } from "next/dist/compiled/path-to-regexp";
 import nextConfig from "../../next.config";
 
 /** Where an old address leads, or undefined when it is not redirected. */
