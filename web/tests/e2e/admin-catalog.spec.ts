@@ -25,7 +25,7 @@ test.describe("Catalog page", () => {
           (parts as readonly string[]).includes(part) ? 1 : 0
         );
       }
-      await expect(page.getByRole("button", { name: "Show all rules" })).toBeVisible();
+      await expect(page.getByText("A catalog administrator changes the rules.")).toHaveCount(canEditRules ? 0 : 1);
       await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(canEditRules ? 1 : 0);
       // The paths are not even in the page of somebody who may not see them.
       expect((await page.content()).includes("audio_catalog_test.csv")).toBe(role === "admin");
