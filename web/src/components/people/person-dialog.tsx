@@ -27,7 +27,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useSession } from "@/contexts/session-context";
-import { useToast } from "@/hooks/use-toast";
 import { fetchJson } from "@/lib/api/fetch-json";
 import { formatRelativeTime } from "@/lib/date-format";
 import type { GrantableExtraPermission } from "@/lib/policy/catalog-permissions";
@@ -41,6 +40,8 @@ interface PersonDialogProps {
   person: Person | null;
   permissions: PeoplePermissions;
   onClose: () => void;
+  /** Called with what was done once the server has confirmed it. */
+  onDone: (message: string) => void;
 }
 
 /**
@@ -62,13 +63,13 @@ function PersonDetail({
   person,
   permissions,
   onClose,
+  onDone,
 }: PersonDialogProps & { person: Person }) {
   const t = useTranslations("people");
   const tRoles = useTranslations("catalogSettings.catalogRoles");
   const tExtras = useTranslations("catalogSettings.extraPermissions");
   const locale = useLocale();
   const queryClient = useQueryClient();
-  const { toast } = useToast();
   const { session } = useSession();
 
   const [role, setRole] = useState(person.role);
@@ -86,12 +87,10 @@ function PersonDetail({
     nameChanged ||
     [...extras].sort().join() !== [...person.extraPermissions].sort().join();
 
-  const finish = (title: string) => {
+  const finish = (message: string) => {
     queryClient.invalidateQueries({ queryKey: peopleKey(catalogId) });
-    onClose();
-    toast({ title });
+    onDone(message);
   };
-  const fail = () => toast({ title: t("saveFailed"), variant: "destructive" });
 
   const accessPath = `/api/catalogs/${catalogId}/access`;
   const pendingPath = `/api/catalogs/${catalogId}/pending-catalog-grants/${encodeURIComponent(person.pendingId ?? "")}`;
@@ -128,8 +127,7 @@ function PersonDetail({
             body: JSON.stringify(grant),
           });
     },
-    onSuccess: () => finish(isRemoved ? t("restored") : t("saved")),
-    onError: fail,
+    onSuccess: () => finish(t(isRemoved ? "restored" : "saved", { name: name.trim() || displayName })),
   });
 
   const remove = useMutation({
@@ -137,8 +135,7 @@ function PersonDetail({
       fetchJson(person.pendingId !== null ? pendingPath : `${accessPath}/${person.userId}`, {
         method: "DELETE",
       }),
-    onSuccess: () => finish(t("removed")),
-    onError: fail,
+    onSuccess: () => finish(t("removed", { name: displayName })),
   });
 
   const facts = (
@@ -170,6 +167,12 @@ function PersonDetail({
     >
       {t("remove")}
     </Button>
+  );
+
+  const failure = (save.isError || remove.isError) && (
+    <p role="alert" className="text-sm text-destructive">
+      {t("saveFailed")}
+    </p>
   );
 
   const extraLabel = (extra: string) =>
@@ -252,6 +255,7 @@ function PersonDetail({
             />
           </div>
 
+          {failure}
           <DialogActions>
             {removeButton}
             <Button type="submit" disabled={save.isPending || (!isRemoved && !isChanged)}>
@@ -289,6 +293,7 @@ function PersonDetail({
               ? t("readOnly.self")
               : t("readOnly.adminOnly")}
           </p>
+          {failure}
           <DialogActions>
             {removeButton}
             <Button type="button" variant="outline" onClick={onClose}>

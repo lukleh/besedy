@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { ChevronRight, Loader2, Plus, Search, X } from "lucide-react";
+import { Check, ChevronRight, Loader2, Plus, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -76,6 +76,12 @@ function People({
   const [showAll, setShowAll] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [openPerson, setOpenPerson] = useState<Person | null>(null);
+  const [result, setResult] = useState<string | null>(null);
+
+  const open = (person: Person) => {
+    setResult(null);
+    setOpenPerson(person);
+  };
 
   const matchesFilter = (person: Person, by: Filter) => {
     if (by === "removed" || by === "waiting") return person.state === by;
@@ -113,7 +119,12 @@ function People({
           <p className="text-muted-foreground">{t("description")}</p>
         </div>
         {permissions.manageableRoles.length > 0 && (
-          <Button onClick={() => setIsAdding(true)}>
+          <Button
+            onClick={() => {
+              setResult(null);
+              setIsAdding(true);
+            }}
+          >
             <Plus className="h-4 w-4" />
             {t("add.open")}
           </Button>
@@ -142,10 +153,17 @@ function People({
           )}
         </div>
         <ResponsiveSelect value={filter} onValueChange={(value) => setFilter(value as Filter)}>
-          <ResponsiveSelectTrigger className="w-full sm:w-64" aria-label={t("filter.label")}>
-            <ResponsiveSelectValue displayValue={filterLabel(filter)} />
+          <ResponsiveSelectTrigger
+            className="w-full sm:w-64"
+            aria-label={`${t("filter.label")}: ${filterLabel(filter)}`}
+          >
+            {/* On phones "all" counts as nothing chosen and shows the placeholder. */}
+            <ResponsiveSelectValue
+              placeholder={filterLabel("all")}
+              displayValue={filterLabel(filter)}
+            />
           </ResponsiveSelectTrigger>
-          <ResponsiveSelectContent title={t("filter.label")}>
+          <ResponsiveSelectContent title={t("filter.label")} closeButtonLabel={t("close")}>
             {filters.map((option) => (
               <ResponsiveSelectItem key={option} value={option}>
                 {filterLabel(option)}
@@ -163,7 +181,7 @@ function People({
             <li key={person.key}>
               <button
                 type="button"
-                onClick={() => setOpenPerson(person)}
+                onClick={() => open(person)}
                 className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent focus-visible:bg-accent"
               >
                 <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
@@ -206,14 +224,28 @@ function People({
         onOpenChange={setIsAdding}
         onOpenPerson={(person) => {
           setIsAdding(false);
-          setOpenPerson(person);
+          open(person);
         }}
       />
+      {/* A line rather than a toast: on phones a toast covers the page until
+          somebody taps it away. It stays in view wherever the list is scrolled. */}
+      <div role="status" className="pointer-events-none sticky bottom-4 z-10 flex justify-center">
+        {result && (
+          <p className="flex items-center gap-2 rounded-md bg-foreground px-4 py-2 text-sm text-background shadow-lg [overflow-wrap:anywhere]">
+            <Check className="h-4 w-4 shrink-0" />
+            {result}
+          </p>
+        )}
+      </div>
       <PersonDialog
         catalogId={catalogId}
         person={openPerson}
         permissions={permissions}
         onClose={() => setOpenPerson(null)}
+        onDone={(message) => {
+          setOpenPerson(null);
+          setResult(message);
+        }}
       />
     </section>
   );

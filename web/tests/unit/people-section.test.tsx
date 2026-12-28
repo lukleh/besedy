@@ -14,7 +14,6 @@ vi.mock("@/lib/api/fetch-json", async (importOriginal) => ({
 vi.mock("@/contexts/session-context", () => ({
   useSession: () => ({ session: { user: { id: "me" } }, isPending: false }),
 }));
-vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 
 const t = en.people;
 const roles = en.catalogSettings.catalogRoles;
@@ -150,6 +149,18 @@ describe("one person", () => {
         body: { role: "reader", extraPermissions: [], notes: "" },
       })
     );
+    expect(await screen.findByText("Name a: saved")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps the changes and says so when saving fails", async () => {
+    const list = await show([grant("a")]);
+    vi.mocked(fetchJson).mockRejectedValue(new ApiError("English detail", 500));
+    fireEvent.click(list.getByRole("button"));
+    fireEvent.change(screen.getByLabelText(t.note), { target: { value: "New note" } });
+    fireEvent.click(button(t.save));
+    expect(await screen.findByRole("alert")).toHaveTextContent(t.saveFailed);
+    expect(screen.getByLabelText(t.note)).toHaveValue("New note");
   });
 
   it("shows access the viewer may not change as text, with the reason", async () => {

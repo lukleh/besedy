@@ -1934,9 +1934,9 @@
     "removeTitle": "Odebrat přístup?",
     "removeActive": "{name} se do katalogu už nedostane. Přístup můžete kdykoli vrátit.",
     "removeWaiting": "{name} se už nebude moci přihlásit. Později můžete stejný e-mail přidat znovu.",
-    "saved": "Uloženo",
-    "restored": "Přístup vrácen",
-    "removed": "Přístup odebrán",
+    "saved": "{name}: uloženo",
+    "restored": "{name}: přístup vrácen",
+    "removed": "{name}: přístup odebrán",
     "saveFailed": "Nepodařilo se to uložit. Zkuste to znovu.",
     "readOnly": {
       "self": "Svůj vlastní přístup si nemůžete změnit.",
