@@ -532,6 +532,8 @@
   },
   "admin": {
     "title": "Správa",
+    "openMenu": "Otevřít nabídku",
+    "closeMenu": "Zavřít nabídku",
     "nav": {
       "dashboard": "Přehled",
       "people": "Lidé",

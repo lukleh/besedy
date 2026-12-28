@@ -62,6 +62,8 @@ describe("administration pages", () => {
     const pages = await getSpravaPageIds("u1");
     expect(pages).toEqual(["catalog"]);
     expect(spravaEntry(pages)).toEqual({ href: "/admin/catalog", titleKey: "nav.transcriptExport" });
+    signIn("reader", ["download_audio", "browse_recordings"]);
+    expect(await getSpravaPageIds("u1")).toEqual([]);
   });
 
   it("opens nothing to a host who may not enter the site", async () => {
