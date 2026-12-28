@@ -646,7 +646,7 @@
       },
       "jobs": {
         "title": "Nahrané soubory",
-        "description": "Posledních 50 nahrání. Ta, která ještě běží, se obnovují sama.",
+        "description": "Nejnovější nahrání. Ta, která ještě běží, se obnovují sama.",
         "refresh": "Obnovit",
         "empty": "Zatím nebyly nahrány žádné nahrávky.",
         "retrySubmit": "Znovu odeslat",
@@ -708,7 +708,8 @@
           "submit_unconfirmed": "Není jisté, zda se zpracování spustilo.",
           "remove_failed": "Nahrávka možná zůstala v katalogu jen zčásti.",
           "derived_refresh_failed": "Nahrávka už v katalogu není, ale vyhledávání se nepodařilo aktualizovat.",
-          "sync_failed": "Dokončeno, ale katalog se nepodařilo aktualizovat."
+          "sync_failed": "Dokončeno, ale katalog se nepodařilo aktualizovat.",
+          "completion_missing": "Zpracování skončilo, ale není jisté, jak dopadlo."
         }
       },
       "postCommand": {

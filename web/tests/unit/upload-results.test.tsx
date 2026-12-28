@@ -100,6 +100,7 @@ describe("uploads for those who do not upload", () => {
       intakes: [
         { ...result, id: "1", status: "REJECTED", errorCode: "duplicate" },
         { ...result, id: "2", status: "FAILED", errorCode: "unknown" },
+        { ...result, id: "3", status: "FAILED", errorCode: "job_missing" },
       ],
     });
     show();
