@@ -8,12 +8,12 @@ import { AUTH_SENSITIVE_QUERY_OPTIONS } from '@/lib/query/auth-sensitive';
 import { catalogSyncStatusResponseSchema } from '@/lib/catalog-sync/status';
 
 /** Mounted only for system admins; the endpoint independently enforces that. */
-export function CatalogSettingsSyncStatus({
+export function CatalogSyncStatus({
   catalogId,
 }: {
   catalogId: string;
 }) {
-  const t = useTranslations('catalogSettings.syncStatus');
+  const t = useTranslations('catalogPage.syncStatus');
   const locale = useLocale();
   const query = useQuery({
     queryKey: ['catalog-sync-status', catalogId],
@@ -36,7 +36,7 @@ export function CatalogSettingsSyncStatus({
   if (!query.data)
     return <p className="text-sm text-muted-foreground">{t('loading')}</p>;
   return (
-    <div className="mb-4 space-y-3 text-sm" aria-label={t('title')}>
+    <div className="space-y-3 text-sm" aria-label={t('title')}>
       {query.data.sources.length === 0 ? (
         <p>{t('notRun')}</p>
       ) : (

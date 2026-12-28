@@ -14,8 +14,8 @@ import {
   ScrollText,
   GitCommit,
   AlertTriangle,
-  FolderCog,
-  ListOrdered,
+  Library,
+  MapPin,
   RefreshCw,
   Bot,
   Upload,
@@ -41,10 +41,10 @@ const PAGE_ICONS: Record<SpravaPageId, LucideIcon> = {
   overview: LayoutDashboard,
   people: Users,
   users: UserCog,
-  catalog: FolderCog,
   ingest: Upload,
   corrections: ClipboardCheck,
-  transcripts: ListOrdered,
+  lookups: MapPin,
+  catalog: Library,
   audit: ScrollText,
   mcp: Bot,
   clientErrors: AlertTriangle,
@@ -187,14 +187,14 @@ export default function AdminLayoutClient({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Close sidebar"
+            aria-label={t("closeMenu")}
             onClick={() => setSidebarOpen(false)}
           >
             <X className="h-5 w-5" />
           </Button>
         </div>
         <div className="flex flex-col h-[calc(100%-3.5rem)] lg:h-full">
-          <div className="flex-1 p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 lg:overflow-visible">
             <h2 className="mb-4 hidden text-lg font-semibold lg:block">{t("title")}</h2>
             <Sidebar pageIds={pageIds} onNavigate={() => setSidebarOpen(false)} />
           </div>
@@ -212,7 +212,7 @@ export default function AdminLayoutClient({
             variant="ghost"
             size="icon"
             className="lg:hidden"
-            aria-label="Open menu"
+            aria-label={t("openMenu")}
             onClick={() => setSidebarOpen(true)}
           >
             <Menu className="h-5 w-5" />

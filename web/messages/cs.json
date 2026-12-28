@@ -72,12 +72,10 @@
     "loadingCatalogName": "Načítání {name}...",
     "errorTitle": "Nelze načíst katalog",
     "errorDescription": "Zkontrolujte nastavení katalogu a zkuste to znovu.",
-    "configurationHelp": "Zkontrolujte konfiguraci katalogu v části",
     "invalidTitle": "Katalog nenalezen",
     "invalidDescription": "Katalog „{id}“ neexistuje nebo je neaktivní.",
     "emptyTitle": "Žádné nahrávky nenalezeny",
-    "emptyDescription": "Katalog zatím neobsahuje žádné nahrávky. Zkontrolujte jeho zdroje v části",
-    "configureGroups": "Správa katalogu",
+    "emptyDescription": "Katalog zatím neobsahuje žádné nahrávky.",
     "manageAccess": "Spravovat přístup",
     "status": {
       "placeholder": "Stav",
@@ -285,12 +283,6 @@
     "unknownActor": "Neznámý účet",
     "guide": "Pravidla",
     "guideDialogDescription": "Domluva, jak v tomto katalogu zapisovat opravy.",
-    "guideTitle": "Pravidla kontroly přepisu",
-    "guideDescription": "Domluva, které se kontroloři přepisů drží. Úprava platí okamžitě a neruší ničí rozhodnutí.",
-    "guideIsDefault": "Tento katalog zatím nemá vlastní pravidla, zobrazuje se vestavěný text. Uložením vznikne první revize katalogu.",
-    "guideSave": "Uložit pravidla",
-    "guidePreview": "Náhled",
-    "guideSaved": "Pravidla kontroly přepisu uložena",
     "shortcutHint": "Ctrl+Enter nebo Cmd+Enter udělá totéž co tlačítko. Alt+P přehraje úsek, Alt+R zopakuje část, Alt+← a Alt+→ přejdou na předchozí a další část (na Macu jen mimo textová pole), Alt+B vrátí o 3 s, Alt+S změní rychlost.",
     "unsavedDraft": "Rozepsáno",
     "heard": "Poslechnuto {percent} %",
@@ -602,14 +594,17 @@
   },
   "admin": {
     "title": "Správa",
+    "openMenu": "Otevřít nabídku",
+    "closeMenu": "Zavřít nabídku",
     "nav": {
       "dashboard": "Přehled",
       "people": "Lidé",
       "users": "Uživatelé",
-      "catalogs": "Správa katalogu",
       "ingest": "Nahrání záznamů",
       "corrections": "Kontrola přepisů",
-      "transcripts": "Pořadí přepisů",
+      "lookups": "Místa, zvukaři, alba",
+      "catalog": "Katalog",
+      "transcriptExport": "Stažení přepisů",
       "addUsers": "Přidat uživatele",
       "auditLog": "Auditní log",
       "mcpUsage": "Využití MCP",
@@ -708,7 +703,7 @@
         "completion_missing": "Zpracování doběhlo, ale hlášení nedorazilo; katalog byl synchronizován",
         "remove_failed": "Odebrání selhalo - nahrávka může být odebrána jen částečně; zkontrolujte log workeru",
         "derived_refresh_failed": "Odebráno, ale obnova RAG/mluvčích selhala - spusťte catalog run-pipeline",
-        "sync_failed": "Zpracováno, ale synchronizace katalogu selhala - spusťte Synchronizovat katalog",
+        "sync_failed": "Zpracováno, ale synchronizace katalogu selhala - ve Správě na stránce Katalog použijte Synchronizovat katalog",
         "event_exists": "Zpracováno; toto místo a datum už má událost - přiřaďte ji na stránce nahrávky",
         "event_not_created": "Zpracováno, ale událost se nepodařilo vytvořit",
         "metadata_not_saved": "Zpracováno, ale zvukaře se nepodařilo uložit"
@@ -863,27 +858,6 @@
         "registration_failed": "Registrace selhala"
       }
     },
-    "transcripts": {
-      "title": "Nastavení pořadí přepisů",
-      "description": "Nastavte výchozí pořadí zdrojů přepisů.",
-      "hint": "Vyšší čísla se zobrazí dříve ve výběru přepisů u nahrávky.",
-      "save": "Uložit změny",
-      "saving": "Ukládání...",
-      "reset": "Obnovit",
-      "empty": "Na disku nebyly nalezeny žádné přepisy.",
-      "table": {
-        "backend": "Backend",
-        "priority": "Priorita",
-        "status": "Stav",
-        "unset": "Nenastaveno",
-        "discovered": "Nalezeno",
-        "missing": "Chybí"
-      },
-      "toasts": {
-        "saved": "Pořadí přepisů bylo uloženo",
-        "invalidPriority": "Neplatná priorita pro {backend}"
-      }
-    },
     "dashboard": {
       "title": "Administrace",
       "description": "Správa uživatelů a katalogu",
@@ -910,8 +884,8 @@
         "addUserDesc": "Pozvat nového uživatele",
         "manageUsers": "Spravovat uživatele",
         "manageUsersDesc": "Zobrazit a spravovat všechny uživatele",
-        "catalogSettings": "Správa katalogu",
-        "catalogSettingsDesc": "Správa přístupu, metadat a nastavení katalogu"
+        "catalogSettings": "Katalog",
+        "catalogSettingsDesc": "Název, pravidla kontroly a stažení přepisů"
       },
       "recentActivity": {
         "title": "Nedávná aktivita",
@@ -1322,7 +1296,7 @@
     }
   },
   "enums": {
-    "title": "Číselníky",
+    "title": "Místa, zvukaři, alba",
     "recorders": "Zvukaři",
     "locations": "Místa",
     "albums": "Alba",
@@ -1799,53 +1773,6 @@
     }
   },
   "catalogSettings": {
-    "titleDefault": "Správa katalogu",
-    "description": "Seznamy, pravidla a nastavení katalogu",
-    "lookups": {
-      "title": "Číselníky katalogu",
-      "description": "Zvukaři, místa a alba, ze kterých vybírají metadata tohoto katalogu."
-    },
-    "notFound": {
-      "title": "Katalog nenalezen",
-      "description": "Katalog {catalogId} neexistuje nebo je neaktivní.",
-      "goToCatalogs": "Přejít na katalog"
-    },
-    "configuration": {
-      "title": "Nastavení zdrojů",
-      "description": "Cesty ke zdrojům a stav synchronizace katalogu.",
-      "loadError": "Nepodařilo se načíst konfiguraci katalogu.",
-      "catalogId": "ID katalogu",
-      "label": "Název",
-      "archivedPath": "Cesta k archivovanému katalogu *",
-      "metadataPath": "Cesta ke katalogu metadat *",
-      "duplicatesPath": "Cesta ke katalogu duplikátů",
-      "transcriptsPath": "Cesta k přepisům",
-      "active": "Aktivní",
-      "defaultCatalog": "Výchozí katalog",
-      "pathsAndFlagsAdminOnly": "Zdrojové cesty může měnit jen správce systému."
-    },
-    "syncStatus": {
-      "title": "Synchronizace CSV",
-      "loading": "Načítání stavu synchronizace…",
-      "loadError": "Stav synchronizace se nepodařilo načíst.",
-      "notRun": "Zatím nebyla zaznamenána žádná synchronizace.",
-      "lastSuccess": "Poslední úspěšná synchronizace",
-      "unknown": "Nezaznamenáno",
-      "metadata": "CSV metadat",
-      "archived": "CSV archivovaného audia",
-      "duplicates": "CSV duplikátů",
-      "SUCCESS": "Synchronizováno",
-      "ERROR": "Synchronizace selhala"
-    },
-    "transcriptExports": {
-      "title": "Export přepisů",
-      "description": "Stáhněte TXT přepisy ze stejného backendu jako katalogové hledání."
-    },
-    "buttons": {
-      "syncCatalog": "Synchronizovat katalog",
-      "downloadTxtZip": "Stáhnout TXT jako ZIP",
-      "downloadTxtMerged": "Stáhnout TXT jako jeden soubor"
-    },
     "catalogRoles": {
       "listener": "Posluchač",
       "listenerDesc": "Poslech zveřejněného audia",
@@ -1875,17 +1802,90 @@
       "manage_event_artworkDesc": "Vytvářet, zobrazovat a odstraňovat nezveřejněné návrhy obálek",
       "publish_event_artwork": "Zveřejňovat obálku událostí",
       "publish_event_artworkDesc": "Vybrat, nahradit nebo zrušit zveřejnění obálky události"
+    }
+  },
+  "catalogPage": {
+    "title": "Katalog",
+    "name": {
+      "title": "Název",
+      "description": "Pod tímto názvem katalog vidí ostatní",
+      "save": "Uložit",
+      "saved": "Název je uložený",
+      "error": "Název se nepodařilo uložit"
     },
-    "toasts": {
-      "settingsUpdated": "Nastavení katalogu aktualizováno",
-      "settingsUpdatedDesc": "Konfigurace katalogu byla uložena.",
-      "catalogSynced": "Katalog byl synchronizován",
-      "catalogSyncedDesc": "Data katalogu byla obnovena ze zdrojových CSV souborů.",
-      "catalogSyncSkipped": "Katalog je aktuální",
-      "catalogSyncSkippedDesc": "Nebyly zjištěny žádné změny v CSV souborech.",
-      "validationError": "Chybí povinná pole",
-      "validationErrorDesc": "Cesta k archivovanému a metadata katalogu je povinná.",
-      "error": "Chyba"
+    "rules": {
+      "title": "Pravidla kontroly přepisů",
+      "description": "Podle nich pracují kontroloři",
+      "loadError": "Pravidla se nepodařilo načíst.",
+      "retry": "Zkusit znovu",
+      "showAll": "Zobrazit celá pravidla",
+      "showLess": "Zobrazit méně",
+      "readOnly": "Pravidla mění správce katalogu.",
+      "default": "Katalog zatím nemá vlastní pravidla. Toto je výchozí text.",
+      "edit": "Upravit",
+      "editHint": "Uložená změna platí hned pro všechny. Už hotové kontroly nemění.",
+      "unsaved": "Neuložené změny. Zůstanou v tomto prohlížeči, dokud je neuložíte nebo nezahodíte.",
+      "save": "Uložit",
+      "cancel": "Zrušit",
+      "saved": "Pravidla jsou uložená",
+      "error": "Pravidla se nepodařilo uložit",
+      "discardTitle": "Zahodit neuložené změny?",
+      "discardDescription": "Pravidla zůstanou tak, jak byla naposledy uložená.",
+      "keepWriting": "Pokračovat v úpravách",
+      "discard": "Zahodit"
+    },
+    "export": {
+      "title": "Stažení přepisů",
+      "description": "Přepisy všech událostí jako text",
+      "zip": "Soubor pro každou událost",
+      "txt": "Všechno v jednom souboru"
+    },
+    "files": {
+      "title": "Soubory na serveru a synchronizace",
+      "description": "Ze kterých souborů se katalog načítá",
+      "id": "ID katalogu",
+      "archived": "Archivované nahrávky",
+      "metadata": "Metadata",
+      "duplicates": "Duplicitní nahrávky",
+      "transcripts": "Složka s přepisy",
+      "none": "Není nastaveno",
+      "readOnly": "Cesty se mění přímo na serveru.",
+      "sync": "Synchronizovat katalog",
+      "synced": "Katalog je načtený znovu",
+      "upToDate": "Soubory se nezměnily, katalog je aktuální",
+      "syncError": "Synchronizace selhala"
+    },
+    "order": {
+      "title": "Pořadí přepisů",
+      "description": "Který přepis se ukáže, když nahrávka nemá výchozí",
+      "empty": "Na serveru nejsou žádné přepisy.",
+      "table": {
+        "backend": "Zdroj přepisu",
+        "priority": "Pořadí",
+        "unset": "Nenastaveno",
+        "missing": "Na serveru není"
+      },
+      "hint": "Vyšší čísla se zobrazí dříve ve výběru přepisů u nahrávky.",
+      "save": "Uložit změny",
+      "saving": "Ukládání...",
+      "reset": "Obnovit",
+      "toasts": {
+        "saved": "Pořadí přepisů bylo uloženo",
+        "invalidPriority": "Neplatná priorita pro {backend}"
+      }
+    },
+    "syncStatus": {
+      "title": "Synchronizace CSV",
+      "loading": "Načítání stavu synchronizace…",
+      "loadError": "Stav synchronizace se nepodařilo načíst.",
+      "notRun": "Zatím nebyla zaznamenána žádná synchronizace.",
+      "lastSuccess": "Poslední úspěšná synchronizace",
+      "unknown": "Nezaznamenáno",
+      "metadata": "CSV metadat",
+      "archived": "CSV archivovaného audia",
+      "duplicates": "CSV duplikátů",
+      "SUCCESS": "Synchronizováno",
+      "ERROR": "Synchronizace selhala"
     }
   },
   "people": {

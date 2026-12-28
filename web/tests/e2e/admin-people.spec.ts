@@ -19,7 +19,7 @@ test.describe("People page for a host", () => {
       await inHeader.click();
     } else {
       await page.getByTestId("user-menu-trigger").filter({ visible: true }).click();
-      await page.getByRole("dialog").getByRole("link", { name: "People" }).click();
+      await page.getByRole("dialog").getByRole("link", { name: "Admin" }).click();
     }
     await expect(page).toHaveURL(/\/admin\/people/);
     await expect(page.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
@@ -31,7 +31,7 @@ test.describe("People page for a host", () => {
 
   test("other pages and the old address lead a host to the people page", async ({ page }) => {
     await loginAs(page, "host");
-    for (const address of ["/admin", "/admin/users", "/admin/audit", "/admin/catalogs", URLS.catalogSettings]) {
+    for (const address of ["/admin", "/admin/users", "/admin/audit", "/admin/lookups", URLS.oldCatalogSettings]) {
       await page.goto(address);
       await expect(page).toHaveURL(/\/admin\/people$/);
     }

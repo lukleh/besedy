@@ -390,8 +390,11 @@ grants. No catalog permission opens any of these, nor any `/api/admin` route.
 
 The administration is a shared section whose pages each check access. A person
 sees only the pages their permissions open: `manage_access` opens People, which
-uses the catalog's own access routes. `web/src/lib/access/sprava-pages.ts` is
-the list.
+uses the catalog's own access routes, and `manage_lookups` opens the lists. Any
+of these, `edit_correction_guide` and `bulk_export_transcripts` also open the
+Catalog page, where each part checks its own permission; without the right to
+edit the check rules a person reads them. `web/src/lib/access/sprava-pages.ts`
+is the list.
 
 Catalog paths and flags were first listed under `manage_catalog_config` and
 were moved here on 2026-10-20. A path decides which CSV files and transcript
@@ -402,7 +405,9 @@ changes which catalog every new account lands in, and the active flag would let
 a `catalogAdmin` reopen a catalog an administrator had closed. All three reach
 beyond the one catalog the grant covers, so they need the same authority as
 creating a catalog. Deactivating a catalog clears both flags, so it needs the
-same authority. A `catalogAdmin` still changes the label from the settings page.
+same authority. Since 2026-12-28 no web page or API changes a path, not even for
+a system administrator; that is done on the server with `archive:register
+--update`. A `catalogAdmin` still changes the label, on the Catalog page.
 
 ## Roles
 
@@ -450,9 +455,9 @@ start empty.
   outside correction scope keep their default machine transcript. No consumer
   merges partially corrected text. See [ADR
   0006](0006-transcript-correction.md).
-- The catalog settings page is one permission today and mixes access management,
-  catalog configuration, event health and bulk transcript export. Splitting the
-  roles requires splitting that page into separately gated cards.
+- The catalog settings page was one permission and mixed access management,
+  catalog configuration, event health and bulk transcript export. It is now
+  separate pages and parts of the administration, each with its own check.
 - `requiresReadyRecordingScope` and `requiresReleasedEventVisibilityScope` test
   equality against `LISTENER`. They must become `see_unreleased` checks before
   any new role is introduced, or the new role silently gains full visibility.

@@ -1,7 +1,7 @@
 /**
  * What makes an automatic update wait: something running that a reload would
  * interrupt. An update the person asks for is never held back. Unsaved edits
- * do not block updates; correction drafts are stored and survive a reload.
+ * do not block updates; drafts of corrections and of the rules are stored and survive a reload.
  */
 export type ReloadBlockerKind =
   | "audio"

@@ -52,7 +52,7 @@ test.describe("Invitation sign-in @smoke", () => {
       // A reader manages nothing.
       const accessApi = `/api/catalogs/${TEST_CATALOG_ID}/access`;
       expect((await page.request.get(accessApi)).status()).toBe(403);
-      await page.goto(URLS.catalogSettings);
+      await page.goto(URLS.oldCatalogSettings);
       await expect(page).toHaveURL(URLS.catalog);
       await page.goto(URLS.people);
       await expect(page).toHaveURL(URLS.catalog);

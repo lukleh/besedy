@@ -4,7 +4,7 @@ import prisma from "@/lib/db";
 /**
  * The convention correctors share, as ADR 0012 fixes it.
  *
- * It is what the settings page offers until a catalog administrator saves the
+ * It is what the Katalog page offers until a catalog administrator saves the
  * catalog's own guide; a workspace cannot start before one is saved, so every
  * revision records the guide it followed. The corrector's text is the truth;
  * the guide recommends how to write it.

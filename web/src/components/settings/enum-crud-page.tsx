@@ -13,7 +13,9 @@ import {
   Loader2,
   Check,
   X,
-  LucideIcon,
+  Mic,
+  MapPin,
+  Disc,
 } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
@@ -42,20 +44,6 @@ import { useToast } from "@/hooks/use-toast";
 import { catalogLookupsApiPath, type CatalogLookupResource } from "@/lib/catalog/lookup-paths";
 import { fetchJson } from "@/lib/api/fetch-json";
 
-/**
- * Configuration for the enum CRUD page.
- */
-export interface EnumCrudConfig {
-  /** Entity type name (used for translation keys and API) */
-  entityName: "recorder" | "location" | "album";
-  /** Lookup list the page edits, under `/api/catalogs/:id/metadata/` */
-  resource: CatalogLookupResource;
-  /** Icon component to display */
-  icon: LucideIcon;
-  /** React Query cache key */
-  queryKey: string[];
-}
-
 interface EnumItem {
   id: number;
   name: string;
@@ -66,28 +54,28 @@ interface EnumItem {
   };
 }
 
-const MAX_NAME_LENGTH = 255;
+const MAX_NAME_LENGTH = 100;
 const ROW_ACTION_SELECTOR =
   "button, a, input, textarea, select, [role='menuitem']";
 
-const FILTER_PARAM_BY_ENTITY: Record<EnumCrudConfig["entityName"], string> = {
-  recorder: "recorder",
-  location: "location",
-  album: "album",
-};
+const LISTS = {
+  recorders: { entityName: "recorder", icon: Mic },
+  locations: { entityName: "location", icon: MapPin },
+  albums: { entityName: "album", icon: Disc },
+} as const satisfies Record<CatalogLookupResource, unknown>;
 
 /**
- * Generic CRUD page component for enum-like entities (recorders, locations).
- * Provides list, create, update, and delete functionality with a consistent UI.
+ * One of the lists that recordings and events pick from: adding, renaming and
+ * deleting its names.
  */
 export function EnumCrudPage({
   catalogId,
-  config,
+  resource,
 }: {
   catalogId: string;
-  config: EnumCrudConfig;
+  resource: CatalogLookupResource;
 }) {
-  const { entityName, resource, icon: Icon, queryKey } = config;
+  const { entityName, icon: Icon } = LISTS[resource];
   const apiPath = catalogLookupsApiPath(catalogId, resource);
   const t = useTranslations("enums");
   const tCommon = useTranslations("common");
@@ -95,7 +83,13 @@ export function EnumCrudPage({
   const router = useRouter();
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const scopedQueryKey = [...queryKey, catalogId];
+  // Not the key of the pickers, whose cached rows have only an id and a name.
+  const queryKey = ["lookup-list", resource, catalogId];
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey }),
+      queryClient.invalidateQueries({ queryKey: ["metadata", resource, catalogId] }),
+    ]);
 
   const [newName, setNewName] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -106,17 +100,11 @@ export function EnumCrudPage({
   } | null>(null);
 
   // Translation key helpers
-  const pluralMap: Record<EnumCrudConfig["entityName"], string> = {
-    recorder: "recorders",
-    location: "locations",
-    album: "albums",
-  };
-  const plural = pluralMap[entityName];
   const capitalizedEntity = entityName.charAt(0).toUpperCase() + entityName.slice(1);
 
   // Fetch items
   const { data: items, isLoading } = useQuery<EnumItem[]>({
-    queryKey: scopedQueryKey,
+    queryKey,
     queryFn: () => fetchJson<EnumItem[]>(apiPath),
   });
 
@@ -130,7 +118,7 @@ export function EnumCrudPage({
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: scopedQueryKey });
+      refresh();
       setNewName("");
       toast({
         title: t("created"),
@@ -158,7 +146,7 @@ export function EnumCrudPage({
     onSuccess: async () => {
       // Wait for data refetch to complete before clearing edit state
       // This prevents a race condition where the old row and new row both appear briefly
-      await queryClient.invalidateQueries({ queryKey: scopedQueryKey });
+      await refresh();
       setEditingId(null);
       toast({
         title: t("updated"),
@@ -182,7 +170,7 @@ export function EnumCrudPage({
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: scopedQueryKey });
+      refresh();
       setDeleteDialog(null);
       toast({
         title: t("deleted"),
@@ -221,10 +209,9 @@ export function EnumCrudPage({
   };
 
   const navigateToCatalog = (item: EnumItem) => {
-    const filterKey = FILTER_PARAM_BY_ENTITY[entityName];
     const params = new URLSearchParams({
       tab: "recordings",
-      [filterKey]: item.id.toString(),
+      [entityName]: item.id.toString(),
     });
     // Saved filters would narrow the list further than the row that was clicked.
     clearStoredFilters(catalogId);
@@ -250,11 +237,6 @@ export function EnumCrudPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-2">
-        <Icon className="h-6 w-6" />
-        <h1 className="text-2xl font-bold">{t(plural)}</h1>
-      </div>
-
       {/* Add new item */}
       <div className="flex gap-2 max-w-md">
         <Input

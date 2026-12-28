@@ -86,7 +86,6 @@ describe("catalog route state helpers", () => {
     ["/admin", "/catalog"],
     ["/admin/people", "/catalog"],
     ["/admin/users/u1", "/admin/users"],
-    ["/catalog/c1/settings", "/catalog/c1"],
     ["/catalog/c1/events/unassigned", "/catalog/c1?tab=events"],
     ["/catalog/c1/event/7/artwork", "/catalog/c1/event/7"],
     ["/catalog/c1/recording/hash123/correction", "/catalog/c1/correction"],
@@ -96,7 +95,7 @@ describe("catalog route state helpers", () => {
     expect(result.backTargetUrl).toBe(parent);
   });
 
-  it.each(["/settings", "/bookmarks", "/admin/people", "/catalog/c1/settings"])(
+  it.each(["/settings", "/bookmarks", "/admin/people"])(
     "returns from %s to the page it was opened from",
     (pathname) => {
       const result = buildCatalogRouteState(pathname, LABELS, {

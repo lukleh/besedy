@@ -34,7 +34,7 @@ just dev-seed
 ```
 
 Run `just dev-migrate` again after pulling new migrations. After the catalog's CSV files
-change, press **Sync Catalog** on its settings page, because development skips the sync
+change, press **Sync catalog** on the Catalog page in the administration, because development skips the sync
 at start.
 
 For a phone or another computer on the LAN or tailnet, set the origin variables in the

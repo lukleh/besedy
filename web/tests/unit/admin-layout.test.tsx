@@ -24,7 +24,7 @@ describe("AdminLayout", () => {
     const menu = screen.getByRole("navigation", { name: "title" });
     expect([...menu.querySelectorAll("a")].map((link) => link.getAttribute("href"))).toEqual([
       "/admin/people",
-      "/admin/catalogs",
+      "/admin/catalog",
     ]);
     // Nothing else on the page leads elsewhere either, such as the path above it.
     expect(screen.getAllByRole("link")).toHaveLength(2);
