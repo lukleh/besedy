@@ -22,7 +22,7 @@ import { formatHistoryPlace } from "@/lib/audit/history-place";
 import { TabEmpty, TabError, TabLoading } from "./tab-state";
 import { useWhen } from "./use-when";
 
-const SHOW = ["changes", "everything"] as const;
+const SHOW = ["changes", "everything", "listening"] as const;
 type Show = (typeof SHOW)[number];
 
 export function HistoryTab() {
@@ -73,6 +73,7 @@ function History({ search, show }: { search: string; show: Show }) {
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams();
       if (show === "everything") params.set("all", "1");
+      if (show === "listening") params.set("action", "AUDIO_STREAMED" satisfies AuditAction);
       if (search) params.set("q", search);
       if (pageParam) params.set("before", pageParam);
       return fetchJson<{ logs: HistoryEntry[]; hasMore: boolean }>(`/api/admin/audit?${params}`, { signal });
@@ -237,6 +238,7 @@ function isRoleChange(details: HistoryEntry["details"]): boolean {
 /** Whom or what it was about, in one line. */
 function useAbout({ action, subject, details }: HistoryEntry): string {
   const t = useTranslations("operations.history");
+  const tOperations = useTranslations("operations");
   const tRoles = useTranslations("catalogSettings.catalogRoles");
   const locale = useLocale();
 
@@ -249,6 +251,7 @@ function useAbout({ action, subject, details }: HistoryEntry): string {
   const isAdding = action === "CATALOG_ACCESS_GRANTED" || action === "PENDING_CATALOG_GRANT_CREATED";
   const failed = subject.uploadFailed || (action === "TRANSCRIPT_PUBLISHED" && details?.status === "FAILED");
   return [
+    subject.isDeletedPerson && tOperations("deletedAccount"),
     subject.person ?? (subject.place ? formatHistoryPlace(subject.place, locale) : subject.text),
     isRoleChange(details) && `${role(details?.previousRole)} → ${role(details?.newRole)}`,
     isAdding && details?.role && role(details.role),

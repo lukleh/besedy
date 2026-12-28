@@ -120,11 +120,13 @@ describe("history of changes", () => {
         details: { role: "editor", restored: true },
         subject: { person: "Jana" },
       }),
+      entry("USER_UNBLOCKED", "2026-12-28T07:00:00", { subject: { isDeletedPerson: true } }),
     ]);
     show(<HistoryTab />);
-    const [refused, restored] = await screen.findAllByRole("link");
+    const [refused, restored, unblocked] = await screen.findAllByRole("link");
     expect(refused).toHaveTextContent("Odmítnuté přihlášení petr@example.comTento e-mail neměl přístup");
     expect(restored).toHaveTextContent("Smazaný účet · vrácení přístupuJana · editor");
+    expect(unblocked).toHaveTextContent(/Smazaný účet$/);
   });
 
   it("puts covers uploaded in a row by one person on one row that opens to all of them", async () => {

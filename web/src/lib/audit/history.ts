@@ -22,7 +22,9 @@ const NOT_CHANGES: AuditAction[] = [
 export interface HistorySubject {
   person?: string;
   place?: HistoryPlace;
-  /** When there is no person and no place: a file name, a title or the start of an ID. */
+  /** It was about a person, but nothing says any more who that was. */
+  isDeletedPerson?: boolean;
+  /** When there is no person and no place: a file name or a title. */
   text?: string;
   uploadFailed?: boolean;
 }
@@ -32,7 +34,7 @@ export type HistoryEntry = AuditListItem & { subject: HistorySubject };
 export interface HistoryQuery {
   /** Only these actions, whatever they are. */
   actions: AuditAction[];
-  /** With signing in and reading, though never each piece of audio played. */
+  /** With signing in and reading. Played audio is so much that it is only shown on its own, by its action. */
   all: boolean;
   search: string;
   from: Date | null;
@@ -152,13 +154,19 @@ function isRecordingHash(id: string | null): id is string {
 }
 
 async function withSubjects(logs: AuditListItem[]): Promise<HistoryEntry[]> {
+  // An entry written down without an address has an ID for a label, which says nothing to a person.
+  const address = ({ details, target }: AuditListItem) =>
+    [details?.targetEmail, details?.email, target?.label].map(text).find((value) => value?.includes("@"));
   const aboutPerson = (log: AuditListItem) =>
     PERSON_RESOURCES.includes(log.resource)
       ? {
           id: text(log.details?.targetUserId) ?? (log.resource === "user" ? log.resourceId : null),
-          email: text(log.details?.targetEmail) ?? text(log.details?.email) ?? log.target?.label,
+          email: address(log),
         }
       : null;
+  // A refused look at a cover has the event for its resource.
+  const eventIdOf = ({ resource, resourceId, details }: AuditListItem) =>
+    resource === "event_artwork" ? Number(details?.eventId ?? resourceId) || null : null;
   const people = logs.flatMap((log) => aboutPerson(log) ?? []);
   const hashes = logs.flatMap(({ resourceId }) => (isRecordingHash(resourceId) ? resourceId : []));
 
@@ -174,11 +182,7 @@ async function withSubjects(logs: AuditListItem[]): Promise<HistoryEntry[]> {
     }),
     prisma.catalogEvent.findMany({
       where: {
-        id: {
-          in: logs.flatMap(({ resource, details }) =>
-            resource === "event_artwork" && typeof details?.eventId === "number" ? details.eventId : []
-          ),
-        },
+        id: { in: logs.flatMap((log) => eventIdOf(log) ?? []) },
       },
       select: { id: true, ...placeSelect },
     }),
@@ -209,24 +213,23 @@ async function withSubjects(logs: AuditListItem[]): Promise<HistoryEntry[]> {
       const recording = recordings.find(({ audioHash }) => audioHash === hash);
       return {
         place: (event && toPlace(event)) ?? (recording && toPlace(recording)),
-        text: recording?.title ?? `${hash.slice(0, 12)}…`,
+        text: recording?.title ?? undefined,
       };
     }
-    // What was refused can be anything, so it is shown as it was written down.
-    if (log.domain === "security") return { text: log.target?.label };
     // Signing in is about nobody else. A refused address is told as it was, whoever has it now.
     if (log.resource === "auth") {
       return log.action === "LOGIN_FAILED" ? { person: text(log.details?.email) } : {};
     }
     const person = aboutPerson(log);
     if (person) {
-      const user = users.find(({ id, email }) => id === person.id || email === person.email);
+      const user = users.find(({ id, email }) => id === person.id || (!!email && email === person.email));
       // Neither is accepting one's own invitation.
       if (user && user.id === log.userId) return {};
-      return { person: user?.name ?? user?.email ?? person.email };
+      const name = user?.name ?? user?.email ?? person.email;
+      return name ? { person: name } : { isDeletedPerson: true };
     }
     if (log.resource === "event_artwork") {
-      const event = events.find(({ id }) => id === log.details?.eventId);
+      const event = events.find(({ id }) => id === eventIdOf(log));
       return { place: event && toPlace(event) };
     }
     if (log.resource === "recording_intake") {
