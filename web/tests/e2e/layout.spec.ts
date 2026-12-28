@@ -21,6 +21,8 @@ interface Visit {
   as?: UserRole | null;
   /** Test id of what only a large screen shows, to be sure it is the real page. */
   shows?: string;
+  /** Keeps it apart from the tests in other files that use the same data. */
+  lock?: string;
 }
 
 const event = (suffix = "") => async () => {
@@ -82,7 +84,7 @@ const PAGES: Record<string, Visit[] | string> = {
     { to: URLS.recording(FIRST_RECORDING.hash), as: "reader" },
   ],
   "(app)/catalog/[catalogId]/recording/[hash]/correction": [
-    { to: correction, as: "catalog_admin", shows: "correction-span-audio" },
+    { to: correction, as: "catalog_admin", shows: "correction-span-audio", lock: "correction" },
   ],
   "(app)/catalog/[catalogId]/recording/[hash]/edit": [{ to: URLS.recordingEdit(FIRST_RECORDING.hash) }],
   "(app)/settings": [{ to: "/settings" }],
@@ -116,8 +118,8 @@ test("every page of the app is in the list", () => {
 
 for (const [folder, visits] of Object.entries(PAGES)) {
   if (typeof visits === "string") continue;
-  visits.forEach(({ to, as = "superadmin", shows }, index) => {
-    test(`${folder}${index ? ` (${index + 1})` : ""} is not broken`, async ({ page }) => {
+  visits.forEach(({ to, as = "superadmin", shows, lock = [] }, index) => {
+    test(`${folder}${index ? ` (${index + 1})` : ""} is not broken`, { lock }, async ({ page }) => {
       test.setTimeout(90_000);
       if (as) await loginAs(page, as);
       const url = typeof to === "string" ? to : await to(page);
