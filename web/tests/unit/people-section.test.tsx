@@ -105,6 +105,15 @@ describe("the list", () => {
     expect(rows).toHaveTextContent(t.state.removed);
   });
 
+  it("finds a name typed without its accents", async () => {
+    const named = { name: "Jiří Nováček", email: "a@example.com", status: "ACTIVE" };
+    await show([grant("a", { user: named }), grant("b")]);
+    fireEvent.change(screen.getByRole("textbox", { name: t.search }), { target: { value: "novacek" } });
+    const rows = within(screen.getByTestId("people-list")).getAllByRole("button");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("Jiří Nováček");
+  });
+
   it("folds a long list and unfolds all of it", async () => {
     const list = await show(Array.from({ length: 20 }, (_, i) => grant(`p${i}`)));
     expect(list.getAllByRole("button")).toHaveLength(15);

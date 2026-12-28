@@ -61,6 +61,11 @@ export function PeopleSection({ catalogId, heading: Heading = "h2" }: PeopleSect
   return <People catalogId={catalogId} heading={Heading} {...data} />;
 }
 
+/** Without accents, because names are often typed that way. */
+function searchable(text: string) {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
 function People({
   catalogId,
   heading: Heading,
@@ -97,13 +102,13 @@ function People({
       ? t(`filter.${option}`, { count: count(option) })
       : t("filter.role", { role: tRoles(option), count: count(option) });
 
-  const query = search.trim().toLowerCase();
+  const query = searchable(search.trim());
   const found = people
     .filter((person) =>
       query
         ? // A search for somebody who lost access should find them, not come up empty.
           (filter === "all" || matchesFilter(person, filter)) &&
-          (person.name?.toLowerCase().includes(query) || person.email?.toLowerCase().includes(query))
+          [person.name, person.email].some((text) => searchable(text ?? "").includes(query))
         : matchesFilter(person, filter)
     )
     .sort((a, b) =>
