@@ -34,17 +34,18 @@ import { MAX_RETRY_ATTEMPTS, safePlay } from './audio-player-utils';
 
 export interface PendingSeek {
   time: number;
-  autoPlay: boolean;
 }
 
 /** Refs the player owns and every behaviour around the element reads. */
 export interface PlaybackIntentRefs {
-  /** A seek waiting for metadata, and whether to play once it applies. */
+  /** A seek waiting for metadata. */
   pendingSeekRef: RefObject<PendingSeek | null>;
   /**
-   * Whether the listener wants playback. A failure also pauses the element, so
-   * `audio.paused` alone cannot tell an interrupted play from a pause when
-   * deciding to resume. Any pause without an error ends it.
+   * Whether the listener wants playback, and the only place that says so: a
+   * queued seek, a source switch and a reconnect all play by it once they can.
+   * A failure also pauses the element, so `audio.paused` alone cannot tell an
+   * interrupted play from a pause. Any pause without an error ends it, and so
+   * do the end of the audio, giving up on a reconnect and a refused play.
    */
   playIntentRef: RefObject<boolean>;
   /** Whether the listener has operated a control since the source was set. */
@@ -121,8 +122,8 @@ export function useAudioRecovery({
   const isPlayRequested = useCallback(() => {
     const audio = audioRef.current;
     return Boolean(
-      (isRetrying(retryStateRef.current) && playIntentRef.current) ||
-      pendingSeekRef.current?.autoPlay ||
+      (playIntentRef.current &&
+        (pendingSeekRef.current || isRetrying(retryStateRef.current))) ||
       (audio && !audio.paused),
     );
   }, [audioRef, pendingSeekRef, playIntentRef]);
@@ -137,6 +138,20 @@ export function useAudioRecovery({
     playRequestedRef.current = requested;
     onPlayRequestChangeRef.current?.(requested);
   }, [isPlayRequested]);
+
+  /** Plays, and ends the wish to play when the browser refuses. */
+  const startPlayback = useCallback(
+    (audio: HTMLAudioElement, context: string) => {
+      void safePlay(audio, context, logDebugEvent).then((refused) => {
+        // The browser wants a click first. Without this, a later reload or
+        // source would play by surprise.
+        if (!refused || !audio.paused) return;
+        playIntentRef.current = false;
+        syncPlayRequest();
+      });
+    },
+    [logDebugEvent, playIntentRef, syncPlayRequest],
+  );
 
   const dispatchRetry = useCallback(
     (action: UnstampedRetryAction) => {
@@ -162,14 +177,12 @@ export function useAudioRecovery({
           ? { ...action, scheduleId: ++retryScheduleCounterRef.current }
           : action;
       retryStateRef.current = retryReducer(retryStateRef.current, stamped);
-      // After giving up, a queued play waits for the listener to ask again.
-      if (retryStateRef.current.phase === 'exhausted' && pendingSeekRef.current) {
-        pendingSeekRef.current.autoPlay = false;
-      }
+      // After giving up, playback waits for the listener to ask again.
+      if (retryStateRef.current.phase === 'exhausted') playIntentRef.current = false;
       reactDispatchRetry(stamped);
       syncPlayRequest();
     },
-    [cancelRetryTimer, pendingSeekRef, syncPlayRequest],
+    [cancelRetryTimer, playIntentRef, syncPlayRequest],
   );
 
   // Drive the retry machine. When phase transitions to "scheduled", schedule
@@ -318,7 +331,6 @@ export function useAudioRecovery({
       dispatchRetry({
         type: 'ERROR_DETECTED',
         savedPosition: pendingSeekRef.current?.time ?? (audio.currentTime || 0),
-        wasPlaying: !audio.paused || playIntentRef.current,
       });
       onPlaybackInterrupted();
     } else {
@@ -340,7 +352,6 @@ export function useAudioRecovery({
     logDebugEvent,
     onPlaybackInterrupted,
     pendingSeekRef,
-    playIntentRef,
     setIsBuffering,
     userInitiatedRef,
   ]);
@@ -365,18 +376,16 @@ export function useAudioRecovery({
       dispatchRetry({
         type: 'ERROR_DETECTED',
         savedPosition: retry.savedPosition,
-        wasPlaying: true,
       });
       return true;
     }
     handleError();
     if (!isRetrying(retryStateRef.current)) {
       playIntentRef.current = false;
-      if (pendingSeekRef.current) pendingSeekRef.current.autoPlay = false;
       syncPlayRequest();
     }
     return true;
-  }, [dispatchRetry, handleError, pendingSeekRef, playIntentRef, syncPlayRequest, userInitiatedRef]);
+  }, [dispatchRetry, handleError, playIntentRef, syncPlayRequest, userInitiatedRef]);
 
   // Handle `canplay` events mid-retry:
   //   - "reloading": our scheduled retry's audio.load() finished successfully
@@ -396,8 +405,8 @@ export function useAudioRecovery({
 
     // Stale-canplay guard: after src changes, the browser emits canplay for
     // the new recording. If retry state still carries the previous src (the
-    // RESET useEffect hasn't committed yet), applying savedPosition/wasPlaying
-    // would leak recording A's resume state onto recording B. Bail.
+    // RESET useEffect hasn't committed yet), applying savedPosition
+    // would leak recording A's position onto recording B. Bail.
     if (retrySrcRef.current !== null && audio.src !== retrySrcRef.current) {
       return;
     }
@@ -412,13 +421,11 @@ export function useAudioRecovery({
       audio.currentTime = phase.savedPosition;
       setCurrentTime(phase.savedPosition);
     }
-    if (phase.wasPlaying) {
-      safePlay(audio, 'resume after reconnect', logDebugEvent);
-    }
+    if (playIntentRef.current && audio.paused) startPlayback(audio, 'resume after reconnect');
 
     dispatchRetry({ type: 'RECOVERED' });
     setIsBuffering(false);
-  }, [audioRef, dispatchRetry, logDebugEvent, setCurrentTime, setIsBuffering]);
+  }, [audioRef, dispatchRetry, logDebugEvent, playIntentRef, setCurrentTime, setIsBuffering, startPlayback]);
 
   /** `canplay` and `playing`: the element can play, so a shown error is over. */
   const handleCanPlay = useCallback(() => {
@@ -443,13 +450,13 @@ export function useAudioRecovery({
 
   const clearMediaError = useCallback(() => setHasMediaError(false), []);
 
-  /** The listener's Retry: reload the element and queue `time`, without playing. */
+  /** The listener's Retry, after a pause: reload the element and queue `time`. */
   const reloadFrom = useCallback(
     (time: number) => {
       const audio = audioRef.current;
       if (!audio) return;
       resetForSource();
-      pendingSeekRef.current = { time, autoPlay: false };
+      pendingSeekRef.current = { time };
       setHasMediaError(false);
       setIsBuffering(true);
       audio.load();
@@ -493,6 +500,7 @@ export function useAudioRecovery({
     clearMediaError,
     reloadFrom,
     isPlayRequested,
+    startPlayback,
     syncPlayRequest,
     relativeSeekBase,
   };

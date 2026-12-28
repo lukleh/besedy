@@ -25,7 +25,7 @@ import {
   waitForAudioLength,
   waitForPageReady,
 } from "./helpers/navigation";
-import { openCuttableServer } from "./helpers/offline";
+import { downloadButton, openCuttableServer } from "./helpers/offline";
 
 const people: string[] = [];
 
@@ -278,6 +278,47 @@ test.describe("Listening @smoke", () => {
 });
 
 // Not a smoke test: Chromium needs half a minute here.
+/**
+ * Presses Play near the end of a recording that has no connection, and waits
+ * until the player gives up. Returns the position it asked for.
+ */
+async function playUntilGivenUp(
+  page: Page,
+  server: Awaited<ReturnType<typeof openCuttableServer>>
+): Promise<number> {
+  // The player retries for minutes before it gives up; the test skips them.
+  await page.clock.install();
+  await page.goto(server.url + URLS.recording(LONG_RECORDING.hash));
+  await waitForPageReady(page);
+  const play = page.getByTestId("audio-play-button");
+  const audio = page.locator("audio");
+  const position = LONG_RECORDING.duration * 0.9;
+  // With the length unknown, the seek below would be dropped.
+  await expect
+    .poll(() =>
+      audio.evaluate(
+        (element: HTMLAudioElement) =>
+          element.readyState > 0 && Number.isFinite(element.duration) ? element.duration : 0
+      )
+    )
+    .toBeGreaterThan(position);
+
+  // Before playing, which would load the whole recording at once here, and
+  // past what the browser has loaded by now.
+  await server.cut();
+  await audio.evaluate((element: HTMLAudioElement, time) => {
+    element.currentTime = time;
+  }, position);
+  await play.click();
+  // Chromium tries by itself for almost half a minute before it reports it.
+  await expect(play).toHaveAttribute("aria-label", /reconnecting/i, { timeout: 60_000 });
+  await expect(async () => {
+    await page.clock.fastForward(30_000);
+    await expect(play).toHaveAttribute("aria-label", "Play", { timeout: 500 });
+  }).toPass({ timeout: 45_000 });
+  return position;
+}
+
 test("Play works again after the player gave up on a lost connection", async ({
   page,
   baseURL,
@@ -287,42 +328,52 @@ test("Play works again after the player gave up on a lost connection", async ({
   await loginAsEmail(page, await newPerson("listener"));
   const server = await openCuttableServer(baseURL!);
   try {
-    // The player retries for minutes before it gives up; the test skips them.
-    await page.clock.install();
-    await page.goto(server.url + URLS.recording(LONG_RECORDING.hash));
-    await waitForPageReady(page);
-    const play = page.getByTestId("audio-play-button");
-    const audio = page.locator("audio");
-    const position = LONG_RECORDING.duration * 0.9;
-    // With the length unknown, the seek below would be dropped.
-    await expect
-      .poll(() =>
-        audio.evaluate(
-          (element: HTMLAudioElement) =>
-            element.readyState > 0 && Number.isFinite(element.duration) ? element.duration : 0
-        )
-      )
-      .toBeGreaterThan(position);
-
-    // Before playing, which would load the whole recording at once here, and
-    // past what the browser has loaded by now.
-    await server.cut();
-    await audio.evaluate((element: HTMLAudioElement, time) => {
-      element.currentTime = time;
-    }, position);
-    await play.click();
-    // Chromium tries by itself for almost half a minute before it reports it.
-    await expect(play).toHaveAttribute("aria-label", /reconnecting/i, { timeout: 60_000 });
-    await expect(async () => {
-      await page.clock.fastForward(30_000);
-      await expect(play).toHaveAttribute("aria-label", "Play", { timeout: 500 });
-    }).toPass({ timeout: 45_000 });
-
+    const position = await playUntilGivenUp(page, server);
     await server.restore();
-    await play.click();
+    await page.getByTestId("audio-play-button").click();
     await expect
       .poll(() => playbackPosition(page), { timeout: 15_000 })
       .toBeGreaterThan(position - 5);
+    await expectPlaybackAdvances(page);
+  } finally {
+    await server.cut();
+  }
+});
+
+test("a download that finishes after the player gave up waits for Play", async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  test.skip(testInfo.project.name === "Pixel 7", "Slow, and the same engine as Desktop Chrome");
+  test.setTimeout(150_000);
+  await loginAsEmail(page, await newPerson("listener"));
+  const server = await openCuttableServer(baseURL!);
+  try {
+    const position = (await playUntilGivenUp(page, server)) - 10;
+    await page.getByTestId("audio-skip-backward").click();
+    await server.restore();
+    const audio = page.locator("audio");
+    // Chromium and WebKit both report every start, however short.
+    await audio.evaluate((element: HTMLAudioElement) => {
+      element.addEventListener("play", () => element.setAttribute("data-started", ""));
+    });
+    await downloadButton(page).click();
+    await expect
+      .poll(
+        () =>
+          audio.evaluate(
+            (element: HTMLAudioElement) =>
+              /[?&]local=1(&|$)/.test(element.currentSrc) && element.readyState > 1
+          ),
+        { timeout: 60_000 }
+      )
+      .toBe(true);
+    await page.waitForTimeout(1_000);
+    await expect(audio).not.toHaveAttribute("data-started");
+    const shown = (await playbackPosition(page)) ?? 0;
+    expect(Math.abs(shown - position), `at ${shown} s instead of ${position} s`).toBeLessThan(2);
+
+    await page.getByTestId("audio-play-button").click();
     await expectPlaybackAdvances(page);
   } finally {
     await server.cut();

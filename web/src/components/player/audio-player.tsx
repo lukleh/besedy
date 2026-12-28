@@ -33,7 +33,7 @@ import { AudioPlayerDebugPanel } from './audio-player-debug-panel';
 import { createPlaybackClock } from '@/lib/playback-clock';
 import { isRetrying } from './audio-player-retry-state';
 import type { AudioPlayerProps, AudioPlayerControls } from './audio-player-types';
-import { extractRecordingHash, safePlay } from './audio-player-utils';
+import { extractRecordingHash } from './audio-player-utils';
 import { useAudioBufferDiagnostics } from './use-audio-buffer-diagnostics';
 import { useAudioRecovery, type PendingSeek } from './use-audio-recovery';
 import { useDebugEventLog } from './use-debug-event-log';
@@ -180,6 +180,7 @@ export function AudioPlayer({
     dispatchRetry,
     recordedErrorTakesOverPlay,
     isPlayRequested,
+    startPlayback,
     syncPlayRequest,
     relativeSeekBase,
     resetForSource,
@@ -230,7 +231,7 @@ export function AudioPlayer({
       return;
     }
 
-    pendingSeekRef.current = { time: savedPosition, autoPlay: false };
+    pendingSeekRef.current = { time: savedPosition };
     logDebugEvent(
       'seek',
       'Queued saved position after resume',
@@ -287,9 +288,7 @@ export function AudioPlayer({
     userInitiatedRef.current = false;
     cancelSleepFade();
 
-    // Reset the retry machine; its pending timer is cancelled with it, and so
-    // is a play that a reconnect was holding.
-    const playRequested = isPlayRequested();
+    // Reset the retry machine; its pending timer is cancelled with it.
     resetForSource();
 
     // Preserve seek target/position when only switching source variants for the same recording.
@@ -303,9 +302,8 @@ export function AudioPlayer({
         // The element may already have reset for the new src; the refs hold
         // what the listener last saw and wanted.
         const time = queuedSeek?.time ?? Math.max(audio.currentTime, lastTimeRef.current);
-        const autoPlay = playRequested || playIntentRef.current;
-        if (queuedSeek || time > 0 || autoPlay) {
-          restoreAfterSourceSwitch = { time, autoPlay };
+        if (queuedSeek || time > 0 || playIntentRef.current) {
+          restoreAfterSourceSwitch = { time };
         }
       }
       audio.pause();
@@ -330,7 +328,7 @@ export function AudioPlayer({
       resetDebugEvents(src);
       onPlayingChange?.(false);
     });
-  }, [src, recordingHash, isPlayRequested, onPlayingChange, resetForSource, clearMediaError, resetBufferDiagnostics, resetDebugEvents, cancelSleepFade, setCurrentTime, syncPlayRequest]);
+  }, [src, recordingHash, onPlayingChange, resetForSource, clearMediaError, resetBufferDiagnostics, resetDebugEvents, cancelSleepFade, setCurrentTime, syncPlayRequest]);
 
   // Consume each external request once. Callback changes and the page clearing
   // autoPlayOnSeek must not replay an old request over a later user seek. The
@@ -353,6 +351,7 @@ export function AudioPlayer({
     }
     lastExternalSeekRef.current = { recording, time: seekTo, key: seekKey };
     dispatchRetry({ type: 'SEEK_REQUESTED', time: seekTo });
+    if (autoPlayOnSeek) playIntentRef.current = true;
     // Each request re-arms its excerpt end. A finished excerpt clears the end,
     // and asking for the same excerpt again passes the same prop, which the
     // effect that tracks it would not see; the replay then ran on unstopped.
@@ -371,10 +370,10 @@ export function AudioPlayer({
       );
       if (autoPlayOnSeek && !recordedErrorTakesOverPlay(audio)) {
         userInitiatedRef.current = true;
-        safePlay(audio, 'auto-play after external seek', logDebugEvent);
+        startPlayback(audio, 'auto-play after external seek');
       }
     } else {
-      pendingSeekRef.current = { time: seekTo, autoPlay: !!autoPlayOnSeek };
+      pendingSeekRef.current = { time: seekTo };
       logDebugEvent(
         'seek',
         'External seek queued',
@@ -384,7 +383,7 @@ export function AudioPlayer({
       if (autoPlayOnSeek) recordedErrorTakesOverPlay(audio);
     }
     syncPlayRequest();
-  }, [src, hash, seekTo, seekKey, playbackEnd, onTimeUpdate, autoPlayOnSeek, logDebugEvent, dispatchRetry, recordedErrorTakesOverPlay, setCurrentTime, syncPlayRequest]);
+  }, [src, hash, seekTo, seekKey, playbackEnd, onTimeUpdate, autoPlayOnSeek, logDebugEvent, dispatchRetry, recordedErrorTakesOverPlay, setCurrentTime, startPlayback, syncPlayRequest]);
 
   // NOTE: PerformanceObserver was removed because it only fires when HTTP requests complete.
   // For streaming audio, the request stays open until the entire file downloads, so it's not
@@ -427,8 +426,7 @@ export function AudioPlayer({
       ) {
         return;
       }
-      // Not playing: WebKit resumes what was playing by itself.
-      pendingSeekRef.current = { time: lastTimeRef.current, autoPlay: false };
+      pendingSeekRef.current = { time: lastTimeRef.current };
       logDebugEvent(
         'seek',
         'Queued position after the browser reset the audio',
@@ -505,10 +503,9 @@ export function AudioPlayer({
           `To ${pendingSeek.time.toFixed(1)}s`,
         );
 
-        // Auto-play if requested
-        if (pendingSeek.autoPlay) {
+        if (playIntentRef.current) {
           userInitiatedRef.current = true;
-          safePlay(audio, 'auto-play after pending seek', logDebugEvent);
+          startPlayback(audio, 'play after pending seek');
         }
         syncPlayRequest();
       }
@@ -551,10 +548,7 @@ export function AudioPlayer({
       // Only a failure pauses with an error set. Any other pause, also by a
       // phone call or another app, is a stop that nothing here may undo. A Play
       // right after it sends its own event.
-      if (!audio.error) {
-        playIntentRef.current = false;
-        if (pendingSeekRef.current) pendingSeekRef.current.autoPlay = false;
-      }
+      if (!audio.error) playIntentRef.current = false;
       setIsPlaying(false);
       setIsBuffering(false); // Clear buffering state when paused
       onPlayingChange?.(false);
@@ -677,6 +671,7 @@ export function AudioPlayer({
     logDebugEvent,
     updateDebugInfo,
     setCurrentTime,
+    startPlayback,
     syncPlayRequest,
   ]);
 
@@ -704,27 +699,23 @@ export function AudioPlayer({
     playbackEndRef.current = rangeEnd ?? null;
     // Interrupt listening coverage before reporting the new position.
     onSeek?.(time);
-    // A user seek supersedes a restore still waiting for metadata. Keep its
-    // play intent, but never let the old position replace the user's target.
+    // A user seek supersedes a restore still waiting for metadata: never let
+    // the old position replace the user's target.
     const pendingSeek = pendingSeekRef.current;
-    if (pendingSeek) {
-      pendingSeekRef.current = audio.readyState >= 1 ? null : { ...pendingSeek, time };
-    } else if (rangeStart !== undefined && audio.readyState < 1) {
-      pendingSeekRef.current = { time, autoPlay: playIntentRef.current };
-    }
+    if (audio.readyState >= 1) pendingSeekRef.current = null;
+    else if (pendingSeek || rangeStart !== undefined) pendingSeekRef.current = { time };
     dispatchRetry({ type: 'SEEK_REQUESTED', time });
     if (rangeStart === undefined || audio.readyState >= 1) audio.currentTime = time;
     setCurrentTime(time);
     if (rangeStart !== undefined) onTimeUpdate?.(time);
-    if (audio.readyState >= 1 && pendingSeek?.autoPlay) {
+    if (audio.readyState >= 1 && pendingSeek && playIntentRef.current) {
       userInitiatedRef.current = true;
-      safePlay(audio, 'auto-play after control seek', logDebugEvent);
+      startPlayback(audio, 'play after control seek');
     }
     syncPlayRequest();
-  }, [rangeStart, rangeEnd, onSeek, onTimeUpdate, dispatchRetry, logDebugEvent, setCurrentTime, syncPlayRequest]);
+  }, [rangeStart, rangeEnd, onSeek, onTimeUpdate, dispatchRetry, setCurrentTime, startPlayback, syncPlayRequest]);
 
-  // Every play and pause control goes through these two, so a deliberate
-  // pause also cancels a play queued for metadata or a reconnect.
+  // Every play and pause control goes through these two.
   const play = useCallback((end?: number) => {
     const audio = audioRef.current;
     if (!audio) return;
@@ -745,27 +736,22 @@ export function AudioPlayer({
     // A failed source that cannot reconnect plays nothing; a reconnect
     // resumes playback below once it recovers.
     if (recordedErrorTakesOverPlay(audio) && !isRetrying(retryStateRef.current)) return;
-    // A queued seek still applies its position when metadata arrives.
-    if (pendingSeekRef.current) pendingSeekRef.current.autoPlay = true;
-    dispatchRetry({ type: 'PLAY_INTENT_CHANGED', playing: true });
     // A reconnect resumes on its own once the connection is back. Otherwise
     // play now, inside the click: browsers that require a user gesture
     // refuse a play started later from loadedmetadata, and some only load
     // the media once play is called.
     if (!isRetrying(retryStateRef.current)) {
-      safePlay(audio, 'playback requested', logDebugEvent);
+      startPlayback(audio, 'playback requested');
     }
     syncPlayRequest();
-  }, [rangeStart, rangeEnd, retryStateRef, seekFromControls, recordedErrorTakesOverPlay, dispatchRetry, logDebugEvent, syncPlayRequest]);
+  }, [rangeStart, rangeEnd, retryStateRef, seekFromControls, recordedErrorTakesOverPlay, startPlayback, syncPlayRequest]);
 
   const pause = useCallback(() => {
     userInitiatedRef.current = true;
     playIntentRef.current = false;
-    if (pendingSeekRef.current) pendingSeekRef.current.autoPlay = false;
-    dispatchRetry({ type: 'PLAY_INTENT_CHANGED', playing: false });
     audioRef.current?.pause();
     syncPlayRequest();
-  }, [dispatchRetry, syncPlayRequest]);
+  }, [syncPlayRequest]);
 
   // Media events remain the source of truth for both sets of controls.
   const togglePlay = useCallback(() => {
