@@ -6,7 +6,7 @@
  * @tags @smoke
  */
 
-import type { Page, Response } from "@playwright/test";
+import type { Locator, Page, Response } from "@playwright/test";
 import { AUDIO_CHUNK_SIZE } from "../../src/lib/offline/audio-cache-format";
 import { test, expect } from "./helpers/base-test";
 import { createUser, deleteUser, loginAsEmail } from "./helpers/auth";
@@ -369,6 +369,22 @@ test.describe("Listening @smoke", () => {
   });
 });
 
+/**
+ * Wait until the audio knows its length; a seek before that would be dropped.
+ * A first visit can take a while on a busy machine.
+ */
+async function expectAudioLength(audio: Locator): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        audio.evaluate(
+          (element: HTMLAudioElement) => element.readyState > 0 && Number.isFinite(element.duration)
+        ),
+      { timeout: 30_000 }
+    )
+    .toBe(true);
+}
+
 // Not a smoke test: Chromium needs half a minute here.
 /**
  * Presses Play near the end of a recording that has no connection, and waits
@@ -385,15 +401,7 @@ async function playUntilGivenUp(
   const play = page.getByTestId("audio-play-button");
   const audio = page.locator("audio");
   const position = LONG_RECORDING.duration * 0.9;
-  // With the length unknown, the seek below would be dropped.
-  await expect
-    .poll(() =>
-      audio.evaluate(
-        (element: HTMLAudioElement) =>
-          element.readyState > 0 && Number.isFinite(element.duration) ? element.duration : 0
-      )
-    )
-    .toBeGreaterThan(position);
+  await expectAudioLength(audio);
 
   // Before playing, which would load the whole recording at once here, and
   // past what the browser has loaded by now.
@@ -449,15 +457,20 @@ test("a download that finishes after the player gave up waits for Play", async (
     await audio.evaluate((element: HTMLAudioElement) => {
       element.addEventListener("play", () => element.setAttribute("data-started", ""));
     });
-    await downloadButton(page).click();
+    const download = downloadButton(page);
+    await expect(async () => {
+      // A request that still meets the lost connection pauses the download
+      // until the listener taps again.
+      const status = await download.getAttribute("data-status");
+      if (status === "none" || status === "paused") await download.click();
+      await expect(download).toHaveAttribute("data-status", "complete", { timeout: 5_000 });
+    }).toPass({ timeout: 60_000 });
     await expect
-      .poll(
-        () =>
-          audio.evaluate(
-            (element: HTMLAudioElement) =>
-              /[?&]local=1(&|$)/.test(element.currentSrc) && element.readyState > 1
-          ),
-        { timeout: 60_000 }
+      .poll(() =>
+        audio.evaluate(
+          (element: HTMLAudioElement) =>
+            /[?&]local=1(&|$)/.test(element.currentSrc) && element.readyState > 1
+        )
       )
       .toBe(true);
     await page.waitForTimeout(1_000);
@@ -471,6 +484,67 @@ test("a download that finishes after the player gave up waits for Play", async (
     await server.cut();
   }
 });
+
+for (const pausedMeanwhile of [false, true]) {
+  test(`playback that a lost connection stopped ${
+    pausedMeanwhile ? "stays paused after a pause meanwhile" : "goes on when it is back"
+  }`, async ({ page, baseURL, browserName }, testInfo) => {
+    test.skip(testInfo.project.name === "Pixel 7", "Slow, and the same engine as Desktop Chrome");
+    test.skip(
+      pausedMeanwhile && browserName !== "webkit",
+      "Only WebKit leaves the audio unpaused, so that something can still pause it"
+    );
+    test.setTimeout(120_000);
+    await loginAsEmail(page, await newPerson("listener"));
+    const server = await openCuttableServer(baseURL!);
+    try {
+      await page.goto(server.url + URLS.recording(LONG_RECORDING.hash));
+      await waitForPageReady(page);
+      const play = page.getByTestId("audio-play-button");
+      const audio = page.locator("audio");
+      await expectAudioLength(audio);
+
+      // The beginning is loaded and plays; the place it then goes to is not.
+      await server.cut();
+      await play.click();
+      await expect(play).toHaveAttribute("aria-label", "Pause");
+      const position = LONG_RECORDING.duration * 0.9;
+      await audio.evaluate(
+        (element: HTMLAudioElement, { time, pause }) =>
+          new Promise<void>((resolve) => {
+            element.addEventListener(
+              "error",
+              () =>
+                setTimeout(() => {
+                  // Like a phone call or another app, before the first retry.
+                  if (pause) element.pause();
+                  resolve();
+                }, 100),
+              { once: true }
+            );
+            element.currentTime = time;
+          }),
+        { time: position, pause: pausedMeanwhile }
+      );
+      await expect(play).toHaveAttribute("aria-label", /reconnecting/i);
+      await server.restore();
+
+      await expect(play).toHaveAttribute("aria-label", pausedMeanwhile ? "Play" : "Pause", {
+        timeout: 30_000,
+      });
+      if (pausedMeanwhile) {
+        await page.waitForTimeout(1_500);
+        expect(await audio.evaluate((element: HTMLAudioElement) => element.paused)).toBe(true);
+        expect(await playbackPosition(page)).toBeCloseTo(position, 0);
+      } else {
+        await expectPlaybackAdvances(page);
+        expect(await playbackPosition(page)).toBeGreaterThanOrEqual(position);
+      }
+    } finally {
+      await server.cut();
+    }
+  });
+}
 
 for (const pausedBy of ["something outside the page", "the lock screen"]) {
   test(`a pause by ${pausedBy} while the player reconnects stays a pause`, async ({

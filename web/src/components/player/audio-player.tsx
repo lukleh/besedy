@@ -155,6 +155,9 @@ export function AudioPlayer({
   const userInitiatedRef = useRef(false);
   const playIntentRef = useRef(false);
   const pendingSeekRef = useRef<PendingSeek | null>(null);
+  // Whether the last failure left the element unpaused, as in WebKit. Chromium
+  // has paused it by the time it reports the error.
+  const failedUnpausedRef = useRef(false);
 
   const { cancelSleepFade, sleepFadeOutAndPause } = useSleepFade({
     audioRef,
@@ -425,6 +428,7 @@ export function AudioPlayer({
     // element, often only after the page is visible again, and the element
     // reports 0 from then on. Queue the listener's position for its metadata.
     const handleEmptied = () => {
+      failedUnpausedRef.current = false;
       // A retry and Retry bring their own position. A source switch decides
       // again right after this, and drops it for another recording.
       if (
@@ -553,10 +557,11 @@ export function AudioPlayer({
 
     const handlePause = () => {
       stopWatchingExcerptEnd();
-      // Only a failure pauses with an error set. Any other pause, also by a
-      // phone call or another app, is a stop that nothing here may undo. A Play
-      // right after it sends its own event.
-      if (!audio.error) playIntentRef.current = false;
+      // A failure pauses with an error set, unless it left the element
+      // unpaused. Any other pause, also by a phone call or another app, is a
+      // stop that nothing here may undo. A Play right after it sends its own
+      // event.
+      if (!audio.error || failedUnpausedRef.current) playIntentRef.current = false;
       setIsPlaying(false);
       setIsBuffering(false); // Clear buffering state when paused
       onPlayingChange?.(false);
@@ -566,6 +571,11 @@ export function AudioPlayer({
         'Playback paused',
         `At ${audio.currentTime.toFixed(1)}s`,
       );
+    };
+
+    const handleErrorEvent = () => {
+      failedUnpausedRef.current = !audio.paused;
+      handleError();
     };
 
     const handleWaiting = () => {
@@ -637,7 +647,7 @@ export function AudioPlayer({
     audio.addEventListener('waiting', handleWaiting);
     audio.addEventListener('canplay', handleCanPlay);
     audio.addEventListener('playing', handleCanPlay);
-    audio.addEventListener('error', handleError);
+    audio.addEventListener('error', handleErrorEvent);
     audio.addEventListener('progress', handleProgress);
     audio.addEventListener('stalled', handleStalled);
     audio.addEventListener('seeking', handleSeeking);
@@ -660,7 +670,7 @@ export function AudioPlayer({
       audio.removeEventListener('waiting', handleWaiting);
       audio.removeEventListener('canplay', handleCanPlay);
       audio.removeEventListener('playing', handleCanPlay);
-      audio.removeEventListener('error', handleError);
+      audio.removeEventListener('error', handleErrorEvent);
       audio.removeEventListener('progress', handleProgress);
       audio.removeEventListener('stalled', handleStalled);
       audio.removeEventListener('seeking', handleSeeking);

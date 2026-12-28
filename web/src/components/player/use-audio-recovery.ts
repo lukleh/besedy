@@ -44,8 +44,8 @@ export interface PlaybackIntentRefs {
    * Whether the listener wants playback, and the only place that says so: a
    * queued seek, a source switch and a reconnect all play by it once they can.
    * A failure also pauses the element, so `audio.paused` alone cannot tell an
-   * interrupted play from a pause. Any pause without an error ends it, and so
-   * do the end of the audio and giving up on a reconnect.
+   * interrupted play from a pause. Any pause that is not the failure's own ends
+   * it, and so do the end of the audio and giving up on a reconnect.
    */
   playIntentRef: RefObject<boolean>;
   /** Whether the listener has operated a control since the source was set. */
