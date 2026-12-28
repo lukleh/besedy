@@ -82,12 +82,14 @@ export function groupRecordings(items: readonly OverviewItem[]): RecordingGroup[
     .sort((a, b) => dateOf(b) - dateOf(a));
 }
 
-const isStarted = (group: RecordingGroup) => group.items.some((item) => item.work !== "not_started");
+/** Checks are prepared for many recordings at once, so one that exists proves no work. */
+const isStarted = (group: RecordingGroup) => group.lastActivityAt !== null;
 const isFinished = (group: RecordingGroup) =>
   group.items.every((item) => item.work === "done" && item.reader === "current");
 
 const waitingSeconds = (item: OverviewItem) => item.progress?.seconds.needs_second_approval ?? 0;
-const daysSince = (iso: string, now: number) => Math.floor((now - new Date(iso).getTime()) / DAY_MS);
+// Rounded like the ages elsewhere on the page.
+const daysSince = (iso: string, now: number) => Math.round((now - new Date(iso).getTime()) / DAY_MS);
 
 /** Recordings with audio waiting for a second person, most audio first. */
 export function waitingForSecond(workspaces: readonly OverviewItem[]): OverviewItem[] {

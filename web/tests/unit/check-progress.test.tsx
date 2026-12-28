@@ -298,6 +298,24 @@ describe("CheckProgress", () => {
     expect(screen.getByText("Další 2 události zatím nikdo nezačal.")).toBeInTheDocument();
   });
 
+  it("does not take a check that was only prepared for work", async () => {
+    const data = design();
+    const prepared = check("prepared", { not_reviewed: 50 * HOUR }, { recording: { eventId: 11, dateYear: 2023 } });
+    data.workspaces.push({ ...prepared, lastActivity: null });
+    await open(data);
+
+    expect(screen.getAllByTestId("check-progress-event")).toHaveLength(3);
+    expect(screen.getByText("Další 3 události zatím nikdo nezačal.")).toBeInTheDocument();
+  });
+
+  it("gives the same age for a check above and below", async () => {
+    const data = design();
+    data.workspaces[2].lastActivity!.at = daysAgo(23.7);
+    await open(data);
+    expect(screen.getAllByTestId("check-progress-waiting")[2]).toHaveTextContent("stojí 24 dní");
+    expect(screen.getAllByTestId("check-progress-event")[2]).toHaveTextContent("před 24 dny");
+  });
+
   it("does not call an event done while a second person is missing", async () => {
     const data = design();
     data.workspaces = [
