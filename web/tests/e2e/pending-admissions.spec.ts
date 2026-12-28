@@ -9,6 +9,7 @@ import { test, expect } from "./helpers/base-test";
 import { loginAs } from "./helpers/auth";
 import { URLS, TEST_CATALOG_ID } from "./helpers/fixtures";
 import { waitForPageReady } from "./helpers/navigation";
+import { addPerson, findPerson } from "./helpers/people";
 import {
   createPendingAdmission,
   deletePendingAdmission,
@@ -257,124 +258,26 @@ test.describe("Pending Admission Management", () => {
   });
 
   test.describe("Catalog pending grants", () => {
-    test("admin can invite a user with a role-only grant", async ({ page }) => {
-      await loginAs(page, "admin");
+    for (const viewer of ["admin", "host"] as const) {
+      test(`${viewer} can add a person and change them before they sign in`, async ({ page }) => {
+        const email = uniqueEmail(`${viewer}-added`);
+        await loginAs(page, viewer);
+        await page.goto(URLS.catalogSettings);
+        await waitForPageReady(page);
 
-      // Navigate to catalog settings
-      await page.goto(URLS.catalogSettings);
-      await waitForPageReady(page);
-
-      // Click grant access button
-      const grantButton = page.getByRole("button", { name: /grant access/i });
-      await expect(grantButton).toBeVisible({ timeout: 10000 });
-      await grantButton.click();
-
-      // Dialog opens. Scope by accessible title: a raw `[role="dialog"]`
-      // match can collide with the success toast (also role=dialog on
-      // mobile's Vaul drawer) once the invite completes.
-      const dialog = page.getByRole("dialog", { name: /grant catalog access/i });
-      await expect(dialog).toBeVisible({ timeout: 5000 });
-
-      // User search combobox is visible
-      const userSearch = dialog.getByRole("combobox").first();
-      await expect(userSearch).toBeVisible({ timeout: 5000 });
-
-      const email = uniqueEmail("admin-role-only-dialog");
-      await userSearch.fill(email);
-      await page.getByRole("button", { name: `Invite ${email}` }).click();
-
-      // Wait for the invite form to actually mount before asserting the
-      // extras fieldset is absent, otherwise the assertion below is
-      // satisfied just as well by "not rendered yet".
-      await expect(dialog.getByLabel("Notes")).toBeVisible();
-      await expect(
-        dialog.getByRole("group", { name: "Additional permissions" })
-      ).toHaveCount(0);
-
-      // A catalog admin's role select carries the full role vocabulary,
-      // unlike the narrower host list asserted in the host test below.
-      await expect(
-        dialog.getByText(
-          "You can grant: Listener, Reader, Transcript checker, Host, Curator, Catalog admin."
-        )
-      ).toBeVisible();
-
-      const inviteButton = dialog.getByRole("button", { name: "Invite User" });
-      // Explicitly scroll first: the footer sits inside a scrollable dialog
-      // body on narrow viewports (see #143), so scrollIntoViewIfNeeded()
-      // exercises the same path a real user's scroll would, and
-      // toBeInViewport() still catches a regression where the button
-      // can't be reached at all.
-      await inviteButton.scrollIntoViewIfNeeded();
-      await expect(inviteButton).toBeInViewport();
-      await inviteButton.click();
-
-      await expect(dialog).toBeHidden();
-      await expect(
-        page.getByTestId("pending-users-table").getByText(email)
-      ).toBeVisible({ timeout: 10000 });
-    });
-
-    test("host can invite a user with a role-only grant", async ({
-      page,
-    }) => {
-      await loginAs(page, "host");
-
-      // Navigate to catalog settings
-      await page.goto(URLS.catalogSettings);
-      await waitForPageReady(page);
-
-      // Click grant access button
-      const grantButton = page.getByRole("button", { name: /grant access/i });
-      await expect(grantButton).toBeVisible({ timeout: 10000 });
-      await grantButton.click();
-
-      // Dialog opens. Scope by accessible title: a raw `[role="dialog"]`
-      // match can collide with the success toast (also role=dialog on
-      // mobile's Vaul drawer) once the invite completes.
-      const dialog = page.getByRole("dialog", { name: /grant catalog access/i });
-      await expect(dialog).toBeVisible({ timeout: 5000 });
-
-      // User search combobox is visible
-      const userSearch = dialog.getByRole("combobox").first();
-      await expect(userSearch).toBeVisible({ timeout: 5000 });
-
-      const email = uniqueEmail("host-role-only-dialog");
-      await userSearch.fill(email);
-      await page.getByRole("button", { name: `Invite ${email}` }).click();
-
-      // Wait for the invite form to mount before asserting on it.
-      await expect(dialog.getByLabel("Notes")).toBeVisible();
-
-      // The extras fieldset is absent here for the same reason as the
-      // admin test above, not because of host policy: GrantAccessDialog
-      // keeps invitations role-only for every actor, so this assertion
-      // isn't host-specific. The
-      // host-vs-admin difference is the role list asserted below.
-      await expect(
-        dialog.getByRole("group", { name: "Additional permissions" })
-      ).toHaveCount(0);
-
-      // A host's role select is narrower than a catalog admin's: only the
-      // roles that carry no protected permission (manage_access,
-      // see_unreleased) are offered, so Host/Curator/Catalog admin are
-      // absent.
-      await expect(
-        dialog.getByText("You can grant: Listener, Reader, Transcript checker.")
-      ).toBeVisible();
-
-      const inviteButton = dialog.getByRole("button", { name: "Invite User" });
-      // See the admin test above for why this scrolls explicitly instead
-      // of just checking visibility.
-      await inviteButton.scrollIntoViewIfNeeded();
-      await expect(inviteButton).toBeInViewport();
-      await inviteButton.click();
-
-      await expect(dialog).toBeHidden();
-      await expect(
-        page.getByTestId("pending-users-table").getByText(email)
-      ).toBeVisible({ timeout: 10000 });
-    });
+        await addPerson(page, email, /^Reader/);
+        const row = await findPerson(page, email);
+        await expect(row).toContainText("Not signed in yet");
+        await row.click();
+        const dialog = page.getByRole("dialog", { name: email });
+        await dialog.getByRole("radio", { name: /^Listener/ }).check();
+        // The buttons stay in view however long the form is.
+        const save = dialog.getByRole("button", { name: "Save" });
+        await expect(save).toBeInViewport({ ratio: 1 });
+        await save.click();
+        await expect(row).toContainText("Listener");
+      });
+    }
 
     test("host can add a pending grant via the catalog API", async ({
       page,
