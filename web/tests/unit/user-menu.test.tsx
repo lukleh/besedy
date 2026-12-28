@@ -49,3 +49,17 @@ it("offers Manage catalog on phones to people who can open it, and to nobody els
   rerender(<UserMenu />);
   expect(screen.queryByRole("link", { name: "nav.catalogSettings" })).not.toBeInTheDocument();
 });
+
+it("offers the transcript checking overview on phones to people who check", () => {
+  access.canAccessSettings = false;
+  access.canViewCorrectionOverview = true;
+  const { rerender } = render(<UserMenu />);
+  expect(screen.getByRole("link", { name: "nav.correction" })).toHaveAttribute(
+    "href",
+    "/catalog/c1/correction"
+  );
+
+  access.canViewCorrectionOverview = false;
+  rerender(<UserMenu />);
+  expect(screen.queryByRole("link", { name: "nav.correction" })).not.toBeInTheDocument();
+});

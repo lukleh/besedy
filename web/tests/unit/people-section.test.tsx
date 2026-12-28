@@ -1,0 +1,289 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import cs from "../../messages/cs.json";
+import en from "../../messages/en.json";
+import { PeopleSection } from "@/components/people/people-section";
+import { ApiError, fetchJson } from "@/lib/api/fetch-json";
+
+vi.mock("@/lib/api/fetch-json", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api/fetch-json")>()),
+  fetchJson: vi.fn(),
+}));
+vi.mock("@/contexts/session-context", () => ({
+  useSession: () => ({ session: { user: { id: "me" } }, isPending: false }),
+}));
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+
+const t = en.people;
+const roles = en.catalogSettings.catalogRoles;
+const extras = en.catalogSettings.extraPermissions;
+
+const grant = (id: string, overrides: Record<string, unknown> = {}) => ({
+  userId: id,
+  role: "listener",
+  extraPermissions: [],
+  canManage: true,
+  canRevoke: true,
+  status: "ACTIVE",
+  notes: null,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  revokedAt: null,
+  user: { name: `Name ${id}`, email: `${id}@example.com`, status: "ACTIVE" },
+  grantedBy: null,
+  revokedBy: null,
+  ...overrides,
+});
+const waiting = {
+  id: "new@example.com",
+  email: "new@example.com",
+  role: "reader",
+  extraPermissions: [],
+  canManage: true,
+  notes: null,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  grantedBy: null,
+};
+const HOST = {
+  manageableRoles: ["listener", "reader", "corrector"],
+  canManageExtras: false,
+  grantableExtraPermissions: ["bulk_export_transcripts", "download_audio"],
+};
+const ADMIN = {
+  ...HOST,
+  manageableRoles: ["listener", "reader", "corrector", "host", "curator", "catalog_admin"],
+  canManageExtras: true,
+};
+
+async function show(
+  accessList: ReturnType<typeof grant>[],
+  viewer = HOST,
+  { pendingUsers = [] as (typeof waiting)[], locale = "en" as "en" | "cs" } = {}
+) {
+  vi.mocked(fetchJson).mockImplementation(async (url, init) => {
+    if (init?.method) return {};
+    return String(url).endsWith("/access") ? { accessList, ...viewer } : { pendingUsers };
+  });
+  render(
+    <NextIntlClientProvider locale={locale} messages={{ cs, en }[locale]}>
+      <QueryClientProvider client={new QueryClient()}>
+        <PeopleSection catalogId="c1" />
+      </QueryClientProvider>
+    </NextIntlClientProvider>
+  );
+  return within(await screen.findByTestId("people-list"));
+}
+
+const sent = () => {
+  const call = vi.mocked(fetchJson).mock.calls.find(([, init]) => init?.method);
+  return (
+    call && {
+      url: call[0],
+      method: call[1]?.method,
+      body: call[1]?.body ? JSON.parse(String(call[1].body)) : undefined,
+    }
+  );
+};
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+
+beforeEach(() => vi.clearAllMocks());
+
+describe("the list", () => {
+  it("shows who has access or waits for it, and finds who lost it only on request", async () => {
+    const list = await show([grant("b"), grant("a"), grant("gone", { status: "REVOKED" })], HOST, {
+      pendingUsers: [waiting],
+    });
+    expect(list.getAllByRole("button").map((row) => row.textContent)).toEqual([
+      expect.stringContaining("Name a"),
+      expect.stringContaining("Name b"),
+      expect.stringContaining("new@example.com"),
+    ]);
+
+    fireEvent.change(screen.getByRole("textbox", { name: t.search }), { target: { value: "GONE" } });
+    const rows = screen.getByTestId("people-list");
+    expect(within(rows).getAllByRole("button")).toHaveLength(1);
+    expect(rows).toHaveTextContent(t.state.removed);
+  });
+
+  it("folds a long list and unfolds all of it", async () => {
+    const list = await show(Array.from({ length: 20 }, (_, i) => grant(`p${i}`)));
+    expect(list.getAllByRole("button")).toHaveLength(15);
+    fireEvent.click(button("Show all (20)"));
+    expect(list.getAllByRole("button")).toHaveLength(20);
+  });
+
+  it("says that loading failed instead of showing nobody", async () => {
+    vi.mocked(fetchJson).mockImplementation(async (url) => {
+      if (String(url).endsWith("/access")) return { accessList: [], ...HOST };
+      throw new ApiError("down", 403);
+    });
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <PeopleSection catalogId="c1" />
+        </QueryClientProvider>
+      </NextIntlClientProvider>
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(t.loadError);
+    expect(screen.queryByRole("button", { name: t.add.open })).not.toBeInTheDocument();
+  });
+});
+
+describe("one person", () => {
+  it("lets the viewer change only what the server allows", async () => {
+    const list = await show([grant("a", { notes: "Old note" })]);
+    fireEvent.click(list.getByRole("button"));
+
+    expect(screen.getAllByRole("radio")).toHaveLength(3);
+    expect(screen.queryByText(t.extras)).not.toBeInTheDocument();
+    expect(button(t.save)).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("radio", { name: new RegExp(`^${roles.reader}`) }));
+    fireEvent.change(screen.getByLabelText(t.note), { target: { value: "" } });
+    fireEvent.click(button(t.save));
+    // An emptied note is sent as empty, or the server would keep the old one.
+    await waitFor(() =>
+      expect(sent()).toEqual({
+        url: "/api/catalogs/c1/access/a",
+        method: "PUT",
+        body: { role: "reader", extraPermissions: [], notes: "" },
+      })
+    );
+  });
+
+  it("shows access the viewer may not change as text, with the reason", async () => {
+    const list = await show([
+      grant("a", {
+        role: "reader",
+        extraPermissions: ["download_audio"],
+        notes: "Friend",
+        canManage: false,
+      }),
+    ]);
+    fireEvent.click(list.getByRole("button"));
+
+    const dialog = within(screen.getByRole("dialog"));
+    for (const text of [roles.reader, extras.download_audio, "Friend", t.readOnly.adminOnly]) {
+      expect(dialog.getByText(text)).toBeInTheDocument();
+    }
+    expect(dialog.queryByRole("radio")).not.toBeInTheDocument();
+    expect(dialog.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(dialog.queryByRole("button", { name: t.save })).not.toBeInTheDocument();
+
+    // Cutting off a person with extras is allowed even where editing is not.
+    fireEvent.click(dialog.getByRole("button", { name: t.remove }));
+    fireEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: t.remove })
+    );
+    await waitFor(() =>
+      expect(sent()).toMatchObject({ url: "/api/catalogs/c1/access/a", method: "DELETE" })
+    );
+  });
+
+  it("tells the viewer why their own access is fixed", async () => {
+    const list = await show([grant("me", { canManage: false, canRevoke: false })]);
+    fireEvent.click(list.getByRole("button"));
+    expect(screen.getByText(t.readOnly.self)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: t.remove })).not.toBeInTheDocument();
+  });
+
+  it("gives access back with the extras left ticked", async () => {
+    await show([
+      grant("x"),
+      grant("a", {
+        status: "REVOKED",
+        role: "reader",
+        extraPermissions: ["bulk_export_transcripts", "download_audio"],
+        notes: "Friend",
+      }),
+    ], ADMIN);
+    fireEvent.change(screen.getByRole("textbox", { name: t.search }), { target: { value: "Name a" } });
+    fireEvent.click(within(screen.getByTestId("people-list")).getByRole("button"));
+
+    const audio = screen.getByRole("checkbox", { name: new RegExp(`^${extras.download_audio}`) });
+    expect(audio).toBeChecked();
+    fireEvent.click(audio);
+    fireEvent.click(button(t.restore));
+    await waitFor(() =>
+      expect(sent()).toEqual({
+        url: "/api/catalogs/c1/access",
+        method: "POST",
+        body: {
+          userId: "a",
+          role: "reader",
+          extraPermissions: ["bulk_export_transcripts"],
+          notes: "Friend",
+        },
+      })
+    );
+  });
+
+  it("changes a person who has not signed in yet", async () => {
+    await show([], HOST, { pendingUsers: [waiting] });
+    fireEvent.click(within(screen.getByTestId("people-list")).getByRole("button"));
+    expect(screen.queryByLabelText(t.name)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: new RegExp(`^${roles.listener}`) }));
+    fireEvent.click(button(t.save));
+    await waitFor(() =>
+      expect(sent()).toEqual({
+        url: "/api/catalogs/c1/pending-catalog-grants/new%40example.com",
+        method: "PUT",
+        body: { role: "listener", extraPermissions: [], notes: null },
+      })
+    );
+  });
+});
+
+describe("adding", () => {
+  const typeEmail = (value: string) => {
+    fireEvent.click(button(t.add.open));
+    fireEvent.change(screen.getByLabelText(t.email), { target: { value } });
+  };
+
+  it.each(["en", "cs"] as const)("adds an address and hands over a message to send (%s)", async (locale) => {
+    const text = { en, cs }[locale].people;
+    await show([grant("a")], HOST, { locale });
+    fireEvent.click(button(text.add.open));
+    fireEvent.change(screen.getByLabelText(text.email), { target: { value: " Eva@Example.com " } });
+    fireEvent.click(button(text.add.submit));
+
+    expect(await screen.findByText(text.add.doneTitle)).toBeInTheDocument();
+    expect(sent()).toEqual({
+      url: "/api/catalogs/c1/pending-catalog-grants",
+      method: "POST",
+      body: { email: "eva@example.com", role: "listener" },
+    });
+    expect(screen.getByText(text.welcome.noEmail)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(`${window.location.origin}[^]*eva@example.com`))).toBeInTheDocument();
+  });
+
+  it("leads to a person who is already there instead of adding them again", async () => {
+    await show([grant("a"), grant("gone", { status: "REVOKED" })]);
+    typeEmail("GONE@example.com");
+    expect(button(t.add.submit)).toBeDisabled();
+    fireEvent.click(button(t.add.openKnown));
+    expect(await screen.findByRole("button", { name: t.restore })).toBeInTheDocument();
+  });
+
+  it.each([
+    [403, t.add.adminOnly],
+    [409, t.add.conflict],
+    [500, t.saveFailed],
+  ])("explains a refusal with status %i and keeps the form", async (status, message) => {
+    await show([grant("a")]);
+    vi.mocked(fetchJson).mockRejectedValue(new ApiError("English detail", status));
+    typeEmail("eva@example.com");
+    fireEvent.click(button(t.add.submit));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.getByLabelText(t.email)).toHaveValue("eva@example.com");
+  });
+
+  it("is not offered to somebody who may give no role", async () => {
+    await show([grant("a", { canManage: false, canRevoke: false })], {
+      ...HOST,
+      manageableRoles: [],
+    });
+    expect(screen.queryByRole("button", { name: t.add.open })).not.toBeInTheDocument();
+  });
+});
