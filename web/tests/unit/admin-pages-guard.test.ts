@@ -4,7 +4,7 @@ import { requireAdminPageAccess } from "@/lib/access/require-admin-page";
 
 vi.mock("@/lib/access/require-admin-page", () => ({ requireAdminPageAccess: vi.fn() }));
 
-const pages = globSync("src/app/(app)/admin/**/page.tsx");
+const pages = globSync("src/app/(app)/admin/**/page.{ts,tsx,js,jsx}");
 
 /**
  * The layout checks too, but Next.js can render a page without running its
