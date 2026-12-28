@@ -2531,6 +2531,25 @@ describe("AudioPlayer progress bar before the audio has loaded", () => {
     expect(bar(container)).toEqual(["0", "300"]);
   });
 
+  it.each([
+    { control: "the forward button", known: 600, target: 600 },
+    { control: "the right arrow key", known: 600, target: 600 },
+    { control: "the forward button", known: undefined, target: 607 },
+    { control: "the right arrow key", known: undefined, target: 602 },
+  ])("goes to $target with $control when the page knows $known", async ({ control, known, target }) => {
+    const { audio, container } = renderPlayer({ knownDuration: known, seekTo: 597, seekKey: 1 });
+    await act(async () => {});
+    await act(async () => {
+      if (control === "the forward button") {
+        fireEvent.click(container.querySelector('[data-testid="audio-skip-forward"]')!);
+      } else {
+        fireEvent.keyDown(document.body, { code: "ArrowRight" });
+      }
+    });
+    await loadMetadata(audio, 625);
+    expect(audio.currentTime).toBe(target);
+  });
+
   it("shows the position in the time label when the length is unknown", async () => {
     const { container } = renderPlayer({ seekTo: 150, seekKey: 1 });
     await act(async () => {});
