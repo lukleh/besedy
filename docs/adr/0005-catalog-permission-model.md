@@ -252,6 +252,9 @@ Access is granted as roles, not as permissions. Two permissions are
   an administrator-assigned extra, but may not edit or restore that grant.
 - Nobody changes their own access. A holder of `manage_access` cannot assign
   themselves a role, protected or not; that is a `catalogAdmin` act.
+- The catalog access of a system administrator's account changes only by another
+  system administrator. Such an account needs no grant, and a grant would let
+  the granting routes set its display name.
 - Only `catalogAdmin` and above may assign a role that carries a protected
   permission (`hostitel`, `redaktor`), and only they may grant extras.
 

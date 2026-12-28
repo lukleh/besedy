@@ -447,6 +447,134 @@ describe("catalog access routes", () => {
     });
   });
 
+  // An admin reaches the catalog without a grant, and these routes also set the
+  // account's display name, so no catalog role may act on an admin's account.
+  describe("accounts of system admins", () => {
+    const requests = {
+      POST: () =>
+        postAccess(
+          new NextRequest(`http://localhost/api/catalogs/${catalogId}/access`, {
+            method: "POST",
+            headers: browserMutationHeaders,
+            body: JSON.stringify({ userId, role: "listener", userName: "Renamed" }),
+          }),
+          { params: Promise.resolve({ id: catalogId }) }
+        ),
+      PUT: () =>
+        putAccess(
+          new NextRequest(`http://localhost/api/catalogs/${catalogId}/access/${userId}`, {
+            method: "PUT",
+            headers: browserMutationHeaders,
+            body: JSON.stringify({ role: "listener", userName: "Renamed" }),
+          }),
+          { params: Promise.resolve({ id: catalogId, userId }) }
+        ),
+      PATCH: () =>
+        patchAccess(
+          new NextRequest(`http://localhost/api/catalogs/${catalogId}/access/${userId}`, {
+            method: "PATCH",
+            headers: browserMutationHeaders,
+            body: JSON.stringify({ action: "restore" }),
+          }),
+          { params: Promise.resolve({ id: catalogId, userId }) }
+        ),
+      DELETE: () =>
+        deleteAccess(
+          new NextRequest(`http://localhost/api/catalogs/${catalogId}/access/${userId}`, {
+            method: "DELETE",
+            headers: browserMutationHeaders,
+          }),
+          { params: Promise.resolve({ id: catalogId, userId }) }
+        ),
+    };
+
+    const setUp = (
+      method: keyof typeof requests,
+      account: { isAdmin: boolean; isSuperadmin: boolean },
+      actor: { role: "host" | "catalog_admin"; systemRole: "USER" | "ADMIN" }
+    ) => {
+      const isCatalogAdmin = actor.role === "catalog_admin" || actor.systemRole === "ADMIN";
+      const access = makeManagementAccess({
+        catalogGrant: grantForRole(actor.role),
+        isCatalogAdmin,
+      });
+      requireAuth.mockResolvedValue("owner-1");
+      resolveCatalogManagementActor.mockResolvedValue({
+        ...access,
+        actor: { ...access.actor, systemRole: actor.systemRole },
+      });
+      prisma.workflowGroup.findUnique.mockResolvedValue({ id: catalogId });
+      const user = { id: userId, name: "Admin", email: "admin@test.com", ...account };
+      prisma.user.findUnique.mockResolvedValue(user);
+      const grant = {
+        userId,
+        role: "listener",
+        extraPermissions: [],
+        notes: null,
+        status: method === "PATCH" ? "REVOKED" : "ACTIVE",
+        user,
+      };
+      prisma.catalogAccess.findUnique.mockResolvedValue(method === "POST" ? null : grant);
+      prisma.catalogAccess.update.mockResolvedValue(grant);
+      prisma.catalogAccess.create.mockResolvedValue(grant);
+    };
+
+    const methods = Object.keys(requests) as (keyof typeof requests)[];
+    const admins = [
+      { isAdmin: true, isSuperadmin: false },
+      { isAdmin: false, isSuperadmin: true },
+    ];
+    const roles = ["host", "catalog_admin"] as const;
+
+    it.each(
+      methods.flatMap((method) =>
+        admins.flatMap((account) => roles.map((role) => ({ method, account, role })))
+      )
+    )("$method by a $role is refused for $account", async ({ method, account, role }) => {
+      setUp(method, account, { role, systemRole: "USER" });
+
+      const response = await requests[method]();
+
+      expect(response.status).toBe(403);
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(prisma.catalogAccess.update).not.toHaveBeenCalled();
+      expect(prisma.catalogAccess.create).not.toHaveBeenCalled();
+    });
+
+    it.each(methods)("%s by a system admin still works", async (method) => {
+      setUp(method, admins[1], { role: "host", systemRole: "ADMIN" });
+
+      expect((await requests[method]()).ok).toBe(true);
+    });
+
+    it("GET offers no actions on them and does not say why", async () => {
+      setUp("PUT", admins[1], { role: "catalog_admin", systemRole: "USER" });
+      const grant = (id: string, isSuperadmin: boolean) => ({
+        id,
+        userId: id,
+        role: "listener",
+        extraPermissions: [],
+        user: { id, name: id, email: `${id}@test.com`, isAdmin: false, isSuperadmin },
+      });
+      prisma.catalogAccess.findMany.mockResolvedValue([
+        grant("admin", true),
+        grant("person", false),
+      ]);
+
+      const response = await getAccess(
+        new NextRequest(`http://localhost/api/catalogs/${catalogId}/access`),
+        { params: Promise.resolve({ id: catalogId }) }
+      );
+
+      const { accessList } = await response.json();
+      expect(accessList).toEqual([
+        expect.objectContaining({ id: "admin", canManage: false, canRevoke: false }),
+        expect.objectContaining({ id: "person", canManage: true, canRevoke: true }),
+      ]);
+      expect(accessList[0].user).toEqual({ id: "admin", name: "admin", email: "admin@test.com" });
+    });
+  });
+
   describe("happy path - successful operations", () => {
     it("rejects cross-origin access mutations", async () => {
       const response = await postAccess(
