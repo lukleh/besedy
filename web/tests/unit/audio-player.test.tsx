@@ -561,13 +561,17 @@ describe("AudioPlayer retry logic", () => {
   ])("retains a later seek to $target during $phase recovery (external $external)", async ({ phase, external, target }) => {
     vi.useFakeTimers();
     const { audio, container, rerender } = renderPlayer();
-    audio.play = vi.fn().mockResolvedValue(undefined);
+    let paused = true;
+    Object.defineProperty(audio, "paused", { configurable: true, get: () => paused });
+    audio.play = vi.fn(async () => { paused = false; });
     await loadMetadata(audio);
     await act(async () => {
       fireEvent.click(container.querySelector('button[aria-label="Play"]')!);
       audio.dispatchEvent(new Event("play"));
     });
     audio.currentTime = 40;
+    // A failed element is paused, and so is one that loads again.
+    paused = true;
     setAudioError(audio, 2);
     await act(async () => { audio.dispatchEvent(new Event("error")); });
 
@@ -600,6 +604,7 @@ describe("AudioPlayer retry logic", () => {
     }
     await act(async () => { audio.dispatchEvent(new Event("canplay")); });
     expect(audio.currentTime).toBe(target);
+    expect(audio.paused).toBe(false);
     expect(audio.play).toHaveBeenCalledTimes(2);
     expect(vi.getTimerCount()).toBe(0);
   });
