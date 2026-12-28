@@ -5,6 +5,7 @@ import {
   grantFieldsForRole,
   mergeGrantableExtraPermissions,
 } from "@/lib/policy/catalog-permissions";
+import { canChangeAccountAccess } from "@/lib/policy/actor";
 import { resolveCatalogManagementActor } from "@/lib/access/catalog-management-route-access";
 import {
   canAttemptCatalogManagement,
@@ -85,12 +86,24 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         userId_catalogId: { userId: targetUserId, catalogId },
       },
       include: {
-        user: { select: { id: true, name: true, email: true } },
+        user: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            isAdmin: true,
+            isSuperadmin: true,
+          },
+        },
       },
     });
 
     if (!existingAccess) {
       return notFound("access grant");
+    }
+
+    if (!canChangeAccountAccess(managementAccess.actor, existingAccess.user)) {
+      return forbidden("Only system administrators can change an admin's access");
     }
 
     // Cannot update REVOKED access - use POST to restore
@@ -228,12 +241,18 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         userId_catalogId: { userId: targetUserId, catalogId },
       },
       include: {
-        user: { select: { email: true } },
+        user: {
+          select: { email: true, isAdmin: true, isSuperadmin: true },
+        },
       },
     });
 
     if (!existingAccess) {
       return notFound("access grant");
+    }
+
+    if (!canChangeAccountAccess(managementAccess.actor, existingAccess.user)) {
+      return forbidden("Only system administrators can change an admin's access");
     }
 
     if (existingAccess.status === "ACTIVE") {
@@ -340,12 +359,18 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
         userId_catalogId: { userId: targetUserId, catalogId },
       },
       include: {
-        user: { select: { email: true } },
+        user: {
+          select: { email: true, isAdmin: true, isSuperadmin: true },
+        },
       },
     });
 
     if (!existingAccess) {
       return notFound("access grant");
+    }
+
+    if (!canChangeAccountAccess(managementAccess.actor, existingAccess.user)) {
+      return forbidden("Only system administrators can change an admin's access");
     }
 
     // Already revoked

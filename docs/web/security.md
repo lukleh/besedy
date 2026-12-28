@@ -55,6 +55,8 @@ Rules for changes:
 - **Granting must not spread.** Only a catalog administrator may give or change a grant
   that carries `manage_access` or `see_unreleased`. Nobody changes their own access,
   administrators included: a role is given, not taken.
+- **Admin accounts answer to admins.** Only a system administrator may change the catalog
+  access or the display name of another system administrator's account.
 - **Paths need a system administrator.** A source path decides which files the catalog
   imports and serves, so no catalog role can authorize changing one.
 - **Seeing unreleased material does not open unfinished transcripts.** It widens which

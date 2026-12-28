@@ -123,6 +123,30 @@ describe("catalog pending grant create", () => {
     expect(syncPendingAdmissionState).not.toHaveBeenCalled();
   });
 
+  it("refuses to add a system admin's account on behalf of a catalog role", async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      id: "admin-1",
+      status: "ACTIVE",
+      isAdmin: false,
+      isSuperadmin: true,
+      catalogAccess: [],
+    });
+
+    const response = await createPendingCatalogGrant(
+      new NextRequest(
+        `http://localhost/api/catalogs/${CATALOG_ID}/pending-catalog-grants`,
+        {
+          method: "POST",
+          body: JSON.stringify({ email: "admin@example.com", role: "reader" }),
+        }
+      ),
+      CATALOG_ID
+    );
+
+    expect(response.status).toBe(403);
+    expect(syncPendingAdmissionState).not.toHaveBeenCalled();
+  });
+
   it("refuses a new invitation to an inactive catalog before writing admission or access", async () => {
     prisma.workflowGroup.findUnique.mockResolvedValue({
       id: CATALOG_ID,
