@@ -66,7 +66,10 @@ export function WeeklyListeners({ weeks }: { weeks: SpravaOverview["listeners"] 
                 // Phones have room for every other date; the newest one always shows.
                 <span
                   key={week.week}
-                  className={cn("flex-1 text-center", (weeks.length - 1 - index) % 2 === 1 && "max-sm:invisible", "w-0 whitespace-nowrap")}
+                  className={cn(
+                    "flex w-0 flex-1 justify-center whitespace-nowrap",
+                    (weeks.length - 1 - index) % 2 === 1 && "max-sm:invisible"
+                  )}
                 >
                   {start(week.week)}
                 </span>

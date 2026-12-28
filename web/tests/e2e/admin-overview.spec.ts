@@ -27,6 +27,58 @@ test("a refused person can be added right from the overview", async ({ page, bro
   await pool.query("DELETE FROM portal_admission WHERE email = $1", [email]);
 });
 
+test("what failed in the background shows to a system administrator only", async ({ page }) => {
+  const id = randomUUID();
+  const file = `${id}.wav`;
+  const userId = await getUserIdByEmail(ROLE_EMAILS.reader);
+  const upload = (key: string, name: string, status: string, minutesAgo: number) =>
+    pool.query(
+      `INSERT INTO recording_intake (id, workflow_group_id, original_filename, stored_filename, expected_size_bytes,
+         status, created_at, updated_at)
+       VALUES ($1, $2, $3, 'recording.wav', 1, $4::"RecordingIntakeStatus",
+         now() at time zone 'utc' - make_interval(mins => $5), now() at time zone 'utc')`,
+      [key, TEST_CATALOG_ID, name, status, minutesAgo]
+    );
+  const kinds = async () => {
+    const { todo } = (await (await page.request.get(API)).json()) as { todo: { kind: string; count?: number }[] };
+    return new Map(todo.map((item) => [item.kind, item.count]));
+  };
+  await loginAs(page, "admin");
+  const failedBefore = (await kinds()).get("failedUploads") ?? 0;
+  try {
+    await upload(`${id}-1`, file, "FAILED", 20);
+    // Uploaded again with success, so this failure no longer waits.
+    await upload(`${id}-2`, `again-${file}`, "FAILED", 20);
+    await upload(`${id}-3`, `again-${file}`, "SUCCEEDED", 10);
+    await pool.query(
+      `INSERT INTO catalog_sync_state (workflow_group_id, source_key, file_path, fingerprint, synced_at, status, last_error)
+       VALUES ($1, $2, '/data/x.csv', 'x', now() at time zone 'utc', 'ERROR', 'secret path')`,
+      [TEST_CATALOG_ID, id]
+    );
+    await pool.query("INSERT INTO client_error_report (id, user_id, message, stack) VALUES ($1, $2, $3, 'secret stack')", [
+      id,
+      userId,
+      `Broken ${id}`,
+    ]);
+
+    await page.goto("/admin");
+    const todo = page.getByTestId("overview-todo");
+    await expect(todo).toContainText(file);
+    await expect(todo).toContainText("Catalog synchronization failed");
+    await expect(todo).toContainText(`Broken ${id}`);
+    expect((await kinds()).get("failedUploads")).toBe(failedBefore + 1);
+    expect(await (await page.request.get(API)).text()).not.toContain("secret");
+
+    await loginAs(page, "catalog_admin");
+    const seen = await kinds();
+    for (const kind of ["failedUploads", "failedSync", "appErrors"]) expect(seen.has(kind)).toBe(false);
+  } finally {
+    await pool.query("DELETE FROM recording_intake WHERE id LIKE $1", [`${id}-%`]);
+    await pool.query("DELETE FROM catalog_sync_state WHERE source_key = $1", [id]);
+    await pool.query("DELETE FROM client_error_report WHERE id = $1", [id]);
+  }
+});
+
 test("a host is sent on and learns nothing", async ({ page }) => {
   await loginAs(page, "host");
   await page.goto("/admin");
