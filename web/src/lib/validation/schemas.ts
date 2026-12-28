@@ -259,13 +259,6 @@ export const RestoreAccessSchema = z.object({
 });
 
 /**
- * User search for catalog access grant dialog
- */
-export const UserSearchQuerySchema = z.object({
-  search: z.string().max(100).optional(),
-});
-
-/**
  * Create pending catalog grant (from the catalog settings route)
  */
 export const CreatePendingCatalogGrantSchema = z.object({

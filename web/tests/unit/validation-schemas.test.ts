@@ -13,7 +13,6 @@ import {
   UpdateAccessSchema,
   UpdateAccessWithNameSchema,
   RestoreAccessSchema,
-  UserSearchQuerySchema,
   UpdateUserSchema,
   CreatePendingCatalogGrantSchema,
   UpdateRecordingMetadataSchema,
@@ -361,20 +360,6 @@ describe("RestoreAccessSchema", () => {
 
   it("rejects invalid restore action", () => {
     const result = RestoreAccessSchema.safeParse({ action: "invalid" });
-    expect(result.success).toBe(false);
-  });
-});
-
-describe("UserSearchQuerySchema", () => {
-  it("accepts optional search param", () => {
-    expect(UserSearchQuerySchema.safeParse({}).success).toBe(true);
-    expect(UserSearchQuerySchema.safeParse({ search: "alice" }).success).toBe(
-      true
-    );
-  });
-
-  it("rejects search terms that are too long", () => {
-    const result = UserSearchQuerySchema.safeParse({ search: "x".repeat(101) });
     expect(result.success).toBe(false);
   });
 });

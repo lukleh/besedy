@@ -144,9 +144,10 @@ test("the timeline goes where the finger lifts, and nowhere when Android takes t
 test("a tap outside a menu or a dialog only closes it", async ({ phone }) => {
   const { page } = phone;
   await page.goto(URLS.catalogSettings);
-  const grant = page.getByRole("button", { name: "Grant Access" }).filter({ visible: true });
+  // Its panel is short, so the page stays visible around it.
+  const person = page.getByRole("button", { name: /catalog-admin@besedy\.test/ });
   const menu = page.getByTestId("user-menu-trigger").filter({ visible: true });
-  for (const opener of [menu, grant]) {
+  for (const opener of [menu, person]) {
     await expect(opener).toBeVisible();
     await phone.tap(opener);
     const panel = page.locator("[role=dialog], [role=menu]").filter({ visible: true });

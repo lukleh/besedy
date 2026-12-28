@@ -75,7 +75,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     }
 
     // Get all access grants for this catalog (including revoked)
-    const accessList = await prisma.catalogAccess.findMany({
+    const grants = await prisma.catalogAccess.findMany({
       where: { catalogId },
       select: {
         id: true,
@@ -109,6 +109,9 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
         { createdAt: "asc" },
       ],
     });
+    // The people are read after the grants. A person deleted in between comes
+    // back as null, whatever the types say, and their grant is gone with them.
+    const accessList = grants.filter((grant) => grant.user !== null);
 
     return NextResponse.json({
       catalog,

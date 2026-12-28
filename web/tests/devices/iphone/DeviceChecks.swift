@@ -29,11 +29,12 @@ final class DeviceChecks: XCTestCase {
     signIn()
     openPage()
     let menu = page.otherElements["User menu"].firstMatch
-    let grant = page.buttons["Grant Access"].firstMatch
+    // Its panel is short, so the page stays visible around it.
+    let person = page.buttons.matching(NSPredicate(format: "label CONTAINS 'catalog-admin@besedy.test'")).firstMatch
     let link = page.links["Bookmarks"].firstMatch
     let panel = page.otherElements.matching(NSPredicate(format: "label ENDSWITH 'web dialog'")).firstMatch
-    for opener in [menu, grant] {
-      wait(for: grant)
+    for opener in [menu, person] {
+      wait(for: person)
       // Where the panel leaves the page visible, so the tap could reach a link.
       let outside = point(link.frame.midX, link.frame.midY)
       opener.tap()
@@ -43,7 +44,7 @@ final class DeviceChecks: XCTestCase {
       outside.tap()
       XCTAssertTrue(panel.waitForNonExistence(timeout: 5), "the tap did not close the panel")
       sleep(1)
-      XCTAssertTrue(grant.exists, "the tap opened what lies behind the panel")
+      XCTAssertTrue(person.exists, "the tap opened what lies behind the panel")
     }
   }
 
