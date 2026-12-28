@@ -17,6 +17,12 @@ silently takes its server branch, and the test passes for the wrong reason.
 production build on `http://localhost:3002`. After a code change run `just test-rebuild`
 first. `just mcp-smoke` tests MCP in a stack of its own.
 
+The tests run several at a time against one database. Give a test people and records of its
+own. Where it must change something that a test in another file also uses, declare the same
+[lock](https://playwright.dev/docs/test-parallel#test-locks) on both, for example
+`test.describe.configure({ lock: "event-release" })`. CI retries a failed test, so a clash
+does not stop a pull request; it fails the nightly run.
+
 Collect console errors with `createConsoleErrorCollector`
 (`tests/e2e/helpers/navigation.ts`).
 
