@@ -1,40 +1,50 @@
 import { render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminLayout from "@/app/(app)/admin/layout";
+import { ALL_SPRAVA_PAGE_IDS, type SpravaPageId } from "@/lib/access/sprava-pages";
 
-const mocks = vi.hoisted(() => ({
-  requireAdminPageAccessMock: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({ access: vi.fn() }));
 
-vi.mock("@/lib/access/require-admin-page", () => ({
-  requireAdminPageAccess: mocks.requireAdminPageAccessMock,
-}));
+vi.mock("@/lib/access/require-sprava-page", () => ({ requireAnySpravaPage: mocks.access }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/admin/people" }));
+vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: undefined }) }));
 
-vi.mock("@/app/(app)/admin/admin-layout-client", () => ({
-  default: ({ children }: { children: ReactNode }) => (
-    <div data-testid="admin-layout-client">{children}</div>
-  ),
-}));
+async function show(pageIds: SpravaPageId[]) {
+  mocks.access.mockResolvedValue({ userId: "u1", pageIds });
+  render(await AdminLayout({ children: <p>the page</p> }));
+  expect(screen.getByText("the page")).toBeInTheDocument();
+}
 
 describe("AdminLayout", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.requireAdminPageAccessMock.mockResolvedValue({
-      userId: "admin-1",
-      capability: { canAccessAdmin: true },
-    });
+  beforeEach(() => vi.clearAllMocks());
+
+  it("lists the pages a person may open, and no others", async () => {
+    await show(["people", "catalog"]);
+    const menu = screen.getByRole("navigation", { name: "title" });
+    expect([...menu.querySelectorAll("a")].map((link) => link.getAttribute("href"))).toEqual([
+      "/admin/people",
+      "/admin/catalogs",
+    ]);
+    // Nothing else on the page leads elsewhere either, such as the path above it.
+    expect(screen.getAllByRole("link")).toHaveLength(2);
   });
 
-  it("preserves the legacy home redirect for anonymous and unauthorized access", async () => {
-    const tree = await AdminLayout({
-      children: <div data-testid="admin-layout-child" />,
-    });
+  it("lists everything to a system administrator", async () => {
+    await show(ALL_SPRAVA_PAGE_IDS);
+    expect(
+      screen.getByRole("navigation", { name: "title" }).querySelectorAll("a")
+    ).toHaveLength(ALL_SPRAVA_PAGE_IDS.length);
+  });
 
-    render(tree);
+  it("shows no menu to a person with a single page", async () => {
+    await show(["people"]);
+    expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
 
-    expect(mocks.requireAdminPageAccessMock).toHaveBeenCalledWith();
-    expect(screen.getByTestId("admin-layout-client")).toBeInTheDocument();
-    expect(screen.getByTestId("admin-layout-child")).toBeInTheDocument();
+  it("does not render for somebody who is turned away", async () => {
+    mocks.access.mockRejectedValue(new Error("NEXT_REDIRECT:/"));
+    await expect(AdminLayout({ children: null })).rejects.toThrow("NEXT_REDIRECT:/");
   });
 });

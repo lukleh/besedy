@@ -3,7 +3,7 @@
 import { signOutAndRedirect } from "@/lib/auth/client";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { LogIn, LogOut, Shield, Wrench, ClipboardCheck, RefreshCw, Settings } from "lucide-react";
+import { LogIn, LogOut, Shield, ClipboardCheck, RefreshCw, Settings } from "lucide-react";
 import { useServiceWorker } from "@/contexts/service-worker-context";
 import { useSession } from "@/contexts/session-context";
 import { useAdminStatus } from "@/hooks/use-admin-status";
@@ -22,6 +22,7 @@ import {
   ResponsiveMenuTrigger,
   useResponsiveMenu,
 } from "@/components/ui/responsive-menu";
+import { spravaEntry } from "@/lib/access/sprava-pages";
 import { ThemeMenuItem } from "@/components/user-menu/theme-menu-item";
 import { LanguageMenuItem } from "@/components/user-menu/language-menu-item";
 import { TextSizeMenuItem } from "@/components/user-menu/text-size-menu-item";
@@ -31,41 +32,36 @@ import { InstallMenuItem } from "@/components/user-menu/install-menu-item";
  * Mobile-only menu items that use the ResponsiveMenu context to determine visibility.
  * Must be rendered inside ResponsiveMenuContent.
  */
-function MobileOnlyCatalogLinks({
+function MobileOnlyLinks({
   effectiveGroupId,
-  canAccessSettings,
+  sprava,
   canViewCorrectionOverview,
 }: {
   effectiveGroupId: string | null;
-  canAccessSettings: boolean;
+  sprava: ReturnType<typeof spravaEntry>;
   canViewCorrectionOverview: boolean;
 }) {
   const t = useTranslations();
   const { renderMode } = useResponsiveMenu();
-  const catalogSettingsHref = useReturnHref(`/catalog/${effectiveGroupId}/settings`);
+  const spravaHref = useReturnHref(sprava?.href ?? "/admin");
   const correctionOverviewHref = useReturnHref(`/catalog/${effectiveGroupId}/correction`);
 
   // Wider screens have these links in the header.
-  if (
-    renderMode !== "mobile" ||
-    !effectiveGroupId ||
-    !(canAccessSettings || canViewCorrectionOverview)
-  ) {
-    return null;
-  }
+  const showsCorrection = !!effectiveGroupId && canViewCorrectionOverview;
+  if (renderMode !== "mobile" || !(sprava || showsCorrection)) return null;
 
   return (
     <>
       <ResponsiveMenuSeparator />
-      {canAccessSettings && (
+      {sprava && (
         <ResponsiveMenuItem asChild>
-          <Link href={catalogSettingsHref} className="flex items-center gap-2 cursor-pointer">
-            <Wrench className="h-4 w-4 shrink-0" />
-            {t("nav.catalogSettings")}
+          <Link href={spravaHref} className="flex items-center gap-2 cursor-pointer">
+            <Shield className="h-4 w-4 shrink-0" />
+            {t(`admin.${sprava.titleKey}`)}
           </Link>
         </ResponsiveMenuItem>
       )}
-      {canViewCorrectionOverview && (
+      {showsCorrection && (
         <ResponsiveMenuItem asChild>
           <Link href={correctionOverviewHref} className="flex items-center gap-2 cursor-pointer">
             <ClipboardCheck className="h-4 w-4 shrink-0" />
@@ -91,7 +87,7 @@ export function UserMenu() {
   const { data: archive } = useArchive({ enabled: !isAuthPage && !!session?.user });
   const effectiveCatalogId = archive?.id ?? null;
 
-  // Fetch catalog access to determine if user can manage settings
+  // Who may open the correction overview
   const { data: catalogAccess } = useCatalogAccessSummary(effectiveCatalogId, {
     enabled: !isAuthPage,
   });
@@ -174,25 +170,12 @@ export function UserMenu() {
           </div>
         </ResponsiveMenuLabel>
 
-        {/* Catalog pages the header has no room for - mobile only */}
-        <MobileOnlyCatalogLinks
+        {/* Pages the header has no room for - mobile only */}
+        <MobileOnlyLinks
           effectiveGroupId={effectiveCatalogId}
-          canAccessSettings={catalogAccess?.canAccessSettings ?? false}
+          sprava={spravaEntry(adminStatus.spravaPages)}
           canViewCorrectionOverview={catalogAccess?.canViewCorrectionOverview ?? false}
         />
-
-        {/* Admin section */}
-        {adminStatus.canAccessAdmin && (
-          <>
-            <ResponsiveMenuSeparator />
-            <ResponsiveMenuItem asChild>
-              <Link href="/admin" className="flex items-center gap-2 cursor-pointer">
-                <Shield className="h-4 w-4 shrink-0" />
-                {t("nav.admin")}
-              </Link>
-            </ResponsiveMenuItem>
-          </>
-        )}
 
         {/* Install app - mobile only */}
         <InstallMenuItem />

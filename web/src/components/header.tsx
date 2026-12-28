@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { Bookmark, ClipboardCheck, Download, Wrench, Mail, WifiOff } from "lucide-react";
+import { Bookmark, ClipboardCheck, Download, Shield, Mail, WifiOff } from "lucide-react";
 import { BesedyMark } from "@/components/besedy-mark";
 import { openSupportEmail } from "@/lib/support-email";
 import { useSession } from "@/contexts/session-context";
+import { useAdminStatus } from "@/hooks/use-admin-status";
 import { useArchive } from "@/hooks/use-archive";
 import { useCatalogAccessSummary } from "@/hooks/use-catalog-access-summary";
 import { useCatalogRouteState } from "@/hooks/use-catalog-route-state";
@@ -21,6 +22,7 @@ import { UpdateIndicator } from "@/components/update-indicator";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { CircularBackLink } from "@/components/navigation/circular-back-control";
+import { spravaEntry } from "@/lib/access/sprava-pages";
 import { DOWNLOADS_PATH } from "@/lib/offline/cache-names";
 
 interface HeaderProps {
@@ -71,11 +73,12 @@ export function Header({ sessionRecovering = false }: HeaderProps = {}) {
   const { data: archive } = useArchive({ enabled: !isAuthPage && isSignedIn });
   const effectiveCatalogId = archive?.id ?? null;
 
-  // Fetch catalog access for the active group (to show settings gear)
+  // Who may open the correction overview
   const { data: catalogAccess } = useCatalogAccessSummary(effectiveCatalogId, {
     enabled: !isAuthPage,
   });
-  const catalogSettingsHref = useReturnHref(`/catalog/${effectiveCatalogId}/settings`);
+  const sprava = spravaEntry(useAdminStatus().spravaPages);
+  const spravaHref = useReturnHref(sprava?.href ?? "/admin");
   const correctionOverviewHref = useReturnHref(`/catalog/${effectiveCatalogId}/correction`);
 
   return (
@@ -97,17 +100,17 @@ export function Header({ sessionRecovering = false }: HeaderProps = {}) {
             </Link>
           )}
 
-          {/* Manage catalog - for everyone who can open the page */}
-          {!isAuthPage && effectiveCatalogId && catalogAccess?.canAccessSettings && (
+          {/* Administration - for everyone who can open any of its pages */}
+          {!isAuthPage && sprava && (
             <Button
               variant="ghost"
               size="sm"
               asChild
               className="hidden md:flex landscape-mobile:hidden min-w-0 shrink gap-1.5"
             >
-              <Link href={catalogSettingsHref}>
-                <span className="truncate">{t("nav.catalogSettings")}</span>
-                <Wrench className="h-4 w-4" />
+              <Link href={spravaHref} data-testid="header-sprava">
+                <span className="truncate">{t(`admin.${sprava.titleKey}`)}</span>
+                <Shield className="h-4 w-4" />
               </Link>
             </Button>
           )}

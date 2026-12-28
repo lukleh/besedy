@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { useSession } from "@/contexts/session-context";
+import { ALL_SPRAVA_PAGE_IDS, type SpravaPageId } from "@/lib/access/sprava-pages";
 import { fetchJson } from "@/lib/api/fetch-json";
 import { ADMIN_STATUS_QUERY_PROFILE } from "@/lib/query/profiles";
 
@@ -10,6 +11,8 @@ interface AdminPermissions {
   isSuperadmin: boolean;
   isAdmin: boolean;
   canAccessAdmin: boolean;
+  /** The administration pages this person may open. */
+  spravaPages: SpravaPageId[];
 }
 
 interface AdminStatus extends AdminPermissions {
@@ -21,12 +24,17 @@ const adminPermissionsSchema = z.object({
   isSuperadmin: z.boolean(),
   isAdmin: z.boolean(),
   canAccessAdmin: z.boolean(),
+  // A tab opened before a deploy may be told about a page it does not know.
+  spravaPages: z
+    .array(z.string())
+    .transform((ids) => ALL_SPRAVA_PAGE_IDS.filter((id) => ids.includes(id))),
 });
 
 const defaultPermissions: AdminPermissions = {
   isSuperadmin: false,
   isAdmin: false,
   canAccessAdmin: false,
+  spravaPages: [],
 };
 
 /**

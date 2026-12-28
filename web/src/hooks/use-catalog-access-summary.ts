@@ -6,7 +6,6 @@ import { fetchJson, isFinalClientError } from "@/lib/api/fetch-json";
 import { AUTH_SENSITIVE_QUERY_OPTIONS } from "@/lib/query/auth-sensitive";
 
 const CatalogAccessSummarySchema = z.object({
-  canAccessSettings: z.boolean(),
   canViewCorrectionOverview: z.boolean().default(false),
 });
 
@@ -27,7 +26,7 @@ export function useCatalogAccessSummary(
     queryKey: ["catalog-access-summary", catalogId],
     queryFn: async () => {
       if (!catalogId) {
-        return { canAccessSettings: false, canViewCorrectionOverview: false };
+        return { canViewCorrectionOverview: false };
       }
 
       try {
@@ -40,7 +39,7 @@ export function useCatalogAccessSummary(
         // fails the query so it is retried, instead of hiding the navigation
         // until the next full page load.
         if (isFinalClientError(error)) {
-          return { canAccessSettings: false, canViewCorrectionOverview: false };
+          return { canViewCorrectionOverview: false };
         }
         throw error;
       }

@@ -147,7 +147,9 @@ route code.
 
 **Product terminology:** Use **catalog** (Czech **katalog**) for the shared body
 of events, recordings and transcripts. Its management page is **Manage catalog**
-(**Správa katalogu**); personal preferences remain **Settings** (**Nastavení**).
+(**Správa katalogu**); access is managed on **People** (**Lidé**, `/admin/people`)
+in the administration (**Správa**). Personal preferences remain **Settings**
+(**Nastavení**).
 Keep this distinct from pipeline archived audio, backup archives and archived
 correction workspaces.
 

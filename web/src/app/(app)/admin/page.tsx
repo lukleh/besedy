@@ -1,8 +1,8 @@
-import { requireAdminPageAccess } from "@/lib/access/require-admin-page";
+import { requireSpravaPage } from "@/lib/access/require-sprava-page";
 import DashboardContent from "./dashboard-content";
 
 export default async function AdminDashboard() {
-  await requireAdminPageAccess();
+  await requireSpravaPage("overview");
 
   return <DashboardContent />;
 }

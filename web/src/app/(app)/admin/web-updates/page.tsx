@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { WebUpdateEventType } from '@/generated/prisma/enums';
-import { requireAdminPageAccess } from '@/lib/access/require-admin-page';
+import { requireSpravaPage } from '@/lib/access/require-sprava-page';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -48,7 +48,7 @@ interface WebUpdatesPageProps {
 export default async function WebUpdatesPage({
   searchParams,
 }: WebUpdatesPageProps) {
-  await requireAdminPageAccess();
+  await requireSpravaPage('webUpdates');
   const params = await searchParams;
   const range = parseWebUpdateRange(params?.range);
   const [t, locale] = await Promise.all([

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-09-15
-- **Revised:** 2026-12-04
+- **Revised:** 2026-12-28
 - **Canonical references:** [Web security](../web/security.md#access-control), [MCP server](../web/mcp-server.md#access-matrix)
 
 ## Context
@@ -386,7 +386,12 @@ backend order, catalog sync, and a catalog's paths and default and active flags
 remain system-level rights of `admin` and `superadmin`. Here "MCP usage" means
 the administrative telemetry page, not permission to connect an MCP client;
 client access follows active portal status, and catalog-scoped calls follow live
-grants. No catalog permission reaches the administrative surfaces.
+grants. No catalog permission opens any of these, nor any `/api/admin` route.
+
+The administration is a shared section whose pages each check access. A person
+sees only the pages their permissions open: `manage_access` opens People, which
+uses the catalog's own access routes. `web/src/lib/access/sprava-pages.ts` is
+the list.
 
 Catalog paths and flags were first listed under `manage_catalog_config` and
 were moved here on 2026-10-20. A path decides which CSV files and transcript

@@ -1,4 +1,4 @@
-import { requireAdminPageAccess } from "@/lib/access/require-admin-page";
+import { requireSpravaPage } from "@/lib/access/require-sprava-page";
 import { requireArchive } from "@/lib/archive";
 import { CorrectionAdminOverviewPage } from "@/components/correction/correction-admin-overview";
 
@@ -7,7 +7,7 @@ import { CorrectionAdminOverviewPage } from "@/components/correction/correction-
  * Requires: superadmin or admin role
  */
 export default async function AdminCorrectionsPage() {
-  await requireAdminPageAccess();
+  await requireSpravaPage("corrections");
   const archive = await requireArchive();
 
   return <CorrectionAdminOverviewPage catalogId={archive.id} />;

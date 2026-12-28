@@ -24,9 +24,7 @@
     "settings": "Settings",
     "bookmarks": "Bookmarks",
     "downloads": "Downloads",
-    "admin": "Admin",
     "enums": "Catalog Enums",
-    "catalogSettings": "Manage catalog",
     "signIn": "Sign In",
     "signOut": "Sign Out",
     "toggleTheme": "Toggle theme",
@@ -606,8 +604,9 @@
     "title": "Admin",
     "nav": {
       "dashboard": "Dashboard",
+      "people": "People",
       "users": "Users",
-      "catalogs": "Catalogs",
+      "catalogs": "Manage catalog",
       "ingest": "Ingest",
       "corrections": "Transcript checks",
       "transcripts": "Transcript Order",
@@ -1801,7 +1800,7 @@
   },
   "catalogSettings": {
     "titleDefault": "Manage catalog",
-    "description": "Manage catalog access, metadata, and configuration",
+    "description": "The catalog's lists, rules and configuration",
     "lookups": {
       "title": "Catalog lookups",
       "description": "Recorders, locations and albums that this catalog's metadata picks from."

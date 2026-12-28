@@ -141,14 +141,16 @@ describe("proxy security controls", () => {
     expect(mocks.resolveRequestAuth).not.toHaveBeenCalled();
   });
 
-  it("redirects anonymous admin page visits to the legacy home redirect", async () => {
+  it("returns to the admin page after sign-in", async () => {
     const { proxy } = await import("@/proxy");
 
-    const request = new NextRequest("http://localhost/admin");
+    const request = new NextRequest("http://localhost/admin/people");
     const response = await proxy(request);
 
     expect(response.status).toBe(307);
-    expect(response.headers.get("location")).toBe("http://localhost/");
+    expect(response.headers.get("location")).toBe(
+      "http://localhost/auth/signin?callbackUrl=%2Fadmin%2Fpeople"
+    );
     expect(response.headers.get("X-Web-Version")).toBeTruthy();
     expect(response.headers.get("X-Web-Version")).toBeTruthy();
     expect(response.headers.get("X-Frame-Options")).toBe("DENY");

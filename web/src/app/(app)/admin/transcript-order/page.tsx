@@ -1,4 +1,4 @@
-import { requireAdminPageAccess } from "@/lib/access/require-admin-page";
+import { requireSpravaPage } from "@/lib/access/require-sprava-page";
 import TranscriptOrderingContent from "./transcript-ordering-content";
 
 /**
@@ -6,7 +6,7 @@ import TranscriptOrderingContent from "./transcript-ordering-content";
  * Requires: superadmin or admin role
  */
 export default async function TranscriptsPage() {
-  await requireAdminPageAccess();
+  await requireSpravaPage("transcripts");
 
   return <TranscriptOrderingContent />;
 }

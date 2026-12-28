@@ -184,12 +184,6 @@ describe("CatalogSettingsPage", () => {
       cards: "eventHealth",
     },
     {
-      name: "access",
-      capability: { canManageAccess: true },
-      events: false,
-      cards: "access",
-    },
-    {
       name: "correction guide",
       capability: { canEditCorrectionGuide: true },
       events: false,
@@ -218,6 +212,12 @@ describe("CatalogSettingsPage", () => {
     expect(await renderPage()).toHaveAttribute("data-cards", cards);
   });
 
+  it("follows people to their new page when nothing else is left here", async () => {
+    withCapability({ canManageAccess: true });
+
+    await expect(renderPage()).rejects.toThrow("NEXT_REDIRECT:/admin/people");
+  });
+
   it("keeps paths and flags read-only for a catalog administrator", async () => {
     expect(await renderPage()).toHaveAttribute(
       "data-can-edit-paths-and-flags",
@@ -236,7 +236,7 @@ describe("CatalogSettingsPage", () => {
   });
 
   it("skips the admin lookup when the configuration card is hidden", async () => {
-    withCapability({ canManageAccess: true });
+    withCapability({ canManageLookups: true });
     mocks.getAdminCapabilityMock.mockResolvedValue({ canAccessAdmin: true });
 
     expect(await renderPage()).toHaveAttribute(
