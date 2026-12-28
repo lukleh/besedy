@@ -3,7 +3,7 @@
 import { signOutAndRedirect } from "@/lib/auth/client";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { LogIn, LogOut, Shield, Wrench, RefreshCw, Settings } from "lucide-react";
+import { LogIn, LogOut, Shield, Wrench, ClipboardCheck, RefreshCw, Settings } from "lucide-react";
 import { useServiceWorker } from "@/contexts/service-worker-context";
 import { useSession } from "@/contexts/session-context";
 import { useAdminStatus } from "@/hooks/use-admin-status";
@@ -31,31 +31,48 @@ import { InstallMenuItem } from "@/components/user-menu/install-menu-item";
  * Mobile-only menu items that use the ResponsiveMenu context to determine visibility.
  * Must be rendered inside ResponsiveMenuContent.
  */
-function MobileOnlyCatalogSettings({
+function MobileOnlyCatalogLinks({
   effectiveGroupId,
   canAccessSettings,
+  canViewCorrectionOverview,
 }: {
   effectiveGroupId: string | null;
   canAccessSettings: boolean;
+  canViewCorrectionOverview: boolean;
 }) {
   const t = useTranslations();
   const { renderMode } = useResponsiveMenu();
   const catalogSettingsHref = useReturnHref(`/catalog/${effectiveGroupId}/settings`);
+  const correctionOverviewHref = useReturnHref(`/catalog/${effectiveGroupId}/correction`);
 
-  // Only show on mobile
-  if (renderMode !== "mobile" || !effectiveGroupId || !canAccessSettings) {
+  // Wider screens have these links in the header.
+  if (
+    renderMode !== "mobile" ||
+    !effectiveGroupId ||
+    !(canAccessSettings || canViewCorrectionOverview)
+  ) {
     return null;
   }
 
   return (
     <>
       <ResponsiveMenuSeparator />
-      <ResponsiveMenuItem asChild>
-        <Link href={catalogSettingsHref} className="flex items-center gap-2 cursor-pointer">
-          <Wrench className="h-4 w-4 shrink-0" />
-          {t("nav.catalogSettings")}
-        </Link>
-      </ResponsiveMenuItem>
+      {canAccessSettings && (
+        <ResponsiveMenuItem asChild>
+          <Link href={catalogSettingsHref} className="flex items-center gap-2 cursor-pointer">
+            <Wrench className="h-4 w-4 shrink-0" />
+            {t("nav.catalogSettings")}
+          </Link>
+        </ResponsiveMenuItem>
+      )}
+      {canViewCorrectionOverview && (
+        <ResponsiveMenuItem asChild>
+          <Link href={correctionOverviewHref} className="flex items-center gap-2 cursor-pointer">
+            <ClipboardCheck className="h-4 w-4 shrink-0" />
+            {t("nav.correction")}
+          </Link>
+        </ResponsiveMenuItem>
+      )}
     </>
   );
 }
@@ -157,10 +174,11 @@ export function UserMenu() {
           </div>
         </ResponsiveMenuLabel>
 
-        {/* Catalog Settings - mobile only */}
-        <MobileOnlyCatalogSettings
+        {/* Catalog pages the header has no room for - mobile only */}
+        <MobileOnlyCatalogLinks
           effectiveGroupId={effectiveCatalogId}
           canAccessSettings={catalogAccess?.canAccessSettings ?? false}
+          canViewCorrectionOverview={catalogAccess?.canViewCorrectionOverview ?? false}
         />
 
         {/* Admin section */}

@@ -1551,10 +1551,10 @@
     "noArtwork": "Bez obálky"
   },
   "events": {
-      "session": {
-        "ordinal": "{index}/{count}",
-        "ordinalAria": "Sezení {index} z {count}"
-      },
+    "session": {
+      "ordinal": "{index}/{count}",
+      "ordinalAria": "Sezení {index} z {count}"
+    },
     "tabs": {
       "ariaLabel": "Záložky katalogu",
       "recordings": "Nahrávky",
@@ -1800,24 +1800,16 @@
     }
   },
   "catalogSettings": {
-    "title": "Správa katalogu: {name}",
     "titleDefault": "Správa katalogu",
     "description": "Správa přístupu, metadat a nastavení katalogu",
     "lookups": {
       "title": "Číselníky katalogu",
       "description": "Zvukaři, místa a alba, ze kterých vybírají metadata tohoto katalogu."
     },
-    "searchPlaceholder": "Hledat podle jména nebo e-mailu...",
-    "searchClear": "Vymazat hledání",
     "notFound": {
       "title": "Katalog nenalezen",
       "description": "Katalog {catalogId} neexistuje nebo je neaktivní.",
       "goToCatalogs": "Přejít na katalog"
-    },
-    "accessDenied": {
-      "title": "Přístup odepřen",
-      "description": "Nemáte oprávnění k zobrazení této stránky.",
-      "goBack": "Zpět"
     },
     "configuration": {
       "title": "Nastavení zdrojů",
@@ -1850,138 +1842,10 @@
       "title": "Export přepisů",
       "description": "Stáhněte TXT přepisy ze stejného backendu jako katalogové hledání."
     },
-    "stats": {
-      "totalUsers": "Celkem uživatelů",
-      "catalogAdmins": "Správci katalogu",
-      "curators": "Kurátoři",
-      "hosts": "Hostitelé",
-      "correctors": "Kontroloři přepisů",
-      "readers": "Čtenáři",
-      "owners": "Vlastníci",
-      "editors": "Editoři",
-      "members": "Členové",
-      "viewers": "Diváci",
-      "listeners": "Posluchači",
-      "withoutAccess": "Bez přístupu"
-    },
-    "pendingUsers": {
-      "title": "Čekající uživatelé",
-      "description": "Uživatelé, kteří byli přidáni, ale ještě se nepřihlásili",
-      "email": "E-mail",
-      "role": "Role",
-      "addedBy": "Přidal"
-    },
-    "accessControl": {
-      "title": "Uživatelé s přístupem",
-      "user": "Uživatel",
-      "grantedBy": "Udělil",
-      "empty": "Zatím nemá přístup žádný uživatel. Udělte přístup pro přidání uživatelů.",
-      "adminOnly": "Pouze admin",
-      "noMatchingUsers": "Žádní uživatelé neodpovídají vybranému filtru."
-    },
-    "table": {
-      "user": "Uživatel",
-      "access": "Přístup",
-      "grantedBy": "Udělil",
-      "notes": "Poznámky",
-      "actions": "Akce",
-      "noName": "Bez jména",
-      "pending": "Čekající",
-      "revoked": "Odebraný",
-      "revokedByUser": "Odebral {name}",
-      "noUsers": "Zatím nemá přístup žádný uživatel"
-    },
     "buttons": {
-      "addUser": "Přidat uživatele",
-      "grantAccess": "Udělit přístup",
       "syncCatalog": "Synchronizovat katalog",
-      "edit": "Upravit",
-      "save": "Uložit",
-      "cancel": "Zrušit",
-      "saveChanges": "Uložit změny",
-      "revokeAccess": "Odebrat přístup",
-      "removeUser": "Odebrat uživatele",
-      "removePendingUser": "Odebrat čekajícího uživatele",
-      "editPendingUser": "Upravit čekajícího uživatele",
-      "restore": "Obnovit",
-      "revoke": "Odebrat",
       "downloadTxtZip": "Stáhnout TXT jako ZIP",
       "downloadTxtMerged": "Stáhnout TXT jako jeden soubor"
-    },
-    "dialogs": {
-      "addUser": {
-        "title": "Přidat uživatele do katalogu",
-        "description": "Zadejte e-mail pro udělení přístupu k tomuto katalogu. Pokud uživatel již má účet, přístup bude udělen okamžitě.",
-        "emailLabel": "E-mailová adresa",
-        "emailPlaceholder": "uzivatel@example.com",
-        "roleLabel": "Role",
-        "extraPermissionsLabel": "Dodatečná oprávnění",
-        "noteLabel": "Poznámka (volitelné)",
-        "notePlaceholder": "Přidejte poznámku pro tohoto uživatele...",
-        "adminHint": "Jako admin můžete udělit jakoukoli úroveň přístupu včetně VLASTNÍK.",
-        "ownerHint": "Jako vlastník katalogu můžete udělit přístup PROHLÍŽEČ, ČLEN nebo EDITOR."
-      },
-      "grantAccess": {
-        "title": "Udělit přístup ke katalogu",
-        "description": "Vyhledejte podle jména nebo e-mailu. Stávající přístup zde můžete upravit, odebraný obnovit a neznámý e-mail pozvat.",
-        "searchLabel": "Uživatel",
-        "selectUser": "Vyberte nebo vyhledejte podle jména nebo e-mailu...",
-        "searchPlaceholder": "Vyberte nebo vyhledejte podle jména nebo e-mailu...",
-        "noResults": "Žádní uživatelé nenalezeni",
-        "activeSection": "Již má přístup",
-        "revokedSection": "Obnovit přístup",
-        "availableSection": "Udělit přístup",
-        "inviteLabel": "Pozvat",
-        "shortSearchMessage": "Pro vyhledávání napište alespoň 2 znaky",
-        "currentPrefix": "Současná",
-        "previousPrefix": "Předchozí",
-        "invitingNew": "Pozvání nového uživatele: {email}",
-        "updatingAccess": "Úprava přístupu pro {name}",
-        "restoringAccess": "Obnovení přístupu pro {name}",
-        "grantingTo": "Udělení přístupu uživateli {name}",
-        "currentLevel": "Současná úroveň: {level}",
-        "previousLevel": "Předchozí úroveň: {level}",
-        "nameLabel": "Zobrazované jméno",
-        "namePlaceholder": "Zadejte zobrazované jméno...",
-        "roleLabel": "Role",
-        "extraPermissionsLabel": "Dodatečná oprávnění",
-        "notesLabel": "Poznámky (volitelné)",
-        "notesPlaceholder": "Důvod udělení přístupu...",
-        "levelsHint": "Můžete udělit: {levels}.",
-        "backToSearch": "Zpět na vyhledávání",
-        "inviteButton": "Pozvat uživatele",
-        "updateButton": "Aktualizovat přístup",
-        "restoreButton": "Obnovit přístup",
-        "grantButton": "Udělit přístup"
-      },
-      "edit": {
-        "title": "Upravit přístup",
-        "description": "Aktualizovat přístup pro {name}",
-        "nameLabel": "Zobrazované jméno",
-        "namePlaceholder": "Zadejte zobrazované jméno...",
-        "notesLabel": "Poznámky (volitelné)",
-        "notesPlaceholder": "Důvod přístupu..."
-      },
-      "revoke": {
-        "title": "Odebrat přístup",
-        "description": "Opravdu chcete odebrat přístup uživateli {name}? Nebude již moci zobrazit tento katalog.",
-        "confirm": "Odebrat přístup"
-      },
-      "restore": {
-        "title": "Obnovit přístup",
-        "description": "Obnovit přístup {level} pro {name}?",
-        "extras": "Vrátí se i tato dodatečná oprávnění:",
-        "confirm": "Obnovit přístup"
-      },
-      "removePending": {
-        "title": "Odebrat čekajícího uživatele",
-        "description": "Opravdu chcete odebrat {email} z tohoto katalogu? Bude potřeba ho znovu přidat pro získání přístupu.",
-        "confirm": "Odebrat uživatele"
-      },
-      "editPending": {
-        "title": "Upravit čekajícího uživatele",
-        "description": "Aktualizovat pozvánku pro {email}"
-      }
     },
     "catalogRoles": {
       "listener": "Posluchač",
@@ -2016,21 +1880,6 @@
     "toasts": {
       "settingsUpdated": "Nastavení katalogu aktualizováno",
       "settingsUpdatedDesc": "Konfigurace katalogu byla uložena.",
-      "accessGranted": "Přístup udělen",
-      "accessGrantedDesc": "Uživatel nyní má přístup k tomuto katalogu.",
-      "accessGrantedDirect": "Uživatel již existuje - přístup byl udělen přímo.",
-      "accessUpdated": "Přístup aktualizován",
-      "accessUpdatedDesc": "Úroveň přístupu uživatele byla aktualizována.",
-      "accessRevoked": "Přístup odebrán",
-      "accessRevokedDesc": "Uživatel již nemá přístup k tomuto katalogu.",
-      "accessRestored": "Přístup obnoven",
-      "accessRestoredDesc": "Přístup uživatele byl obnoven.",
-      "userAdded": "Uživatel přidán",
-      "userAddedDesc": "{email} byl přidán a nyní se může přihlásit.",
-      "userRemoved": "Uživatel odebrán",
-      "userRemovedDesc": "Čekající uživatel byl odebrán z tohoto katalogu.",
-      "pendingAccessUpdated": "Čekající přístup aktualizován",
-      "pendingAccessUpdatedDesc": "Úroveň přístupu čekajícího uživatele byla aktualizována.",
       "catalogSynced": "Katalog byl synchronizován",
       "catalogSyncedDesc": "Data katalogu byla obnovena ze zdrojových CSV souborů.",
       "catalogSyncSkipped": "Katalog je aktuální",
@@ -2038,6 +1887,88 @@
       "validationError": "Chybí povinná pole",
       "validationErrorDesc": "Cesta k archivovanému a metadata katalogu je povinná.",
       "error": "Chyba"
+    }
+  },
+  "people": {
+    "title": "Lidé",
+    "description": "Kdo má přístup do katalogu a co v něm může.",
+    "search": "Hledat podle jména nebo e-mailu",
+    "searchClear": "Vymazat hledání",
+    "filter": {
+      "label": "Koho ukázat",
+      "all": "Všichni ({count})",
+      "role": "{role} ({count})",
+      "waiting": "Čekají na první přihlášení ({count})",
+      "removed": "Přístup odebrán ({count})"
+    },
+    "noMatch": "Nikdo tu není.",
+    "showAll": "Zobrazit všechny ({count})",
+    "loadError": "Seznam lidí se nepodařilo načíst.",
+    "retry": "Zkusit znovu",
+    "state": {
+      "waiting": "Čeká na první přihlášení",
+      "removed": "Přístup odebrán",
+      "blocked": "Účet zablokován"
+    },
+    "stateOf": {
+      "active": "Má přístup",
+      "waiting": "Čeká na první přihlášení",
+      "removed": "Přístup odebrán"
+    },
+    "extrasCount": "{count} navíc",
+    "noName": "Bez jména",
+    "role": "Role",
+    "otherRolesByAdmin": "Ostatní role přiděluje správce.",
+    "extras": "Může navíc",
+    "email": "E-mail",
+    "name": "Zobrazované jméno",
+    "note": "Poznámka (nepovinná)",
+    "notePlaceholder": "Například odkud se znáte",
+    "addedWhen": "Přístup přidělen {when}.{by, select, none {} other { Poslední změna: {by}.}}",
+    "removedWhen": "Přístup odebrán {when}{by, select, none {} other { ({by})}}.",
+    "save": "Uložit",
+    "cancel": "Zrušit",
+    "close": "Zavřít",
+    "restore": "Vrátit přístup",
+    "remove": "Odebrat přístup",
+    "removeTitle": "Odebrat přístup?",
+    "removeActive": "{name} se do katalogu už nedostane. Přístup můžete kdykoli vrátit.",
+    "removeActiveByHost": "{name} se do katalogu už nedostane. Přístup může vrátit jen správce.",
+    "removeWaiting": "{name} se už nebude moci přihlásit. Později můžete stejný e-mail přidat znovu.",
+    "saved": "{name}: uloženo",
+    "restored": "{name}: přístup vrácen",
+    "removed": "{name}: přístup odebrán",
+    "saveFailed": "Nepodařilo se to uložit. Zkuste to znovu.",
+    "readOnly": {
+      "self": "Svůj vlastní přístup si nemůžete změnit.",
+      "adminOnly": "Tento přístup může měnit jen správce."
+    },
+    "add": {
+      "open": "Přidat člověka",
+      "title": "Přidat člověka",
+      "description": "Zadejte e-mail, kterým se bude přihlašovat.",
+      "submit": "Přidat",
+      "another": "Přidat dalšího",
+      "close": "Hotovo",
+      "doneTitle": "Přidáno",
+      "done": "{email} má přístup jako {role}.",
+      "openKnown": "Otevřít",
+      "known": {
+        "active": "{name} už přístup má: {role}.",
+        "waiting": "{name} už tu je a čeká na první přihlášení: {role}.",
+        "removed": "{name} už tu je, ale přístup má odebraný."
+      },
+      "adminOnly": "Tohoto člověka může přidat jen správce.",
+      "conflict": "Tento e-mail už v Besedách je nebo byl. Požádejte správce, ať se na něj podívá."
+    },
+    "welcome": {
+      "noEmail": "Besedy žádný e-mail neposílají. Dejte prosím člověku vědět sami:",
+      "message": "Máte přístup do Besed: {url}\nPřihlaste se účtem s e-mailem {email}.",
+      "failed": "Zprávu se nepodařilo zkopírovat. Označte ji a zkopírujte ručně.",
+      "share": "Poslat zprávu",
+      "copy": "Zkopírovat zprávu",
+      "shared": "Odesláno",
+      "copied": "Zkopírováno"
     }
   },
   "permissions": {

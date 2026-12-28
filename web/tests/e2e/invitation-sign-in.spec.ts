@@ -13,7 +13,8 @@ import {
   signInWithMockOAuth,
 } from "./helpers/auth";
 import { FIRST_RECORDING, TEST_CATALOG_ID, URLS } from "./helpers/fixtures";
-import { selectDropdownOption, waitForPageReady } from "./helpers/navigation";
+import { waitForPageReady } from "./helpers/navigation";
+import { addPerson, findPerson } from "./helpers/people";
 
 const SHARED_LINK = URLS.recording(FIRST_RECORDING.hash);
 const FIRST_SENTENCE = "Dobrý den, vítejte u dnešního rozhovoru.";
@@ -36,14 +37,10 @@ test.describe("Invitation sign-in @smoke", () => {
       const host = await hostContext.newPage();
       await devLogin(host, "host");
       await host.goto(URLS.catalogSettings);
-      await host.getByRole("button", { name: "Grant Access" }).click();
-      const dialog = host.getByRole("dialog", { name: "Grant Catalog Access" });
-      await dialog.getByRole("combobox").fill(email);
-      await host.getByRole("button", { name: `Invite ${email}` }).click();
-      await selectDropdownOption(host, dialog.getByRole("combobox", { name: "Role" }), /^Reader/);
-      await dialog.getByRole("button", { name: "Invite User" }).click();
-      const pendingRow = host.getByTestId("pending-users-table").getByRole("row", { name: email });
-      await expect(pendingRow).toContainText("Reader");
+      await addPerson(host, email, /^Reader/);
+      let row = await findPerson(host, email);
+      await expect(row).toContainText("Reader");
+      await expect(row).toContainText("Not signed in yet");
 
       // Signed out, the link leads to sign-in; signed in, it opens.
       await page.goto(SHARED_LINK);
@@ -60,16 +57,14 @@ test.describe("Invitation sign-in @smoke", () => {
 
       await host.reload();
       await waitForPageReady(host);
-      const accessRow = host.getByTestId("access-table").getByRole("row", { name: email });
-      await expect(accessRow).toContainText("Reader");
-      await expect(pendingRow).toHaveCount(0);
+      row = await findPerson(host, email);
+      await expect(row).toContainText("Reader");
+      await expect(row).not.toContainText("Not signed in yet");
 
-      await accessRow.getByRole("button", { name: "Revoke" }).click();
-      await host
-        .getByRole("alertdialog")
-        .getByRole("button", { name: "Revoke Access" })
-        .click();
-      await expect(accessRow).toContainText("Revoked");
+      await row.click();
+      await host.getByRole("dialog").getByRole("button", { name: "Remove access" }).click();
+      await host.getByRole("alertdialog").getByRole("button", { name: "Remove access" }).click();
+      await expect(row).toContainText("Access removed");
 
       await page.goto(SHARED_LINK);
       await expect(page.locator("[data-not-found-page]")).toBeVisible();

@@ -34,6 +34,7 @@ import {
   waitForAudioState,
   waitForPageReady,
 } from "./helpers/navigation";
+import { addPerson, findPerson } from "./helpers/people";
 
 const DOWNLOAD_AUDIO_FILE = "Loudness normalized";
 
@@ -409,23 +410,8 @@ test.describe("User Workflows", () => {
     await loginAs(page, "host");
     await page.goto(URLS.catalogSettings);
     await waitForPageReady(page);
-    await page.getByRole("button", { name: /grant access/i }).click();
-    const dialog = page.getByRole("dialog");
-    await dialog
-      .getByRole("combobox")
-      .filter({ visible: true })
-      .first()
-      .fill(person.email);
-    await page.getByRole("option", { name: person.name }).click();
-    // The role starts as Listener.
-    await dialog.getByRole("button", { name: "Grant Access" }).click();
-    await expect(page.getByText("Access granted", { exact: true }).first()).toBeVisible();
-    // On a phone the message is a dialog over the table.
-    await page.reload();
-    await waitForPageReady(page);
-    const row = page
-      .getByTestId("access-table")
-      .getByRole("row", { name: person.email });
+    await addPerson(page, person.email, /^Listener/);
+    let row = await findPerson(page, person.email);
     await expect(row).toContainText("Listener");
 
     await loginAsEmail(page, person.email);
@@ -434,18 +420,17 @@ test.describe("User Workflows", () => {
     await loginAs(page, "host");
     await page.goto(URLS.catalogSettings);
     await waitForPageReady(page);
-    await row.getByRole("button", { name: "Revoke" }).click();
-    await page
-      .getByRole("alertdialog")
-      .getByRole("button", { name: /revoke/i })
-      .click();
-    await expect(page.getByText("Access revoked", { exact: true }).first()).toBeVisible();
+    row = await findPerson(page, person.email);
+    await row.click();
+    await page.getByRole("dialog").getByRole("button", { name: "Remove access" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove access" }).click();
+    await expect(row).toContainText("Access removed");
 
     await loginAsEmail(page, person.email);
     await expect(page).toHaveURL(/\/auth\/no-access/);
   });
 
-  test("restoring access shows the extra permissions that return with it", async ({
+  test("access comes back with the extra permissions left ticked", async ({
     page,
   }) => {
     const email = await createUser("reader", ["download_audio"]);
@@ -458,26 +443,15 @@ test.describe("User Workflows", () => {
       await page.goto(URLS.catalogSettings);
       await waitForPageReady(page);
 
-      await page
-        .getByTestId("access-table")
-        .getByRole("row", { name: email })
-        .getByRole("button", { name: "Restore" })
-        .click();
-      const confirmation = page.getByRole("alertdialog");
-      await expect(confirmation).toContainText("These additional permissions come back too:");
-      await expect(confirmation.getByRole("listitem")).toHaveText(["Download audio"]);
-      await confirmation.getByRole("button", { name: "Cancel" }).click();
-
-      // The other way back, where the permission can be left out.
-      await page.getByRole("button", { name: /grant access/i }).click();
+      const row = await findPerson(page, email);
+      await expect(row).toContainText("Access removed");
+      await row.click();
       const dialog = page.getByRole("dialog");
-      await dialog.getByRole("combobox").filter({ visible: true }).first().fill(email);
-      await page.getByRole("option", { name: email }).click();
       const downloadAudio = dialog.getByRole("checkbox", { name: /^Download audio/ });
       await expect(downloadAudio).toBeChecked();
       await downloadAudio.click();
-      await dialog.getByRole("button", { name: "Restore Access" }).click();
-      await expect(page.getByText("Access restored", { exact: true }).first()).toBeVisible();
+      await dialog.getByRole("button", { name: "Give access back" }).click();
+      await expect(row).not.toContainText("Access removed");
 
       const { rows } = await pool.query(
         "SELECT status, role, extra_permissions FROM catalog_access WHERE user_id = $1",
@@ -514,54 +488,22 @@ test.describe("User Workflows", () => {
     }
   });
 
-  test("Admin can offer catalog-admin access (host cannot)", async ({
+  test("an admin can give any role, a host only the ordinary ones", async ({
     page,
   }) => {
-    await loginAs(page, "admin");
-    await page.goto(URLS.catalogSettings);
-    await waitForPageReady(page);
-
-    // Open Grant Access dialog
-    const grantButton = page.getByRole("button", { name: /grant access/i });
-    await expect(grantButton).toBeVisible({ timeout: 10000 });
-    await grantButton.click();
-
-    // Dialog opens
-    const dialog = page.locator('[role="dialog"]');
-    await expect(dialog).toBeVisible({ timeout: 5000 });
-
-    // Search for the mutation user - dedicated for mutation tests to avoid race conditions
-    // (searching for "noaccess" would race with the no-access redirect test running in parallel)
-    const userSearch = dialog
-      .getByRole("combobox")
-      .filter({ visible: true })
-      .first();
-    await userSearch.fill("mutation");
-
-    // Wait for search results to appear
-    const userOption = page.getByRole("option", { name: /mutation/i });
-    await expect(userOption).toBeVisible({ timeout: 5000 });
-    await userOption.click();
-
-    // Role selector appears after user selection. On desktop the
-    // ResponsiveSelect renders a role=combobox trigger; on mobile it renders
-    // a plain button that opens a drawer. Match either visible control.
-    const accessSelect = dialog
-      .getByRole("combobox", { name: /^role$/i })
-      .or(dialog.getByRole("button", { name: /^role$/i }))
-      .filter({ visible: true })
-      .first();
-    await expect(accessSelect).toBeVisible({ timeout: 5000 });
-    await accessSelect.click();
-
-    // Admin can see the protected catalog-admin option. On mobile the options render inside a
-    // drawer as buttons rather than option roles, so accept either role.
-    const ownerOption = page
-      .getByRole("option", { name: /catalog admin/i })
-      .or(page.getByRole("button", { name: /catalog admin/i }))
-      .filter({ visible: true })
-      .first();
-    await expect(ownerOption).toBeVisible({ timeout: 5000 });
+    const offered = async (viewer: "admin" | "host") => {
+      await loginAs(page, viewer);
+      await page.goto(URLS.catalogSettings);
+      await page.getByRole("button", { name: "Add person" }).click();
+      const dialog = page.getByRole("dialog", { name: "Add person" });
+      await expect(dialog.getByRole("radio").first()).toBeChecked();
+      return dialog.getByRole("radio").evaluateAll((radios) =>
+        radios.map((radio) => (radio as HTMLInputElement).value)
+      );
+    };
+    const ordinary = ["listener", "reader", "corrector"];
+    expect(await offered("admin")).toEqual([...ordinary, "host", "curator", "catalog_admin"]);
+    expect(await offered("host")).toEqual(ordinary);
   });
 
   test("No-access user: redirected to no-access page", async ({ page }) => {
@@ -606,5 +548,32 @@ test.describe("User Workflows", () => {
       name: /transcript/i,
     });
     await expect(transcriptHeading).toBeVisible({ timeout: 10000 });
+  });
+});
+
+test.describe("People on a small screen", () => {
+  // WebKit sends requests through the worker, where page.route does not see them.
+  test.use({ serviceWorkers: "block" });
+
+  test("whether a change was saved can be seen on a small screen", async ({ page }) => {
+    const email = await createUser("listener");
+    await page.setViewportSize({ width: 390, height: 600 });
+    await loginAs(page, "host");
+    await page.goto(URLS.catalogSettings);
+    await (await findPerson(page, email)).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Note").fill("From the choir");
+
+    await page.route(/\/access\/[^/]+$/, (route) => route.fulfill({ status: 500, json: {} }));
+    await dialog.getByRole("button", { name: "Save" }).click();
+    // The trial click fails when something lies over the message.
+    await dialog.getByRole("alert").click({ trial: true });
+
+    await page.unrouteAll();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toBeHidden();
+    await page.getByRole("textbox", { name: "Search by name or email" }).clear();
+    await expect(page.getByText(/: saved$/)).toBeInViewport({ ratio: 1 });
+    await deleteUser(email);
   });
 });

@@ -1333,7 +1333,6 @@
     "actions": "Actions",
     "add": "Add",
     "delete": "Delete",
-    "created": "Created",
     "updated": "Updated",
     "deleted": "Deleted",
     "newRecorderPlaceholder": "Enter recorder name...",
@@ -1552,10 +1551,10 @@
     "noArtwork": "No artwork"
   },
   "events": {
-      "session": {
-        "ordinal": "{index}/{count}",
-        "ordinalAria": "Session {index} of {count}"
-      },
+    "session": {
+      "ordinal": "{index}/{count}",
+      "ordinalAria": "Session {index} of {count}"
+    },
     "tabs": {
       "ariaLabel": "Catalog tabs",
       "recordings": "Recordings",
@@ -1801,24 +1800,16 @@
     }
   },
   "catalogSettings": {
-    "title": "Manage catalog: {name}",
     "titleDefault": "Manage catalog",
     "description": "Manage catalog access, metadata, and configuration",
     "lookups": {
       "title": "Catalog lookups",
       "description": "Recorders, locations and albums that this catalog's metadata picks from."
     },
-    "searchPlaceholder": "Search by name or email...",
-    "searchClear": "Clear search",
     "notFound": {
       "title": "Catalog not found",
       "description": "The catalog {catalogId} does not exist or is inactive.",
       "goToCatalogs": "Go to catalog"
-    },
-    "accessDenied": {
-      "title": "Access Denied",
-      "description": "You don't have permission to view this page.",
-      "goBack": "Go Back"
     },
     "configuration": {
       "title": "Source configuration",
@@ -1851,138 +1842,10 @@
       "title": "Transcript exports",
       "description": "Download TXT transcripts using the same backend as catalog search."
     },
-    "stats": {
-      "totalUsers": "Total Users",
-      "catalogAdmins": "Catalog admins",
-      "curators": "Curators",
-      "hosts": "Hosts",
-      "correctors": "Transcript checkers",
-      "readers": "Readers",
-      "owners": "Owners",
-      "editors": "Editors",
-      "members": "Members",
-      "viewers": "Viewers",
-      "listeners": "Listeners",
-      "withoutAccess": "Without Access"
-    },
-    "pendingUsers": {
-      "title": "Pending Users",
-      "description": "Users who have been added but haven't logged in yet",
-      "email": "Email",
-      "role": "Role",
-      "addedBy": "Added By"
-    },
-    "accessControl": {
-      "title": "Users with Access",
-      "user": "User",
-      "grantedBy": "Granted By",
-      "empty": "No users have access yet. Grant access to add users.",
-      "adminOnly": "Admin only",
-      "noMatchingUsers": "No users match the selected filter."
-    },
-    "table": {
-      "user": "User",
-      "access": "Access",
-      "grantedBy": "Granted By",
-      "notes": "Notes",
-      "actions": "Actions",
-      "noName": "No name",
-      "pending": "Pending",
-      "revoked": "Revoked",
-      "revokedByUser": "Revoked by {name}",
-      "noUsers": "No users have access yet"
-    },
     "buttons": {
-      "addUser": "Add User",
-      "grantAccess": "Grant Access",
       "syncCatalog": "Sync Catalog",
-      "edit": "Edit",
-      "save": "Save",
-      "cancel": "Cancel",
-      "saveChanges": "Save Changes",
-      "revokeAccess": "Revoke Access",
-      "removeUser": "Remove User",
-      "removePendingUser": "Remove pending user",
-      "editPendingUser": "Edit pending user",
-      "restore": "Restore",
-      "revoke": "Revoke",
       "downloadTxtZip": "Download TXT as ZIP",
       "downloadTxtMerged": "Download TXT as one file"
-    },
-    "dialogs": {
-      "addUser": {
-        "title": "Add User to Catalog",
-        "description": "Enter an email to grant access to this catalog. If the user already has an account, access will be granted immediately.",
-        "emailLabel": "Email Address",
-        "emailPlaceholder": "user@example.com",
-        "roleLabel": "Role",
-        "extraPermissionsLabel": "Additional permissions",
-        "noteLabel": "Note (optional)",
-        "notePlaceholder": "Add a note for this user...",
-        "adminHint": "As an admin, you can grant any access level including OWNER.",
-        "ownerHint": "As catalog owner, you can grant VIEWER, MEMBER, or EDITOR access."
-      },
-      "grantAccess": {
-        "title": "Grant Catalog Access",
-        "description": "Search by name or email. Existing access can be updated here, revoked access can be restored, and unknown emails can be invited.",
-        "searchLabel": "User",
-        "selectUser": "Select or search by name or email...",
-        "searchPlaceholder": "Select or search by name or email...",
-        "noResults": "No users found",
-        "activeSection": "Already has access",
-        "revokedSection": "Restore access",
-        "availableSection": "Grant access",
-        "inviteLabel": "Invite",
-        "shortSearchMessage": "Type at least 2 characters to search",
-        "currentPrefix": "Current",
-        "previousPrefix": "Previously",
-        "invitingNew": "Inviting new user: {email}",
-        "updatingAccess": "Updating access for {name}",
-        "restoringAccess": "Restoring access for {name}",
-        "grantingTo": "Granting access to {name}",
-        "currentLevel": "Current level: {level}",
-        "previousLevel": "Previous level: {level}",
-        "nameLabel": "Display Name",
-        "namePlaceholder": "Enter display name...",
-        "roleLabel": "Role",
-        "extraPermissionsLabel": "Additional permissions",
-        "notesLabel": "Notes (optional)",
-        "notesPlaceholder": "Reason for granting access...",
-        "levelsHint": "You can grant: {levels}.",
-        "backToSearch": "Back to search",
-        "inviteButton": "Invite User",
-        "updateButton": "Update Access",
-        "restoreButton": "Restore Access",
-        "grantButton": "Grant Access"
-      },
-      "edit": {
-        "title": "Edit Access",
-        "description": "Update access for {name}",
-        "nameLabel": "Display Name",
-        "namePlaceholder": "Enter display name...",
-        "notesLabel": "Notes (optional)",
-        "notesPlaceholder": "Reason for access..."
-      },
-      "revoke": {
-        "title": "Revoke Access",
-        "description": "Are you sure you want to revoke access for {name}? They will no longer be able to view this catalog.",
-        "confirm": "Revoke Access"
-      },
-      "restore": {
-        "title": "Restore Access",
-        "description": "Restore {level} access for {name}?",
-        "extras": "These additional permissions come back too:",
-        "confirm": "Restore Access"
-      },
-      "removePending": {
-        "title": "Remove Pending User",
-        "description": "Are you sure you want to remove {email} from this catalog? They will need to be re-added to gain access.",
-        "confirm": "Remove User"
-      },
-      "editPending": {
-        "title": "Edit Pending User",
-        "description": "Update invitation for {email}"
-      }
     },
     "catalogRoles": {
       "listener": "Listener",
@@ -2017,21 +1880,6 @@
     "toasts": {
       "settingsUpdated": "Catalog settings updated",
       "settingsUpdatedDesc": "The catalog configuration has been saved.",
-      "accessGranted": "Access granted",
-      "accessGrantedDesc": "The user now has access to this catalog.",
-      "accessGrantedDirect": "The user already exists - access was granted directly.",
-      "accessUpdated": "Access updated",
-      "accessUpdatedDesc": "The user's access level has been updated.",
-      "accessRevoked": "Access revoked",
-      "accessRevokedDesc": "The user no longer has access to this catalog.",
-      "accessRestored": "Access restored",
-      "accessRestoredDesc": "The user's access has been restored.",
-      "userAdded": "User added",
-      "userAddedDesc": "{email} has been added and can now sign in.",
-      "userRemoved": "User removed",
-      "userRemovedDesc": "The pending user has been removed from this catalog.",
-      "pendingAccessUpdated": "Pending access updated",
-      "pendingAccessUpdatedDesc": "The pending user's access level has been updated.",
       "catalogSynced": "Catalog synced",
       "catalogSyncedDesc": "Catalog data was refreshed from CSV sources.",
       "catalogSyncSkipped": "Catalog already up to date",
@@ -2039,6 +1887,88 @@
       "validationError": "Missing required fields",
       "validationErrorDesc": "Archived and metadata catalog paths are required.",
       "error": "Error"
+    }
+  },
+  "people": {
+    "title": "People",
+    "description": "Who has access to the catalog and what they can do in it.",
+    "search": "Search by name or email",
+    "searchClear": "Clear search",
+    "filter": {
+      "label": "Who to show",
+      "all": "Everyone ({count})",
+      "role": "{role} ({count})",
+      "waiting": "Not signed in yet ({count})",
+      "removed": "Access removed ({count})"
+    },
+    "noMatch": "Nobody here.",
+    "showAll": "Show all ({count})",
+    "loadError": "The list of people could not be loaded.",
+    "retry": "Try again",
+    "state": {
+      "waiting": "Not signed in yet",
+      "removed": "Access removed",
+      "blocked": "Account blocked"
+    },
+    "stateOf": {
+      "active": "Has access",
+      "waiting": "Not signed in yet",
+      "removed": "Access removed"
+    },
+    "extrasCount": "{count} extra",
+    "noName": "No name",
+    "role": "Role",
+    "otherRolesByAdmin": "Other roles are given by an administrator.",
+    "extras": "Can also",
+    "email": "Email",
+    "name": "Display name",
+    "note": "Note (optional)",
+    "notePlaceholder": "For example, how you know each other",
+    "addedWhen": "Access given {when}.{by, select, none {} other { Last changed by {by}.}}",
+    "removedWhen": "Access removed {when}{by, select, none {} other { by {by}}}.",
+    "save": "Save",
+    "cancel": "Cancel",
+    "close": "Close",
+    "restore": "Give access back",
+    "remove": "Remove access",
+    "removeTitle": "Remove access?",
+    "removeActive": "{name} will no longer be able to open the catalog. You can give the access back at any time.",
+    "removeActiveByHost": "{name} will no longer be able to open the catalog. Only an administrator can give the access back.",
+    "removeWaiting": "{name} will no longer be able to sign in. You can add the same email again later.",
+    "saved": "{name}: saved",
+    "restored": "{name}: access given back",
+    "removed": "{name}: access removed",
+    "saveFailed": "This could not be saved. Please try again.",
+    "readOnly": {
+      "self": "You cannot change your own access.",
+      "adminOnly": "Only an administrator can change this access."
+    },
+    "add": {
+      "open": "Add person",
+      "title": "Add person",
+      "description": "Enter the email they will sign in with.",
+      "submit": "Add",
+      "another": "Add another",
+      "close": "Done",
+      "doneTitle": "Added",
+      "done": "{email} has access as {role}.",
+      "openKnown": "Open",
+      "known": {
+        "active": "{name} already has access: {role}.",
+        "waiting": "{name} was already added and has not signed in yet: {role}.",
+        "removed": "{name} had access before, but it was removed."
+      },
+      "adminOnly": "Only an administrator can add this person.",
+      "conflict": "This email is or was already in Besedy. Ask an administrator to look at it."
+    },
+    "welcome": {
+      "noEmail": "Besedy does not send any email. Please let the person know yourself:",
+      "message": "You have access to Besedy: {url}\nSign in with the account that uses {email}.",
+      "failed": "The message could not be copied. Select it and copy it by hand.",
+      "share": "Send message",
+      "copy": "Copy message",
+      "shared": "Sent",
+      "copied": "Copied"
     }
   },
   "permissions": {
