@@ -293,27 +293,6 @@ export async function waitForMutation(page: Page, selector: string, timeout = 50
 }
 
 /**
- * Opens a dropdown/combobox and selects an option by name.
- * More reliable than sequential click + wait + click patterns.
- *
- * @param page - Playwright page object
- * @param trigger - The dropdown trigger element (combobox, button, etc.)
- * @param optionName - Text pattern to match the option
- * @param timeout - Maximum time to wait for option visibility (default: 3000)
- */
-export async function selectDropdownOption(
-  page: Page,
-  trigger: Locator,
-  optionName: RegExp | string,
-  timeout = 3000
-): Promise<void> {
-  await trigger.click();
-  const option = page.getByRole("option", { name: optionName });
-  await option.waitFor({ state: "visible", timeout });
-  await option.click();
-}
-
-/**
  * Waits for a dialog/modal to close.
  * Useful after pressing Escape or clicking close button.
  *

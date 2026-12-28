@@ -8,7 +8,12 @@
  */
 
 import { test, expect } from "./helpers/base-test";
-import { loginAs, purgeCatalogAccessByUserId } from "./helpers/auth";
+import {
+  getUserIdByEmail,
+  loginAs,
+  purgeCatalogAccessByUserId,
+  ROLE_EMAILS,
+} from "./helpers/auth";
 import { TEST_CATALOG_ID, FIRST_RECORDING } from "./helpers/fixtures";
 
 test.describe("API Security Boundaries @security", () => {
@@ -80,29 +85,7 @@ test.describe("API Security Boundaries @security", () => {
   test("host cannot grant another host via API", async ({ page }) => {
     await loginAs(page, "host");
 
-    // Find any valid target user. Prefer the dedicated 'mutation' user when
-    // it is visible in search, but fall back to any returned user (e.g.,
-    // 'listener' who has ACTIVE access) if mutation is filtered out due to
-    // prior REVOKED state — the test only needs a real userId to exercise
-    // the protected-role policy check.
-    const searchAndPickFirst = async (
-      query: string
-    ): Promise<string | null> => {
-      const searchResponse = await page.request.get(
-        `/api/catalogs/${TEST_CATALOG_ID}/users?search=${encodeURIComponent(query)}`
-      );
-      expect(searchResponse.status()).toBe(200);
-      const body = (await searchResponse.json()) as { users: { id: string }[] };
-      return body.users[0]?.id ?? null;
-    };
-
-    const targetUserId =
-      (await searchAndPickFirst("mutation")) ??
-      (await searchAndPickFirst("listener"));
-    expect(
-      targetUserId,
-      "expected a searchable target user for host grant test"
-    ).not.toBeNull();
+    const targetUserId = await getUserIdByEmail(ROLE_EMAILS.noaccess);
 
     // A host cannot grant another role carrying manage_access.
     const response = await page.request.post(
@@ -133,16 +116,8 @@ test.describe("API Security Boundaries @security", () => {
 
     await loginAs(page, "admin");
 
-    // First, search for a user to get a real user ID
-    // Use 'mutation' user - dedicated for mutation tests to avoid race conditions
-    const searchResponse = await page.request.get(
-      `/api/catalogs/${TEST_CATALOG_ID}/users?search=mutation`
-    );
-    expect(searchResponse.status()).toBe(200);
-
-    const searchBody = await searchResponse.json();
-    expect(searchBody.users.length).toBeGreaterThan(0);
-    const targetUserId = searchBody.users[0].id;
+    // The 'mutation' user is dedicated to mutation tests to avoid race conditions.
+    const targetUserId = await getUserIdByEmail("mutation@besedy.test");
 
     // A system admin resolves as a catalog administrator.
     const response = await page.request.post(
@@ -165,11 +140,8 @@ test.describe("API Security Boundaries @security", () => {
     );
     expect([200, 204]).toContain(revokeResponse.status());
 
-    // The DELETE endpoint is a soft-revoke, leaving a protected revoked row
-    // behind. Non-admin sibling tests searching for this user would then
-    // get zero results (the protected grant is filtered out for hosts, and
-    // availableUsers excludes any user with a CatalogAccess record). Hard
-    // delete the row so the next run starts clean.
+    // The DELETE endpoint is a soft-revoke. Delete the row so the next run
+    // starts clean.
     await purgeCatalogAccessByUserId(targetUserId, TEST_CATALOG_ID);
   });
 });
