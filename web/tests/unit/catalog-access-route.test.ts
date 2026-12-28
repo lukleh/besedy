@@ -338,6 +338,7 @@ describe("catalog access routes", () => {
       makeManagementAccess({ resolvedUserId: "admin-1", isCatalogAdmin: true })
     );
     prisma.catalogAccess.findUnique.mockResolvedValue({
+      user: { id: userId, name: "User", email: "u@test.com", isAdmin: false, isSuperadmin: false },
       role: "reader",
       status: "REVOKED",
     });
