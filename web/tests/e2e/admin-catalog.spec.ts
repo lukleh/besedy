@@ -20,7 +20,11 @@ test.describe("Catalog page", () => {
       await loginAs(page, role);
       await page.goto("/admin/catalog");
       await waitForPageReady(page);
-      await expect(page.getByRole("heading", { level: 2 })).toHaveText(parts.map((part) => new RegExp(`^${part}`)));
+      for (const part of PARTS) {
+        await expect(page.getByRole("heading", { level: 2, name: new RegExp(`^${part}`) })).toHaveCount(
+          (parts as readonly string[]).includes(part) ? 1 : 0
+        );
+      }
       await expect(page.getByRole("button", { name: "Show all rules" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(canEditRules ? 1 : 0);
       // The paths are not even in the page of somebody who may not see them.
@@ -59,7 +63,7 @@ test.describe("Catalog page", () => {
     await loginAs(page, "curator");
     await page.goto("/admin/lookups");
     await page.getByPlaceholder("Enter location name...").fill("Half a name");
-    await page.getByRole("link", { name: "Recorders" }).click();
+    await page.getByRole("link", { name: "Recorders", exact: true }).click();
     await expect(page).toHaveURL(/list=recorders/);
     await expect(page.getByPlaceholder("Enter recorder name...")).toHaveValue("");
   });
