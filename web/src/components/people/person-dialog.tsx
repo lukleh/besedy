@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
 import {
@@ -31,7 +30,7 @@ import { fetchJson } from "@/lib/api/fetch-json";
 import { formatRelativeTime } from "@/lib/date-format";
 import type { GrantableExtraPermission } from "@/lib/policy/catalog-permissions";
 import { DialogActions } from "./dialog-actions";
-import { peopleKey, type PeoplePermissions, type Person } from "./people-data";
+import { usePeopleChange, type PeoplePermissions, type Person } from "./people-data";
 import { RolePicker } from "./role-picker";
 import { WelcomeMessage } from "./welcome-message";
 
@@ -70,7 +69,6 @@ function PersonDetail({
   const tRoles = useTranslations("catalogSettings.catalogRoles");
   const tExtras = useTranslations("catalogSettings.extraPermissions");
   const locale = useLocale();
-  const queryClient = useQueryClient();
   const { session } = useSession();
 
   const [role, setRole] = useState(person.role);
@@ -88,17 +86,11 @@ function PersonDetail({
     nameChanged ||
     [...extras].sort().join() !== [...person.extraPermissions].sort().join();
 
-  const finish = async (message: string) => {
-    // The list first, so that the focus does not return to a row about to go.
-    await queryClient.invalidateQueries({ queryKey: peopleKey(catalogId) });
-    onDone(message);
-  };
-
   const accessPath = `/api/catalogs/${catalogId}/access`;
   const pendingPath = `/api/catalogs/${catalogId}/pending-catalog-grants/${encodeURIComponent(person.pendingId ?? "")}`;
 
-  const save = useMutation({
-    mutationFn: () => {
+  const save = usePeopleChange(catalogId, {
+    change: () => {
       // The server keeps extras it does not let anybody grant, and refuses them here.
       const extraPermissions = extras.filter((extra) =>
         permissions.grantableExtraPermissions.includes(extra as GrantableExtraPermission)
@@ -129,15 +121,15 @@ function PersonDetail({
             body: JSON.stringify(grant),
           });
     },
-    onSuccess: () => finish(t(isRemoved ? "restored" : "saved", { name: name.trim() || displayName })),
+    onSuccess: () => onDone(t(isRemoved ? "restored" : "saved", { name: name.trim() || displayName })),
   });
 
-  const remove = useMutation({
-    mutationFn: () =>
+  const remove = usePeopleChange(catalogId, {
+    change: () =>
       fetchJson(person.pendingId !== null ? pendingPath : `${accessPath}/${person.userId}`, {
         method: "DELETE",
       }),
-    onSuccess: () => finish(t("removed", { name: displayName })),
+    onSuccess: () => onDone(t("removed", { name: displayName })),
   });
 
   const facts = (

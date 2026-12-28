@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { AccessStatus, CatalogRole } from "@/generated/prisma/enums";
 import { fetchJson } from "@/lib/api/fetch-json";
@@ -135,11 +135,18 @@ function toPeople(access: AccessResponse, pending: PendingResponse): Person[] {
   ];
 }
 
-export const peopleKey = (catalogId: string) => ["people", catalogId];
+const peopleKey = (catalogId: string) => ["people", catalogId];
 
-/** Everybody with access to the catalog, waiting for it, or cut off from it. */
+/**
+ * Everybody with access to the catalog, waiting for it, or cut off from it.
+ *
+ * `isCurrent` is false from the start of a change until the list has been read
+ * again. Nobody may be opened for editing then: the form would start from the
+ * old values, and saving it would undo the change.
+ */
 export function usePeople(catalogId: string) {
-  return useQuery({
+  const changes = useIsMutating({ mutationKey: peopleKey(catalogId) });
+  const query = useQuery({
     queryKey: peopleKey(catalogId),
     queryFn: async (): Promise<{ people: Person[]; permissions: PeoplePermissions }> => {
       const [access, pending] = await Promise.all([
@@ -157,5 +164,25 @@ export function usePeople(catalogId: string) {
       };
     },
     ...AUTH_SENSITIVE_QUERY_OPTIONS,
+  });
+  // Not isFetching: without a connection the refresh waits, and is not fetching.
+  const isCurrent = changes === 0 && query.fetchStatus === "idle" && !query.isError;
+  return { ...query, isCurrent };
+}
+
+/** Changes somebody's access. The list is read again even after a failure, which may have come after the change was made. */
+export function usePeopleChange(
+  catalogId: string,
+  { change, onSuccess }: { change: () => Promise<unknown>; onSuccess?: () => void }
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationKey: peopleKey(catalogId),
+    mutationFn: change,
+    onSuccess,
+    // Not awaited: what the change has done is known before the list is.
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: peopleKey(catalogId) });
+    },
   });
 }

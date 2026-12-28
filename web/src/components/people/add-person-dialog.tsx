@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,13 +18,15 @@ import type { CatalogRole } from "@/generated/prisma/enums";
 import { ApiError, fetchJson } from "@/lib/api/fetch-json";
 import { emailsMatch } from "@/lib/email";
 import { DialogActions } from "./dialog-actions";
-import { peopleKey, type PeoplePermissions, type Person } from "./people-data";
+import { usePeopleChange, type PeoplePermissions, type Person } from "./people-data";
 import { RolePicker } from "./role-picker";
 import { WelcomeMessage } from "./welcome-message";
 
 interface AddPersonDialogProps {
   catalogId: string;
   people: Person[];
+  /** Whether `people` can be relied on to tell who is already there. */
+  isCurrent: boolean;
   permissions: PeoplePermissions;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -60,6 +61,7 @@ export function AddPersonDialog({
 function AddPersonForm({
   catalogId,
   people,
+  isCurrent,
   permissions,
   onOpenPerson,
   onAddAnother,
@@ -70,21 +72,19 @@ function AddPersonForm({
 }) {
   const t = useTranslations("people");
   const tRoles = useTranslations("catalogSettings.catalogRoles");
-  const queryClient = useQueryClient();
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<CatalogRole>(permissions.manageableRoles[0]);
   const [note, setNote] = useState("");
 
   const address = email.trim().toLowerCase();
 
-  const add = useMutation({
-    mutationFn: () =>
+  const add = usePeopleChange(catalogId, {
+    change: () =>
       fetchJson(`/api/catalogs/${catalogId}/pending-catalog-grants`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: address, role, message: note.trim() || undefined }),
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: peopleKey(catalogId) }),
   });
 
   if (add.isSuccess) {
@@ -98,7 +98,7 @@ function AddPersonForm({
         </DialogHeader>
         <WelcomeMessage email={address} />
         <DialogActions>
-          <Button type="button" variant="outline" onClick={onAddAnother}>
+          <Button type="button" variant="outline" disabled={!isCurrent} onClick={onAddAnother}>
             {t("add.another")}
           </Button>
           <Button type="button" onClick={onClose}>

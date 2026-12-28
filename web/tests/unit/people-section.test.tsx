@@ -172,17 +172,90 @@ describe("one person", () => {
     expect(screen.getByLabelText(t.note)).toHaveValue("New note");
   });
 
-  it("keeps the list when it cannot be refreshed after a change", async () => {
-    const list = await show([grant("a")]);
-    vi.mocked(fetchJson).mockImplementation(async (_url, init) => {
-      if (init?.method) return {};
-      throw new ApiError("down", 500);
+  describe("until the list has been read again after a change", () => {
+    /** Answers changes at once and the list only when told to, with the new values. */
+    async function saveReaderRole() {
+      const list = await show([grant("a"), grant("b")]);
+      const refresh = Promise.withResolvers<void>();
+      vi.mocked(fetchJson).mockImplementation(async (url, init) => {
+        if (init?.method) return {};
+        await refresh.promise;
+        return String(url).endsWith("/access")
+          ? { accessList: [grant("a", { role: "reader" }), grant("b")], ...HOST }
+          : { pendingUsers: [] };
+      });
+      fireEvent.click(list.getByRole("button", { name: /Name a/ }));
+      fireEvent.click(screen.getByRole("radio", { name: new RegExp(`^${roles.reader}`) }));
+      fireEvent.click(button(t.save));
+      expect(await screen.findByText("Name a: saved")).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      return { list, refresh };
+    }
+
+    it("opens nobody, so that old values cannot be saved over new ones", async () => {
+      const { list, refresh } = await saveReaderRole();
+      for (const name of [/Name a/, /Name b/]) {
+        fireEvent.click(list.getByRole("button", { name }));
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      }
+      fireEvent.click(button(t.add.open));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+      refresh.resolve();
+      await waitFor(() => expect(button(t.add.open)).toHaveAttribute("aria-disabled", "false"));
+      fireEvent.click(list.getByRole("button", { name: /Name a/ }));
+      expect(screen.getByRole("radio", { name: new RegExp(`^${roles.reader}`) })).toBeChecked();
     });
-    fireEvent.click(list.getByRole("button"));
-    fireEvent.change(screen.getByLabelText(t.note), { target: { value: "New note" } });
+
+    it("shows an error instead of the old list, until reading it succeeds", async () => {
+      const { refresh } = await saveReaderRole();
+      refresh.reject(new ApiError("down", 500));
+      expect(await screen.findByRole("alert")).toHaveTextContent(t.loadError);
+      expect(screen.queryByTestId("people-list")).not.toBeInTheDocument();
+      expect(screen.getByText("Name a: saved")).toBeInTheDocument();
+      expect(button(t.add.open)).toHaveAttribute("aria-disabled", "true");
+
+      vi.mocked(fetchJson).mockImplementation(async (url) =>
+        String(url).endsWith("/access")
+          ? { accessList: [grant("a", { role: "reader" })], ...HOST }
+          : { pendingUsers: [] }
+      );
+      fireEvent.click(button(t.retry));
+      expect(await screen.findByTestId("people-list")).toHaveTextContent(roles.reader);
+    });
+  });
+
+  it("opens nobody while a save goes on behind a panel that was closed", async () => {
+    const list = await show([grant("a"), grant("b")]);
+    const save = Promise.withResolvers<object>();
+    vi.mocked(fetchJson).mockReturnValueOnce(save.promise);
+    fireEvent.click(list.getByRole("button", { name: /Name a/ }));
+    fireEvent.change(screen.getByLabelText(t.note), { target: { value: "New" } });
     fireEvent.click(button(t.save));
+    await waitFor(() => expect(sent()).toBeDefined());
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    fireEvent.click(list.getByRole("button", { name: /Name b/ }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    save.resolve({});
     expect(await screen.findByText("Name a: saved")).toBeInTheDocument();
-    expect(list.getByRole("button", { name: /Name a/ })).toBeInTheDocument();
+    await waitFor(() => expect(button(t.add.open)).toHaveAttribute("aria-disabled", "false"));
+    fireEvent.click(list.getByRole("button", { name: /Name b/ }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Name b");
+  });
+
+  it("reads the list again after a failed save, which may have been carried out", async () => {
+    const list = await show([grant("a")]);
+    vi.mocked(fetchJson).mockRejectedValueOnce(new TypeError("connection lost"));
+    fireEvent.click(list.getByRole("button"));
+    fireEvent.change(screen.getByLabelText(t.note), { target: { value: "New" } });
+    fireEvent.click(button(t.save));
+    expect(await screen.findByText(t.saveFailed)).toBeInTheDocument();
+    // Two reads each: the first, and the one after the change.
+    await waitFor(() =>
+      expect(vi.mocked(fetchJson).mock.calls.filter(([, init]) => !init?.method)).toHaveLength(4)
+    );
+    expect(screen.getByLabelText(t.note)).toHaveValue("New");
   });
 
   it("shows access the viewer may not change as text, with the reason", async () => {
@@ -341,6 +414,21 @@ describe("adding", () => {
     expect(screen.getByRole("radio", { name: new RegExp(`^${roles.reader}`) })).toBeDisabled();
     answer();
     expect(await screen.findByText(t.add.doneTitle)).toBeInTheDocument();
+  });
+
+  it("keeps the message to send when the list cannot be read afterwards", async () => {
+    await show([grant("a")]);
+    vi.mocked(fetchJson).mockImplementation(async (_url, init) => {
+      if (init?.method) return {};
+      throw new ApiError("down", 500);
+    });
+    typeEmail("eva@example.com");
+    fireEvent.click(button(t.add.submit));
+    expect(await screen.findByText(t.add.doneTitle)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(t.loadError)).toBeInTheDocument());
+    expect(screen.getByText(t.add.doneTitle)).toBeInTheDocument();
+    // Without the list it could not tell who is already there.
+    expect(button(t.add.another)).toBeDisabled();
   });
 
   it.each([
