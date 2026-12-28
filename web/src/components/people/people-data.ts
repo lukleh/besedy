@@ -142,10 +142,11 @@ const peopleKey = (catalogId: string) => ["people", catalogId];
  *
  * `isCurrent` is false from the start of a change until the list has been read
  * again. Nobody may be opened for editing then: the form would start from the
- * old values, and saving it would undo the change.
+ * old values, and saving it would undo the change. While `isChanging`, the panel
+ * that sent the change stays open, because only it can say that it failed.
  */
 export function usePeople(catalogId: string) {
-  const changes = useIsMutating({ mutationKey: peopleKey(catalogId) });
+  const isChanging = useIsMutating({ mutationKey: peopleKey(catalogId) }) > 0;
   const query = useQuery({
     queryKey: peopleKey(catalogId),
     queryFn: async (): Promise<{ people: Person[]; permissions: PeoplePermissions }> => {
@@ -166,11 +167,14 @@ export function usePeople(catalogId: string) {
     ...AUTH_SENSITIVE_QUERY_OPTIONS,
   });
   // Not isFetching: without a connection the refresh waits, and is not fetching.
-  const isCurrent = changes === 0 && query.fetchStatus === "idle" && !query.isError;
-  return { ...query, isCurrent };
+  const isCurrent = !isChanging && query.fetchStatus === "idle" && !query.isError;
+  return { ...query, isCurrent, isChanging };
 }
 
-/** Changes somebody's access. The list is read again even after a failure, which may have come after the change was made. */
+/**
+ * Changes somebody's access. The list is read again even after a failure, which
+ * may have come after the change was made.
+ */
 export function usePeopleChange(
   catalogId: string,
   { change, onSuccess }: { change: () => Promise<unknown>; onSuccess?: () => void }
@@ -179,9 +183,13 @@ export function usePeopleChange(
   return useMutation({
     mutationKey: peopleKey(catalogId),
     mutationFn: change,
+    // Without a connection it fails at once, instead of being sent some time later.
+    networkMode: "always",
     onSuccess,
-    // Not awaited: what the change has done is known before the list is.
-    onSettled: () => {
+    onSettled: async () => {
+      // A first read still under way would otherwise count as the new one.
+      await queryClient.cancelQueries({ queryKey: peopleKey(catalogId) });
+      // Not awaited: what the change has done is known before the list is.
       void queryClient.invalidateQueries({ queryKey: peopleKey(catalogId) });
     },
   });

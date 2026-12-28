@@ -225,24 +225,33 @@ describe("one person", () => {
     });
   });
 
-  it("opens nobody while a save goes on behind a panel that was closed", async () => {
-    const list = await show([grant("a"), grant("b")]);
-    const save = Promise.withResolvers<object>();
-    vi.mocked(fetchJson).mockReturnValueOnce(save.promise);
-    fireEvent.click(list.getByRole("button", { name: /Name a/ }));
-    fireEvent.change(screen.getByLabelText(t.note), { target: { value: "New" } });
-    fireEvent.click(button(t.save));
-    await waitFor(() => expect(sent()).toBeDefined());
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-    fireEvent.click(list.getByRole("button", { name: /Name b/ }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  it.each(["save", "remove"] as const)(
+    "stays open and unchangeable until the server answers (%s), and then says that it failed",
+    async (change) => {
+      const list = await show([grant("a"), grant("b")]);
+      const answer = Promise.withResolvers<object>();
+      vi.mocked(fetchJson).mockReturnValueOnce(answer.promise);
+      fireEvent.click(list.getByRole("button", { name: /Name a/ }));
+      fireEvent.change(screen.getByLabelText(t.note), { target: { value: "New" } });
+      if (change === "save") fireEvent.click(button(t.save));
+      else {
+        fireEvent.click(button(t.remove));
+        const question = within(screen.getByRole("alertdialog"));
+        fireEvent.click(question.getByRole("button", { name: t.remove }));
+      }
+      await waitFor(() => expect(screen.getByLabelText(t.note)).toBeDisabled());
+      expect(button(t.save)).toBeDisabled();
+      expect(button(t.remove)).toBeDisabled();
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      expect(screen.getByRole("dialog")).toHaveTextContent("Name a");
 
-    save.resolve({});
-    expect(await screen.findByText("Name a: saved")).toBeInTheDocument();
-    await waitFor(() => expect(button(t.add.open)).toHaveAttribute("aria-disabled", "false"));
-    fireEvent.click(list.getByRole("button", { name: /Name b/ }));
-    expect(screen.getByRole("dialog")).toHaveTextContent("Name b");
-  });
+      answer.reject(new ApiError("down", 500));
+      expect(await screen.findByText(t.saveFailed)).toBeInTheDocument();
+      expect(screen.getByLabelText(t.note)).toHaveValue("New");
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    }
+  );
 
   it("reads the list again after a failed save, which may have been carried out", async () => {
     const list = await show([grant("a")]);
@@ -412,6 +421,8 @@ describe("adding", () => {
     fireEvent.click(button(t.add.submit));
     await waitFor(() => expect(screen.getByLabelText(t.email)).toBeDisabled());
     expect(screen.getByRole("radio", { name: new RegExp(`^${roles.reader}`) })).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
     answer();
     expect(await screen.findByText(t.add.doneTitle)).toBeInTheDocument();
   });
@@ -429,6 +440,16 @@ describe("adding", () => {
     expect(screen.getByText(t.add.doneTitle)).toBeInTheDocument();
     // Without the list it could not tell who is already there.
     expect(button(t.add.another)).toBeDisabled();
+  });
+
+  it("does not open a known person from a list that could not be read again", async () => {
+    await show([grant("a")]);
+    vi.mocked(fetchJson).mockRejectedValue(new ApiError("down", 500));
+    typeEmail("eva@example.com");
+    fireEvent.click(button(t.add.submit));
+    expect(await screen.findByText(t.loadError)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(t.email), { target: { value: "a@example.com" } });
+    expect(button(t.add.openKnown)).toBeDisabled();
   });
 
   it.each([

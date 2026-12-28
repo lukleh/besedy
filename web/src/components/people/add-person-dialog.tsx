@@ -148,7 +148,13 @@ function AddPersonForm({
                   role: tRoles(known.role),
                 })}
               </span>
-              <Button type="button" variant="outline" size="sm" onClick={() => onOpenPerson(known)}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!isCurrent}
+                onClick={() => onOpenPerson(known)}
+              >
                 {t("add.openKnown")}
               </Button>
             </div>
@@ -169,17 +175,16 @@ function AddPersonForm({
           />
         </div>
 
-        {add.isError && (
-          <p role="alert" className="text-sm text-destructive">
-            {errorStatus === 403
+        <DialogActions
+          error={
+            add.isError &&
+            (errorStatus === 403
               ? t("add.adminOnly")
               : errorStatus === 409
                 ? t("add.conflict")
-                : t("saveFailed")}
-          </p>
-        )}
-
-        <DialogActions>
+                : t("saveFailed"))
+          }
+        >
           <Button type="button" variant="outline" onClick={onClose}>
             {t("cancel")}
           </Button>

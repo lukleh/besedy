@@ -101,7 +101,9 @@ function People({
   const [filter, setFilter] = useState<Filter>("all");
   const [showAll, setShowAll] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
-  const [openPerson, setOpenPerson] = useState<Person | null>(null);
+  // The person stays after closing, or the panel would be empty while it fades.
+  const [person, setPerson] = useState<Person | null>(null);
+  const [isPersonOpen, setIsPersonOpen] = useState(false);
   const [result, setResult] = useState<string | null>(null);
 
   // What opened a dialog gets the focus back; the button when its row is gone.
@@ -109,10 +111,12 @@ function People({
   const addButton = useRef<HTMLButtonElement | null>(null);
   const returnFocus = (event: Event) => {
     event.preventDefault();
-    (opener.current?.isConnected ? opener.current : addButton.current)?.focus();
+    (opener.current?.isConnected ? opener.current : addButton.current)?.focus({
+      preventScroll: true,
+    });
   };
   // The row can also go later, when the list arrives after the change.
-  const { isCurrent, isError } = peopleQuery;
+  const { isCurrent, isChanging, isError } = peopleQuery;
   useEffect(() => {
     const isLost = document.activeElement === document.body;
     if (isLost && opener.current && !opener.current.isConnected) {
@@ -120,9 +124,10 @@ function People({
     }
   }, [people, isError]);
 
-  const open = (person: Person) => {
+  const open = (next: Person) => {
     setResult(null);
-    setOpenPerson(person);
+    setPerson(next);
+    setIsPersonOpen(true);
   };
 
   const matchesFilter = (person: Person, by: Filter) => {
@@ -284,7 +289,7 @@ function People({
         isCurrent={isCurrent}
         permissions={permissions}
         open={isAdding}
-        onOpenChange={setIsAdding}
+        onOpenChange={(next) => !isChanging && setIsAdding(next)}
         onCloseAutoFocus={returnFocus}
         onOpenPerson={(person) => {
           setIsAdding(false);
@@ -292,8 +297,13 @@ function People({
         }}
       />
       {/* A line rather than a toast: on phones a toast covers the page until
-          somebody taps it away. It stays in view wherever the list is scrolled. */}
-      <div role="status" className="pointer-events-none sticky bottom-4 z-10 flex justify-center">
+          somebody taps it away. It stays in view wherever the list is scrolled.
+          With aria-live, a closing panel does not hide it from screen readers. */}
+      <div
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none fixed inset-x-4 bottom-4 z-40 flex justify-center"
+      >
         {result && (
           <p className="flex items-center gap-2 rounded-md bg-foreground px-4 py-2 text-sm text-background shadow-lg [overflow-wrap:anywhere]">
             <Check className="h-4 w-4 shrink-0" />
@@ -303,12 +313,13 @@ function People({
       </div>
       <PersonDialog
         catalogId={catalogId}
-        person={openPerson}
+        person={person}
+        open={isPersonOpen}
         permissions={permissions}
-        onClose={() => setOpenPerson(null)}
+        onClose={() => !isChanging && setIsPersonOpen(false)}
         onCloseAutoFocus={returnFocus}
         onDone={(message) => {
-          setOpenPerson(null);
+          setIsPersonOpen(false);
           setResult(message);
         }}
       />

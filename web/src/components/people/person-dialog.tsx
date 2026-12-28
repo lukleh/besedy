@@ -37,6 +37,7 @@ import { WelcomeMessage } from "./welcome-message";
 interface PersonDialogProps {
   catalogId: string;
   person: Person | null;
+  open: boolean;
   permissions: PeoplePermissions;
   onClose: () => void;
   onCloseAutoFocus: (event: Event) => void;
@@ -48,9 +49,15 @@ interface PersonDialogProps {
  * One person: everybody who may open the list sees the same facts, and the
  * parts the server lets the viewer change are fields instead of text.
  */
-export function PersonDialog({ person, onClose, onCloseAutoFocus, ...props }: PersonDialogProps) {
+export function PersonDialog({
+  person,
+  open,
+  onClose,
+  onCloseAutoFocus,
+  ...props
+}: PersonDialogProps) {
   return (
-    <Dialog open={person !== null} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         {person && <PersonDetail key={person.key} person={person} onClose={onClose} {...props} />}
       </DialogContent>
@@ -64,7 +71,7 @@ function PersonDetail({
   permissions,
   onClose,
   onDone,
-}: Omit<PersonDialogProps, "onCloseAutoFocus"> & { person: Person }) {
+}: Omit<PersonDialogProps, "open" | "onCloseAutoFocus"> & { person: Person }) {
   const t = useTranslations("people");
   const tRoles = useTranslations("catalogSettings.catalogRoles");
   const tExtras = useTranslations("catalogSettings.extraPermissions");
@@ -132,6 +139,8 @@ function PersonDetail({
     onSuccess: () => onDone(t("removed", { name: displayName })),
   });
 
+  const isBusy = save.isPending || remove.isPending;
+
   const facts = (
     <div className="space-y-1 text-sm text-muted-foreground">
       <p>
@@ -157,17 +166,15 @@ function PersonDetail({
       type="button"
       variant="outline"
       className="mr-auto text-destructive hover:text-destructive"
+      disabled={isBusy}
       onClick={() => setConfirmingRemoval(true)}
     >
+      {remove.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
       {t("remove")}
     </Button>
   );
 
-  const failure = (save.isError || remove.isError) && (
-    <p role="alert" className="text-sm text-destructive">
-      {t("saveFailed")}
-    </p>
-  );
+  const failure = !isBusy && (save.isError || remove.isError) && t("saveFailed");
 
   const extraLabel = (extra: string) =>
     tExtras.has(extra) ? tExtras(extra as GrantableExtraPermission) : extra;
@@ -183,80 +190,81 @@ function PersonDetail({
 
       {person.canManage ? (
         <form
-          className="flex flex-col gap-4"
           onSubmit={(event: FormEvent) => {
             event.preventDefault();
             save.mutate();
           }}
         >
-          {facts}
-          {person.pendingId !== null && person.email && <WelcomeMessage email={person.email} />}
+          {/* What is on the way must not change: the page says it was saved. */}
+          <fieldset disabled={isBusy} className="flex min-w-0 flex-col gap-4">
+            {facts}
+            {person.pendingId !== null && person.email && <WelcomeMessage email={person.email} />}
 
-          <RolePicker roles={permissions.manageableRoles} value={role} onChange={setRole} />
+            <RolePicker roles={permissions.manageableRoles} value={role} onChange={setRole} />
 
-          {permissions.canManageExtras && (
-            <fieldset>
-              <legend className="mb-2 text-sm font-medium">{t("extras")}</legend>
-              <div className="divide-y rounded-md border">
-                {permissions.grantableExtraPermissions.map((extra) => (
-                  <label
-                    key={extra}
-                    className="flex cursor-pointer items-start gap-3 px-3 py-2.5 text-sm"
-                  >
-                    <Checkbox
-                      className="mt-0.5"
-                      checked={extras.includes(extra)}
-                      onCheckedChange={(checked) =>
-                        setExtras(
-                          checked === true
-                            ? [...extras, extra]
-                            : extras.filter((item) => item !== extra)
-                        )
-                      }
-                    />
-                    <span className="min-w-0">
-                      <span className="block font-medium">{extraLabel(extra)}</span>
-                      <span className="block text-muted-foreground">{tExtras(`${extra}Desc`)}</span>
-                    </span>
-                  </label>
-                ))}
+            {permissions.canManageExtras && (
+              <fieldset>
+                <legend className="mb-2 text-sm font-medium">{t("extras")}</legend>
+                <div className="divide-y rounded-md border">
+                  {permissions.grantableExtraPermissions.map((extra) => (
+                    <label
+                      key={extra}
+                      className="flex cursor-pointer items-start gap-3 px-3 py-2.5 text-sm"
+                    >
+                      <Checkbox
+                        className="mt-0.5"
+                        checked={extras.includes(extra)}
+                        onCheckedChange={(checked) =>
+                          setExtras(
+                            checked === true
+                              ? [...extras, extra]
+                              : extras.filter((item) => item !== extra)
+                          )
+                        }
+                      />
+                      <span className="min-w-0">
+                        <span className="block font-medium">{extraLabel(extra)}</span>
+                        <span className="block text-muted-foreground">{tExtras(`${extra}Desc`)}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+
+            {person.userId !== null && (
+              <div className="space-y-2">
+                <Label htmlFor="person-name">{t("name")}</Label>
+                <Input
+                  id="person-name"
+                  maxLength={100}
+                  required={person.name !== null}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                />
               </div>
-            </fieldset>
-          )}
+            )}
 
-          {person.userId !== null && (
             <div className="space-y-2">
-              <Label htmlFor="person-name">{t("name")}</Label>
-              <Input
-                id="person-name"
-                maxLength={100}
-                required={person.name !== null}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
+              <Label htmlFor="person-note">{t("note")}</Label>
+              <Textarea
+                id="person-note"
+                rows={2}
+                maxLength={500}
+                placeholder={t("notePlaceholder")}
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
               />
             </div>
-          )}
 
-          <div className="space-y-2">
-            <Label htmlFor="person-note">{t("note")}</Label>
-            <Textarea
-              id="person-note"
-              rows={2}
-              maxLength={500}
-              placeholder={t("notePlaceholder")}
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-            />
-          </div>
-
-          {failure}
-          <DialogActions>
-            {removeButton}
-            <Button type="submit" disabled={save.isPending || (!isRemoved && !isChanged)}>
-              {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-              {isRemoved ? t("restore") : t("save")}
-            </Button>
-          </DialogActions>
+            <DialogActions error={failure}>
+              {removeButton}
+              <Button type="submit" disabled={isBusy || (!isRemoved && !isChanged)}>
+                {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+                {isRemoved ? t("restore") : t("save")}
+              </Button>
+            </DialogActions>
+          </fieldset>
         </form>
       ) : (
         <>
@@ -287,10 +295,9 @@ function PersonDetail({
               ? t("readOnly.self")
               : t("readOnly.adminOnly")}
           </p>
-          {failure}
-          <DialogActions>
+          <DialogActions error={failure}>
             {removeButton}
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button type="button" variant="outline" disabled={isBusy} onClick={onClose}>
               {t("close")}
             </Button>
           </DialogActions>
