@@ -293,9 +293,9 @@ export function serializeUploadResult(
     sizeBytes: Number(row.expectedSizeBytes),
     status: row.status,
     statusUnconfirmed: jobStateUnavailable,
-    errorCode:
-      row.errorCode &&
-      (INGEST_ERROR_CODES.find((code) => code === row.errorCode) ?? 'unknown'),
+    errorCode: row.errorCode
+      ? (INGEST_ERROR_CODES.find((code) => code === row.errorCode) ?? 'unknown')
+      : null,
     audioHash:
       row.audioHash && openableHashes.has(row.audioHash) ? row.audioHash : null,
     eventId: row.eventId,

@@ -1,8 +1,8 @@
 # Recording Ingest (Admin Upload)
 
-System administrators upload recordings on **Admin -> Uploads**. The web app stores the file, and a
-Prefect worker on the host runs the normal catalog pipeline on it and reports back. The
-decision is in [ADR 0008](../adr/0008-web-recording-ingest.md); the flows are
+System administrators upload recordings on **Admin -> Uploads**. The web app stores the
+file, and a Prefect worker on the host runs the normal catalog pipeline on it and reports
+back. The decision is in [ADR 0008](../adr/0008-web-recording-ingest.md); the flows are
 `besedy/lib/prefect_jobs/flows/ingest_recording.py` and `remove_recording.py`.
 
 Curators and catalog administrators (`publish_transcript`) open the same page only to
@@ -19,7 +19,6 @@ read how the uploads turned out. They get a shorter list from
 - The new event stays unreleased. Releasing it is always a person's decision.
 - An upload whose submit was attempted but not confirmed must not be discarded, because
   the worker may already be using the file. Submitting it again is safe.
-
 - The shorter list never holds the error message, an e-mail address or a job detail. An
   error code without words of its own is sent as `unknown`, so a new code of the worker
   needs a text in both languages and a place in `INGEST_ERROR_CODES`.
