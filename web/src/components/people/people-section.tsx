@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/responsive-select";
 import type { CatalogRole } from "@/generated/prisma/enums";
 import { CATALOG_ROLES } from "@/lib/policy/catalog-permissions";
+import { getStableAccessData } from "@/lib/query/auth-sensitive";
 import { AddPersonDialog } from "./add-person-dialog";
 import { usePeople, type PeoplePermissions, type Person } from "./people-data";
 import { PersonDialog } from "./person-dialog";
@@ -38,7 +39,10 @@ interface PeopleSectionProps {
  */
 export function PeopleSection({ catalogId, heading: Heading = "h2" }: PeopleSectionProps) {
   const t = useTranslations("people");
-  const { data, error, isPending, refetch, isFetching } = usePeople(catalogId);
+  const query = usePeople(catalogId);
+  const { isPending, refetch, isFetching } = query;
+  // Kept when a refresh fails, or an open form would vanish with what was typed.
+  const data = getStableAccessData(query);
 
   if (isPending) {
     return (
@@ -47,7 +51,7 @@ export function PeopleSection({ catalogId, heading: Heading = "h2" }: PeopleSect
       </div>
     );
   }
-  if (error || !data) {
+  if (!data) {
     return (
       <div className="space-y-4">
         <Heading className="text-2xl font-bold">{t("title")}</Heading>

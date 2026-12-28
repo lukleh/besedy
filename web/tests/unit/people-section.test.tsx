@@ -66,7 +66,7 @@ async function show(
   });
   render(
     <NextIntlClientProvider locale={locale} messages={{ cs, en }[locale]}>
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <PeopleSection catalogId="c1" />
       </QueryClientProvider>
     </NextIntlClientProvider>
@@ -170,6 +170,19 @@ describe("one person", () => {
     fireEvent.click(button(t.save));
     expect(await screen.findByRole("alert")).toHaveTextContent(t.saveFailed);
     expect(screen.getByLabelText(t.note)).toHaveValue("New note");
+  });
+
+  it("keeps the list when it cannot be refreshed after a change", async () => {
+    const list = await show([grant("a")]);
+    vi.mocked(fetchJson).mockImplementation(async (_url, init) => {
+      if (init?.method) return {};
+      throw new ApiError("down", 500);
+    });
+    fireEvent.click(list.getByRole("button"));
+    fireEvent.change(screen.getByLabelText(t.note), { target: { value: "New note" } });
+    fireEvent.click(button(t.save));
+    expect(await screen.findByText("Name a: saved")).toBeInTheDocument();
+    expect(list.getByRole("button", { name: /Name a/ })).toBeInTheDocument();
   });
 
   it("shows access the viewer may not change as text, with the reason", async () => {

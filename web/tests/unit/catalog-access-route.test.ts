@@ -564,6 +564,51 @@ describe("catalog access routes", () => {
       });
     });
 
+    it("GET leaves out a person deleted while the list was read", async () => {
+      requireAuth.mockResolvedValue("admin-1");
+      resolveCatalogManagementActor.mockResolvedValue(
+        makeManagementAccess({
+          resolvedUserId: "admin-1",
+          isCatalogAdmin: true,
+        })
+      );
+      prisma.workflowGroup.findUnique.mockResolvedValue({
+        id: catalogId,
+        label: "Test Catalog",
+      });
+      prisma.catalogAccess.findMany.mockResolvedValue([
+        {
+          id: "access-self",
+          userId: "admin-1",
+          catalogId,
+          role: "catalog_admin",
+          extraPermissions: [],
+          status: "ACTIVE",
+          user: { id: "admin-1", name: "Admin", email: "admin@test.com" },
+          grantedBy: null,
+        },
+        {
+          id: "access-gone",
+          userId: "user-gone",
+          catalogId,
+          role: "listener",
+          extraPermissions: [],
+          status: "ACTIVE",
+          user: null,
+          grantedBy: null,
+        },
+      ]);
+
+      const response = await getAccess(
+        new NextRequest(`http://localhost/api/catalogs/${catalogId}/access`),
+        { params: Promise.resolve({ id: catalogId }) }
+      );
+
+      expect(response.status).toBe(200);
+      const { accessList } = await response.json();
+      expect(accessList.map((grant: { id: string }) => grant.id)).toEqual(["access-self"]);
+    });
+
     it("POST /api/catalogs/:id/access creates new access successfully", async () => {
       requireAuth.mockResolvedValue("owner-1");
       resolveCatalogManagementActor.mockResolvedValue(makeManagementAccess());
