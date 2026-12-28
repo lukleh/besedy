@@ -1,7 +1,7 @@
 import { Prisma } from "@/generated/prisma/client";
 import prisma from "@/lib/db";
 
-/** The list shows this many of the newest errors. */
+/** The list shows this many of the errors seen last. */
 export const MAX_CLIENT_ERRORS = 100;
 
 interface ClientErrorRow {
@@ -23,7 +23,7 @@ interface ClientErrorRow {
  */
 export async function getClientErrors() {
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-  const rows = await prisma.$queryRaw<ClientErrorRow[]>(Prisma.sql`
+  const found = await prisma.$queryRaw<ClientErrorRow[]>(Prisma.sql`
     SELECT message,
            digest,
            COUNT(*)::int AS times,
@@ -36,15 +36,16 @@ export async function getClientErrors() {
     WHERE created_at >= ${since}
     GROUP BY message, digest
     ORDER BY last_at DESC
-    LIMIT ${MAX_CLIENT_ERRORS}
+    LIMIT ${MAX_CLIENT_ERRORS + 1}
   `);
+  const rows = found.slice(0, MAX_CLIENT_ERRORS);
   const deploys = await prisma.webDeployLog.groupBy({
     by: ["webVersion"],
     where: { webVersion: { in: rows.flatMap((row) => row.web_version ?? []) } },
     _max: { deployedAt: true },
   });
 
-  return rows.map((row) => ({
+  const errors = rows.map((row) => ({
     message: row.message,
     digest: row.digest,
     times: row.times,
@@ -56,6 +57,7 @@ export async function getClientErrors() {
     versionFrom:
       deploys.find(({ webVersion }) => webVersion === row.web_version)?._max.deployedAt?.toISOString() ?? null,
   }));
+  return { errors, hasMore: found.length > MAX_CLIENT_ERRORS };
 }
 
 /** Without the query, where people's searches are. Anybody can send a report, so the address can be anything. */
@@ -63,4 +65,5 @@ function pathOf(url: string): string {
   return URL.canParse(url) ? new URL(url).pathname : url;
 }
 
-export type ClientError = Awaited<ReturnType<typeof getClientErrors>>[number];
+export type ClientErrors = Awaited<ReturnType<typeof getClientErrors>>;
+export type ClientError = ClientErrors["errors"][number];

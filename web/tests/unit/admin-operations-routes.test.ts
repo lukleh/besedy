@@ -6,7 +6,7 @@ import { GET as getMcpUsage } from "@/app/api/admin/mcp-usage/route";
 import { AuditAction } from "@/generated/prisma/enums";
 import type { Prisma } from "@/generated/prisma/client";
 
-const mocks = vi.hoisted(() => ({ canAccessAdmin: true, queryRaw: vi.fn(), findMany: vi.fn() }));
+const mocks = vi.hoisted(() => ({ canAccessAdmin: true, queryRaw: vi.fn(), findMany: vi.fn(), findUsers: vi.fn(), create: vi.fn() }));
 
 vi.mock("@/lib/auth/permissions", async (original) => ({
   ...(await original<typeof import("@/lib/auth/permissions")>()),
@@ -20,8 +20,8 @@ vi.mock("@/lib/db", () => {
   return {
     default: {
       $queryRaw: mocks.queryRaw,
-      auditLog: { findMany: mocks.findMany },
-      user: nothing,
+      auditLog: { findMany: mocks.findMany, create: mocks.create },
+      user: { findMany: mocks.findUsers, findUnique: async () => null },
       catalogEvent: nothing,
       catalogEventRecording: nothing,
       audioMetadata: nothing,
@@ -47,6 +47,7 @@ describe("the APIs of the Operations page", () => {
     mocks.canAccessAdmin = true;
     mocks.queryRaw.mockResolvedValue([]);
     mocks.findMany.mockResolvedValue([]);
+    mocks.findUsers.mockResolvedValue([]);
   });
 
   it.each([
@@ -92,6 +93,53 @@ describe("the APIs of the Operations page", () => {
       actions: ["METADATA_UPDATED", "AUDIO_STREAMED"],
       leavesOut: false,
     });
+  });
+
+  it.each([
+    [100, false],
+    [101, true],
+  ])("of %i errors shows at most 100 and says whether there are more: %s", async (found, hasMore) => {
+    mocks.queryRaw.mockResolvedValue(
+      Array.from({ length: found }, (_, number) => ({
+        message: `Error ${number}`,
+        digest: null,
+        times: 1,
+        people: 1,
+        last_at: new Date(),
+        url: null,
+        stack: null,
+        web_version: null,
+      }))
+    );
+    const body = await (await getClientErrors()).json();
+    expect(body.hasMore).toBe(hasMore);
+    expect(body.errors).toHaveLength(100);
+    expect(body.errors[99].message).toBe("Error 99");
+    const sql = mocks.queryRaw.mock.calls[0][0] as Prisma.Sql;
+    expect(sql.values.at(-1)).toBe(101);
+  });
+
+  it("tells a sign-in without a raw ID, and a refused one by the address that was refused", async () => {
+    const { logLogin, logLoginFailed } = await import("@/lib/audit/logger");
+    await logLogin("u1");
+    await logLoginFailed("jana@example.com", { reason: "not_authorized" });
+    const jana = { id: "u1", name: "Jana", email: "jana@example.com", image: null };
+    mocks.findUsers.mockResolvedValue([jana]);
+    const [signedIn, refused] = mocks.create.mock.calls.map(([{ data }], number) => ({
+      id: `log-${number}`,
+      createdAt: new Date(),
+      user: data.userId ? jana : null,
+      ...data,
+    }));
+    // An account deleted since then leaves the entry without its person.
+    const deleted = { ...signedIn, id: "log-2", user: null };
+    mocks.findMany.mockResolvedValue([signedIn, refused, deleted]);
+    const { logs } = await (await get("?all=1")).json();
+    expect(logs.map(({ subject }: { subject: unknown }) => subject)).toEqual([
+      {},
+      { person: "jana@example.com" },
+      {},
+    ]);
   });
 
   it("fails as a whole when an entry cannot be read", async () => {

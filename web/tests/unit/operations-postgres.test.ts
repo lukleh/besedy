@@ -116,13 +116,16 @@ describe.skipIf(!connection)("what the Operations page reads from PostgreSQL", (
     });
     await log.logTranscriptViewed(users.jana, hash, catalogId);
     await log.logAudioStreamed(users.jana, hash, catalogId);
-    await log.logLogin(users.jana, { email: `jd-${run}@example.com` });
+    await log.logLogin(users.jana);
+    await log.logLoginFailed(`jd-${run}@example.com`, { reason: "not_authorized" });
   });
 
   afterAll(async () => {
     if (!db) return;
     const own = { in: Object.values(users) };
-    await db.auditLog.deleteMany({ where: { userId: own } });
+    await db.auditLog.deleteMany({
+      where: { OR: [{ userId: own }, { details: { path: ["email"], equals: `jd-${run}@example.com` } }] },
+    });
     await db.clientErrorReport.deleteMany({ where: { message: { contains: run } } });
     await db.mcpToolInvocation.deleteMany({ where: { actorUserId: own } });
     await db.webUpdateEvent.deleteMany({ where: { userId: own } });
@@ -137,14 +140,17 @@ describe.skipIf(!connection)("what the Operations page reads from PostgreSQL", (
 
   it("finds what was done to a person by their name, without accents, and nothing about others", async () => {
     const { logs } = await find(`jana dvorakova ${run}`);
-    expect(actions(logs)).toEqual(["CATALOG_ACCESS_GRANTED"]);
-    expect(logs[0].subject).toEqual({ person: `Jana Dvořáková ${run}` });
-    expect(logs[0].user?.name).toBe(`Admin ${run}`);
+    expect(actions(logs)).toEqual(["CATALOG_ACCESS_GRANTED", "LOGIN_FAILED"]);
+    const [refused, granted] = logs;
+    expect(granted.subject).toEqual({ person: `Jana Dvořáková ${run}` });
+    expect(granted.user?.name).toBe(`Admin ${run}`);
+    // The address that was refused, not the name of whoever has it now.
+    expect(refused.subject).toEqual({ person: `jd-${run}@example.com` });
   });
 
   it("adds what the person read only when asked, and never each piece of audio", async () => {
     const { logs } = await find(`jd-${run}`, { all: true });
-    expect(actions(logs)).toEqual(["CATALOG_ACCESS_GRANTED", "LOGIN", "TRANSCRIPT_VIEWED"]);
+    expect(actions(logs)).toEqual(["CATALOG_ACCESS_GRANTED", "LOGIN", "LOGIN_FAILED", "TRANSCRIPT_VIEWED"]);
     // Signing in is about nobody else.
     expect(logs.find(({ action }) => action === "LOGIN")?.subject).toEqual({});
   });
@@ -167,12 +173,12 @@ describe.skipIf(!connection)("what the Operations page reads from PostgreSQL", (
 
   it("goes through all entries once, also when new ones arrive in between", async () => {
     const all = (await find(run)).logs.map(({ id }) => id);
-    expect(all).toHaveLength(5);
+    expect(all).toHaveLength(6);
 
     const first = await find(run, { limit: 2 });
     expect(first.hasMore).toBe(true);
     await log.logUserEvent("USER_BLOCKED", users.admin, users.jana);
-    const rest = await find(run, { limit: 3, before: first.logs[1].id });
+    const rest = await find(run, { limit: 4, before: first.logs[1].id });
     expect(rest.hasMore).toBe(false);
     expect([...first.logs, ...rest.logs].map(({ id }) => id)).toEqual(all);
   });
@@ -205,7 +211,7 @@ describe.skipIf(!connection)("what the Operations page reads from PostgreSQL", (
         { message: `Long ago ${run}`, createdAt: minutesAgo(31 * 24 * 60) },
       ],
     });
-    const own = (await getClientErrors()).filter((error) => error.message.includes(run));
+    const own = (await getClientErrors()).errors.filter((error) => error.message.includes(run));
     expect(own).toEqual([
       {
         message,

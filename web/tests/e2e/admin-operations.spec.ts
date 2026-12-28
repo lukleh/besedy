@@ -47,6 +47,8 @@ test.describe("Operations", () => {
       .click();
     await opened.first().click();
     await expect(page).toHaveURL(/\/admin\/audit\/.+/);
+    // On a phone the menu is off the screen, but it says the same.
+    await expect(page.locator('aside a[aria-current="page"]')).toHaveAttribute("href", "/admin/operations");
     await page.getByRole("link", { name: "Back to the history of changes" }).click();
     await expect(page).toHaveURL(/\/admin\/operations$/);
   });

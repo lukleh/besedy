@@ -141,7 +141,7 @@ async function matchesSearch(search: string): Promise<Prisma.Sql> {
   )`;
 }
 
-const PERSON_RESOURCES = ["user", "auth", "catalog_access", "portal_admission", "pending_catalog_grant"];
+const PERSON_RESOURCES = ["user", "catalog_access", "portal_admission", "pending_catalog_grant"];
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value ? value : undefined;
@@ -214,10 +214,14 @@ async function withSubjects(logs: AuditListItem[]): Promise<HistoryEntry[]> {
     }
     // What was refused can be anything, so it is shown as it was written down.
     if (log.domain === "security") return { text: log.target?.label };
+    // Signing in is about nobody else. A refused address is told as it was, whoever has it now.
+    if (log.resource === "auth") {
+      return log.action === "LOGIN_FAILED" ? { person: text(log.details?.email) } : {};
+    }
     const person = aboutPerson(log);
     if (person) {
       const user = users.find(({ id, email }) => id === person.id || email === person.email);
-      // Signing in is about nobody else.
+      // Neither is accepting one's own invitation.
       if (user && user.id === log.userId) return {};
       return { person: user?.name ?? user?.email ?? person.email };
     }

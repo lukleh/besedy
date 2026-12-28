@@ -1682,8 +1682,8 @@
       "system": "Systém",
       "anonymous": "Bez přihlášení",
       "refused": "Odmítnuté přihlášení",
-      "notInvited": "Tento e-mail nemá přístup",
-      "emailNotVerified": "E-mail není ověřený",
+      "notInvited": "Tento e-mail neměl přístup",
+      "emailNotVerified": "E-mail nebyl ověřený",
       "covers": "nahrání {count} obálek událostí",
       "range": "{from} až {to}",
       "failed": "nepodařilo se",
@@ -1744,6 +1744,7 @@
     "errors": {
       "description": "Stejné chyby jsou pohromadě. Posledních 30 dní.",
       "empty": "Za posledních 30 dní se nic nepokazilo.",
+      "newestOnly": "Zobrazeno je {count} naposledy viděných chyb.",
       "people": "{count, plural, =0 {bez přihlášení} one {# člověk} few {# lidé} other {# lidí}}",
       "times": "{count}×",
       "columns": {

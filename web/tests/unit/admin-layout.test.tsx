@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminLayout from "@/app/(app)/admin/layout";
 import { ALL_SPRAVA_PAGE_IDS, type SpravaPageId } from "@/lib/access/sprava-pages";
 
-const mocks = vi.hoisted(() => ({ access: vi.fn() }));
+const mocks = vi.hoisted(() => ({ access: vi.fn(), path: "" }));
 
 vi.mock("@/lib/access/require-sprava-page", () => ({ requireAnySpravaPage: mocks.access }));
-vi.mock("next/navigation", () => ({ usePathname: () => "/admin/people" }));
+vi.mock("next/navigation", () => ({ usePathname: () => mocks.path }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: undefined }) }));
 
@@ -17,7 +17,25 @@ async function show(pageIds: SpravaPageId[]) {
 }
 
 describe("AdminLayout", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.path = "/admin/people";
+  });
+
+  it.each([
+    ["/admin", "/admin"],
+    ["/admin/people", "/admin/people"],
+    ["/admin/operations", "/admin/operations"],
+    // One entry of the history belongs to Operations.
+    ["/admin/audit/log-1", "/admin/operations"],
+  ])("marks at %s only the page it belongs to", async (path, marked) => {
+    mocks.path = path;
+    await show(ALL_SPRAVA_PAGE_IDS);
+    const current = screen
+      .getByRole("navigation", { name: "title" })
+      .querySelectorAll('[aria-current="page"]');
+    expect([...current].map((link) => link.getAttribute("href"))).toEqual([marked]);
+  });
 
   it("lists the pages a person may open, and no others", async () => {
     await show(["people", "catalog"]);

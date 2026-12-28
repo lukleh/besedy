@@ -123,7 +123,7 @@ describe("history of changes", () => {
     ]);
     show(<HistoryTab />);
     const [refused, restored] = await screen.findAllByRole("link");
-    expect(refused).toHaveTextContent("Odmítnuté přihlášení petr@example.comTento e-mail nemá přístup");
+    expect(refused).toHaveTextContent("Odmítnuté přihlášení petr@example.comTento e-mail neměl přístup");
     expect(restored).toHaveTextContent("Smazaný účet · vrácení přístupuJana · editor");
   });
 
@@ -170,6 +170,7 @@ describe("history of changes", () => {
 describe("errors in the app", () => {
   it("shows where, how often and for whom, and opens to the stack trace", async () => {
     mocks.fetchJson.mockResolvedValue({
+      hasMore: false,
       errors: [
         {
           message: "x is not a function",
@@ -206,6 +207,21 @@ describe("errors in the app", () => {
     expect(first).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("at Event (chunk.js:1)")).toBeVisible();
     expect(screen.getByText("Adresa: /catalog/c1/event/12")).toBeVisible();
+    expect(screen.queryByText(/^Zobrazeno je/)).not.toBeInTheDocument();
+  });
+
+  it("says when there are more errors than it shows", async () => {
+    const error = { digest: null, times: 1, people: 1, path: null, stack: null, versionFrom: null };
+    mocks.fetchJson.mockResolvedValue({
+      hasMore: true,
+      errors: Array.from({ length: 100 }, (_, number) => ({
+        ...error,
+        message: `Error ${number}`,
+        lastAt: new Date("2026-12-28T07:50:00").toISOString(),
+      })),
+    });
+    show(<ErrorsTab />);
+    expect(await screen.findByText("Zobrazeno je 100 naposledy viděných chyb.")).toBeInTheDocument();
   });
 });
 

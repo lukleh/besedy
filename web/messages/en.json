@@ -1682,8 +1682,8 @@
       "system": "System",
       "anonymous": "Not signed in",
       "refused": "Refused sign-in",
-      "notInvited": "This e-mail address has no access",
-      "emailNotVerified": "The e-mail address is not verified",
+      "notInvited": "This e-mail address had no access",
+      "emailNotVerified": "The e-mail address was not verified",
       "covers": "uploaded {count} event covers",
       "range": "{from} to {to}",
       "failed": "failed",
@@ -1744,6 +1744,7 @@
     "errors": {
       "description": "The same errors are together. The last 30 days.",
       "empty": "Nothing went wrong in the last 30 days.",
+      "newestOnly": "Showing the {count} errors seen most recently.",
       "people": "{count, plural, =0 {not signed in} one {# person} other {# people}}",
       "times": "{count}×",
       "columns": {

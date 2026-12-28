@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { fetchJson } from "@/lib/api/fetch-json";
-import type { ClientError } from "@/lib/client-errors";
+import type { ClientError, ClientErrors } from "@/lib/client-errors";
 import { cn } from "@/lib/utils";
 import { TabEmpty, TabError, TabLoading } from "./tab-state";
 import { useWhen } from "./use-when";
@@ -32,29 +32,33 @@ function Errors() {
   const t = useTranslations("operations.errors");
   const query = useQuery({
     queryKey: ["admin-client-errors"],
-    queryFn: () => fetchJson<{ errors: ClientError[] }>("/api/admin/client-errors"),
+    queryFn: () => fetchJson<ClientErrors>("/api/admin/client-errors"),
   });
 
   if (query.isPending) return <TabLoading />;
   if (query.isError) return <TabError onRetry={() => query.refetch()} isRetrying={query.isFetching} />;
-  if (query.data.errors.length === 0) return <TabEmpty text={t("empty")} />;
+  const { errors, hasMore } = query.data;
+  if (errors.length === 0) return <TabEmpty text={t("empty")} />;
 
   return (
-    <div className="rounded-xl border">
-      {/* For the eye: the rows are buttons, and each value says itself what it is. */}
-      <div aria-hidden className="hidden gap-3 border-b px-4 py-3 text-sm font-medium text-muted-foreground sm:flex">
-        <span className="flex-1">{t("columns.what")}</span>
-        <span className="w-32">{t("columns.people")}</span>
-        <span className="w-16 text-right">{t("columns.times")}</span>
-        <span className="w-28 pl-3">{t("columns.last")}</span>
-        <span className="w-4" />
+    <>
+      {hasMore && <p className="text-muted-foreground">{t("newestOnly", { count: errors.length })}</p>}
+      <div className="rounded-xl border">
+        {/* For the eye: the rows are buttons, and each value says itself what it is. */}
+        <div aria-hidden className="hidden gap-3 border-b px-4 py-3 text-sm font-medium text-muted-foreground sm:flex">
+          <span className="flex-1">{t("columns.what")}</span>
+          <span className="w-32">{t("columns.people")}</span>
+          <span className="w-16 text-right">{t("columns.times")}</span>
+          <span className="w-28 pl-3">{t("columns.last")}</span>
+          <span className="w-4" />
+        </div>
+        <ul className="divide-y">
+          {errors.map((error) => (
+            <ErrorRow key={`${error.digest} ${error.message}`} error={error} />
+          ))}
+        </ul>
       </div>
-      <ul className="divide-y">
-        {query.data.errors.map((error) => (
-          <ErrorRow key={`${error.digest} ${error.message}`} error={error} />
-        ))}
-      </ul>
-    </div>
+    </>
   );
 }
 

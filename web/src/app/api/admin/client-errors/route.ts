@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     await requireAdminCapability({ message: "Admin access required" });
-    return NextResponse.json({ errors: await getClientErrors() });
+    return NextResponse.json(await getClientErrors());
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });
