@@ -29,12 +29,21 @@ const event = (suffix = "") => async () => {
   const { rows } = await pool.query("SELECT id FROM catalog_event WHERE title = $1", [TEST_EVENTS[0].title]);
   return `${URLS.event(rows[0].id)}${suffix}`;
 };
-/** An audit page, after an entry about a recording, whose long id has to fit. */
-const audit = (detail: boolean) => async (page: Page) => {
+/** One entry of the history, about a recording, whose long id has to fit. */
+const historyEntry = async (page: Page) => {
   await page.goto(URLS.recording(FIRST_RECORDING.hash));
   await waitForPageReady(page);
   const { rows } = await pool.query("SELECT id FROM audit_log WHERE resource_id = $1 LIMIT 1", [FIRST_RECORDING.hash]);
-  return detail ? `/admin/audit/${rows[0].id}` : "/admin/audit";
+  return `/admin/audit/${rows[0].id}`;
+};
+
+/** The errors, with one from a browser whose long address and stack have to fit. */
+const clientErrors = async (page: Page) => {
+  const url = `${URLS.recording(FIRST_RECORDING.hash)}/correction`;
+  await page.request.post("/api/csp-report/client-error", {
+    data: { message: `Layout check failed at ${url}`, stack: `at ${url}`, url },
+  });
+  return "/admin/operations?tab=errors";
 };
 
 /** A started transcript check, seen by somebody whose presence no other test looks for. */
@@ -50,16 +59,17 @@ const PAGES: Record<string, Visit[] | string> = {
   "(app)": "redirects",
   "(app)/[...notFound]": [{ to: "/no-such-page" }],
   "(app)/admin": [{ to: "/admin" }, { to: "/admin", as: "curator" }],
-  "(app)/admin/audit": [{ to: audit(false) }],
-  "(app)/admin/audit/[id]": [{ to: audit(true) }],
+  "(app)/admin/audit/[id]": [{ to: historyEntry }],
   "(app)/admin/catalog": [{ to: "/admin/catalog" }, { to: "/admin/catalog", as: "host" }],
-  "(app)/admin/client-errors": [{ to: "/admin/client-errors" }],
   "(app)/admin/corrections": [{ to: "/admin/corrections" }],
   "(app)/admin/ingest": [{ to: "/admin/ingest" }, { to: "/admin/ingest", as: "curator" }],
   "(app)/admin/lookups": [{ to: "/admin/lookups" }],
-  "(app)/admin/mcp": [{ to: "/admin/mcp" }],
+  "(app)/admin/operations": [
+    { to: "/admin/operations" },
+    { to: clientErrors },
+    { to: "/admin/operations?tab=ai" },
+  ],
   "(app)/admin/people": [{ to: "/admin/people" }, { to: "/admin/people", as: "host" }],
-  "(app)/admin/web-updates": [{ to: "/admin/web-updates" }],
   "(app)/auth/blocked": [{ to: "/auth/blocked", as: "blocked" }],
   "(app)/auth/complete": "passes on to the next page",
   "(app)/auth/mcp-consent": "MCP is off in the test stack",

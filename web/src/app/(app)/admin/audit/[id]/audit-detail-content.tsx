@@ -30,7 +30,7 @@ import {
   formatDomainLabel,
   getActionBadgeVariant,
   getOutcomeBadgeVariant,
-} from "../utils";
+} from "./audit-detail-labels";
 import {
   AudioStreamRangeInfo,
   AuditGrantDetailsSummary,
@@ -78,7 +78,7 @@ export default function AuditDetailContent() {
     return (
       <div className="space-y-4">
         <Link
-          href="/admin/audit"
+          href="/admin/operations"
           className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
         >
           <ArrowLeft className="h-4 w-4" />
@@ -90,7 +90,7 @@ export default function AuditDetailContent() {
               {error?.message || t("detail.notFound")}
             </p>
             <Button variant="outline" className="mt-4" asChild>
-              <Link href="/admin/audit">{t("detail.returnToList")}</Link>
+              <Link href="/admin/operations">{t("detail.returnToList")}</Link>
             </Button>
           </CardContent>
         </Card>
@@ -116,7 +116,7 @@ export default function AuditDetailContent() {
   return (
     <div className="space-y-6 wrap-break-word">
       <Link
-        href="/admin/audit"
+        href="/admin/operations"
         className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
       >
         <ArrowLeft className="h-4 w-4" />

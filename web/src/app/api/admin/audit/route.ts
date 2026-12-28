@@ -1,162 +1,41 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/db";
 import { AuthError } from "@/lib/auth/permissions";
 import { AuditAction } from "@/generated/prisma/enums";
-import type { Prisma } from "@/generated/prisma/client";
 import { handlePrismaError } from "@/lib/api";
 import { requireAdminCapability } from "@/lib/access/require-admin";
-import { mapAuditLogToListItem } from "@/lib/audit/model";
+import { getHistory } from "@/lib/audit/history";
 
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/admin/audit - Query audit logs
+ * GET /api/admin/audit - The history of changes, newest first
  *
  * Query params:
- * - userId: Filter by user ID
- * - action: Filter by action type (comma-separated for multiple)
- * - resource: Filter by resource type
+ * - action: Only these actions (comma-separated)
+ * - all: "1" adds signing in and reading to the changes
+ * - q: Part of a person's name or e-mail address, or of an event's place and date
  * - from: Start date (ISO format)
- * - to: End date (ISO format)
- * - page: Page number (default: 1)
- * - limit: Items per page (default: 50, max: 100)
- *
- * Admins can see all logs and filter by user.
+ * - before: ID of the last entry already shown
+ * - limit: Number of entries (default: 50, max: 200)
  */
 export async function GET(request: NextRequest) {
   try {
     await requireAdminCapability({ message: "Admin access required" });
 
     const { searchParams } = new URL(request.url);
-    const filterUserId = searchParams.get("userId");
-    const actionFilter = searchParams.get("action");
-    const resourceFilter = searchParams.get("resource");
-    const domainFilter = searchParams.get("domain");
-    const subjectTypeFilter = searchParams.get("subjectType");
-    const outcomeFilter = searchParams.get("outcome");
-    const fromDate = searchParams.get("from");
-    const toDate = searchParams.get("to");
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-    const limit = Math.min(200, Math.max(1, parseInt(searchParams.get("limit") || "50", 10)));
-    // Support offset-based pagination for load-more pattern
-    const offset = searchParams.has("offset")
-      ? Math.max(0, parseInt(searchParams.get("offset") || "0", 10))
-      : null;
-
-    // Build where clause
-    const where: Prisma.AuditLogWhereInput = {};
-
-    // Filter by user if specified
-    if (filterUserId) {
-      where.userId = filterUserId;
-    }
-
-    // Action filter
-    if (actionFilter) {
-      const actions = actionFilter.split(",").filter((a): a is AuditAction =>
-        Object.values(AuditAction).includes(a as AuditAction)
-      );
-      if (actions.length === 1) {
-        where.action = actions[0];
-      } else if (actions.length > 1) {
-        where.action = { in: actions };
-      }
-    }
-
-    // Resource filter
-    if (resourceFilter) {
-      where.resource = resourceFilter;
-    }
-
-    if (domainFilter) {
-      where.domain = domainFilter;
-    }
-
-    if (subjectTypeFilter) {
-      where.subjectType = subjectTypeFilter;
-    }
-
-    if (outcomeFilter) {
-      where.outcome = outcomeFilter;
-    }
-
-    // Date range filter
-    if (fromDate || toDate) {
-      where.createdAt = {};
-      if (fromDate) {
-        where.createdAt.gte = new Date(fromDate);
-      }
-      if (toDate) {
-        where.createdAt.lte = new Date(toDate);
-      }
-    }
-
-    const [total, distinctResources, distinctDomains, distinctSubjectTypes, distinctOutcomes, logs] = await Promise.all([
-      prisma.auditLog.count({ where }),
-      prisma.auditLog.findMany({
-        select: { resource: true },
-        distinct: ["resource"],
-        orderBy: { resource: "asc" },
-      }),
-      prisma.auditLog.findMany({
-        select: { domain: true },
-        distinct: ["domain"],
-        orderBy: { domain: "asc" },
-      }),
-      prisma.auditLog.findMany({
-        select: { subjectType: true },
-        distinct: ["subjectType"],
-        orderBy: { subjectType: "asc" },
-      }),
-      prisma.auditLog.findMany({
-        select: { outcome: true },
-        distinct: ["outcome"],
-        orderBy: { outcome: "asc" },
-      }),
-      prisma.auditLog.findMany({
-        where,
-        include: {
-          user: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-              image: true,
-            },
-          },
-        },
-        orderBy: { createdAt: "desc" },
-        skip: offset !== null ? offset : (page - 1) * limit,
-        take: limit,
-      }),
-    ]);
-
-    const resources = distinctResources.map((r) => r.resource);
-    const domains = distinctDomains
-      .map((entry) => entry.domain)
-      .filter((value): value is string => typeof value === "string" && value.length > 0);
-    const subjectTypes = distinctSubjectTypes
-      .map((entry) => entry.subjectType)
-      .filter((value): value is string => typeof value === "string" && value.length > 0);
-    const outcomes = distinctOutcomes
-      .map((entry) => entry.outcome)
-      .filter((value): value is string => typeof value === "string" && value.length > 0);
-
-    return NextResponse.json({
-      logs: logs.map(mapAuditLogToListItem),
-      resources,
-      filters: {
-        domains,
-        subjectTypes,
-        outcomes,
-      },
-      pagination: {
-        page,
-        limit,
-        total,
-        totalPages: Math.ceil(total / limit),
-      },
-    });
+    const from = searchParams.get("from");
+    return NextResponse.json(
+      await getHistory({
+        actions: (searchParams.get("action") ?? "")
+          .split(",")
+          .filter((action): action is AuditAction => Object.hasOwn(AuditAction, action)),
+        all: searchParams.get("all") === "1",
+        search: (searchParams.get("q") ?? "").trim(),
+        from: from ? new Date(from) : null,
+        before: searchParams.get("before"),
+        limit: Math.min(200, Math.max(1, parseInt(searchParams.get("limit") || "50", 10))),
+      })
+    );
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });

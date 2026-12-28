@@ -58,5 +58,5 @@ export const URLS = {
   admin: "/admin",
   /** Where accounts used to be; it leads to the people page. */
   oldAdminUsers: "/admin/users",
-  adminAudit: "/admin/audit",
+  operations: "/admin/operations",
 } as const;

@@ -1,19 +1,16 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { AuthError } from '@/lib/auth/permissions';
 import { handlePrismaError } from '@/lib/api';
 import { requireAdminCapability } from '@/lib/access/require-admin';
-import {
-  getMcpUsageAnalytics,
-  parseMcpUsageRange,
-} from '@/lib/mcp/usage-analytics';
+import { getMcpUsage } from '@/lib/mcp/usage-analytics';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(request: NextRequest) {
+/** GET /api/admin/mcp-usage - Who used the MCP server in the last 30 days */
+export async function GET() {
   try {
     await requireAdminCapability({ message: 'Admin access required' });
-    const range = parseMcpUsageRange(request.nextUrl.searchParams.get('range'));
-    return NextResponse.json(await getMcpUsageAnalytics(range));
+    return NextResponse.json({ usage: await getMcpUsage() });
   } catch (error) {
     if (error instanceof AuthError) {
       return NextResponse.json(

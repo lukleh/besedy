@@ -603,11 +603,8 @@
       "corrections": "Transcript checks",
       "lookups": "Locations, recorders, albums",
       "catalog": "Catalog",
-      "transcriptExport": "Download transcripts",
-      "auditLog": "Audit Log",
-      "mcpUsage": "MCP Usage",
-      "clientErrors": "Client Errors",
-      "webUpdates": "Web Updates"
+      "operations": "Operations",
+      "transcriptExport": "Download transcripts"
     },
     "ingest": {
       "title": "Uploads",
@@ -736,210 +733,18 @@
         "partial": "{done} of {total} recordings queued"
       }
     },
-    "mcp": {
-      "title": "MCP Usage",
-      "description": "Authenticated MCP tool activity by user, OAuth client, tool, and catalog. Search text, transcript content, tokens, and complete arguments are never stored.",
-      "error": "MCP usage analytics could not be loaded.",
-      "empty": "No MCP tool calls were recorded in this period.",
-      "ranges": {
-        "24h": "24h",
-        "7d": "7d",
-        "30d": "30d",
-        "12m": "12m"
-      },
-      "metrics": {
-        "calls": "Tool calls",
-        "users": "Users",
-        "clients": "OAuth clients",
-        "successRate": "Success rate",
-        "averageDuration": "Average duration",
-        "returnedText": "Transcript characters"
-      },
-      "activity": {
-        "title": "Activity over time",
-        "description": "Completed MCP tool calls in the selected period."
-      },
-      "tools": {
-        "title": "Tool usage",
-        "description": "Volume, users, reliability, and latency for each MCP tool."
-      },
-      "users": {
-        "title": "Top users"
-      },
-      "clients": {
-        "title": "OAuth clients"
-      },
-      "catalogs": {
-        "title": "Catalogs"
-      },
-      "recent": {
-        "title": "Recent invocations",
-        "description": "The 50 most recent calls without argument or response content."
-      },
-      "columns": {
-        "time": "Time",
-        "tool": "Tool",
-        "calls": "Calls",
-        "users": "Users",
-        "user": "User",
-        "tools": "Tools",
-        "client": "Client",
-        "catalog": "Catalog",
-        "outcome": "Outcome",
-        "duration": "Duration",
-        "success": "Success",
-        "average": "Average",
-        "lastUsed": "Last used"
-      }
-    },
-    "webUpdates": {
-      "title": "Web client updates",
-      "description": "Last-observed client versions and update lifecycle activity for the selected period.",
-      "deployedVersion": "Deployed version",
-      "trendTitle": "Daily version adoption",
-      "trendDescription": "Distinct users observed per day, by the version they were last seen on.",
-      "trendRangeHint": "Select 7 days or 30 days to see the daily trend.",
-      "trendEmpty": "No telemetry was recorded in this window yet.",
-      "distributionTitle": "Version distribution",
-      "deployedAtHint": "When this version actually went live, recorded at deploy time. A dash means it predates that record or was never deployed through the standard process.",
-      "usersTitle": "Latest observation per user",
-      "lifecycleTitle": "Update lifecycle",
-      "recentTitle": "Recent update events",
-      "anonymous": "Anonymous",
-      "unknownVersion": "Unknown version",
-      "empty": "No update events have been received yet.",
-      "emptyUsers": "No identified users were observed in this period.",
-      "ranges": {
-        "24h": "24 hours",
-        "7d": "7 days",
-        "30d": "30 days"
-      },
-      "status": {
-        "current": "Current",
-        "other": "Other",
-        "unknown": "Unknown"
-      },
-      "metrics": {
-        "observedUsers": "Observed users",
-        "currentUsers": "Current version",
-        "otherUsers": "Other versions",
-        "unknownUsers": "Unknown version",
-        "starts": "Client starts",
-        "detected": "Updates detected",
-        "completed": "Updates completed",
-        "delayed": "Slow activations",
-        "blocked": "Blocked attempts",
-        "probeFailed": "Reachability failures"
-      },
-      "table": {
-        "time": "Time",
-        "event": "Event",
-        "version": "Version",
-        "transition": "Client → target",
-        "status": "Status",
-        "users": "Observed users",
-        "starts": "Starts",
-        "browser": "Browser",
-        "lastSeen": "Last observed",
-        "deployedAt": "Deployed",
-        "user": "User",
-        "context": "Context"
-      },
-      "events": {
-        "client_seen": "Client seen",
-        "update_detected": "Update detected",
-        "worker_ready": "Worker ready",
-        "update_dismissed": "Update dismissed",
-        "apply_requested": "Apply requested",
-        "apply_blocked": "Apply blocked",
-        "version_probe_failed": "Reachability failed",
-        "activation_started": "Activation started",
-        "activation_delayed": "Activation delayed",
-        "activation_complete": "Activation complete",
-        "reload_fallback": "Reload fallback",
-        "registration_failed": "Registration failed"
-      }
-    },
     "userDetail": {
       "memberSince": "Member since:",
       "lastLogin": "Last login:",
       "catalogAccess": "Catalog Access"
     },
     "audit": {
-      "title": "Audit Log",
-      "description": "View security and activity events",
-      "descriptionCanonical": "Investigate canonical audit events with actor, target, scope, and outcome captured in a stable contract. Older pre-cutover rows are omitted from the admin audit UI.",
-      "workspaceBadge": "Canonical audit workspace",
-      "refresh": "Refresh",
-      "filters": {
-        "label": "Filters:",
-        "labelCanonical": "Investigation filters",
-        "action": "Action",
-        "allActions": "All actions",
-        "user": "User",
-        "allUsers": "All users",
-        "resource": "Resource",
-        "allResources": "All resources",
-        "domain": "Domain",
-        "allDomains": "All domains",
-        "targetType": "Target type",
-        "allTargetTypes": "All target types",
-        "outcome": "Outcome",
-        "allOutcomes": "All outcomes",
-        "from": "From",
-        "to": "To",
-        "clear": "Clear"
-      },
-      "table": {
-        "timestamp": "Timestamp",
-        "user": "User",
-        "action": "Action",
-        "resource": "Resource",
-        "resourceId": "Resource ID",
-        "ip": "IP",
-        "browser": "Browser"
-      },
-      "loading": "Loading...",
-      "noLogs": "No audit logs found",
       "system": "System",
-      "groupedEntries": "{count} entries",
-      "expandAll": "Expand all",
-      "collapseAll": "Collapse all",
-      "expandGroup": "Expand timeline",
-      "collapseGroup": "Hide timeline",
-      "viewEvent": "Open detail",
-      "noCanonicalLogsTitle": "No canonical audit rows yet",
-      "noCanonicalLogsDescription": "New events will appear here after the canonical audit contract is written.",
-      "showDetails": "Show details",
-      "hideDetails": "Hide details",
-      "cards": {
-        "actor": "Actor",
-        "target": "Target",
-        "scope": "Scope",
-        "resourceId": "Resource ID",
-        "none": "No catalog scope"
-      },
-      "progress": {
-        "loading": "Loading audit logs...",
-        "loadingMore": "Loading more entries...",
-        "batch": "Batch {count} fetched",
-        "entries": "Entries loaded",
-        "groups": "Groups formed"
-      },
-      "pagination": {
-        "showing": "Showing {count} of {total} entries",
-        "loaded": "Showing {count} of {total} entries",
-        "groups": "{count} groups",
-        "loadMore": "Load more",
-        "page": "Page {page} of {totalPages}",
-        "previous": "Previous",
-        "next": "Next"
-      },
       "detail": {
         "title": "Audit Log Entry",
-        "backToList": "Back to audit log",
-        "returnToList": "Return to audit log",
-        "notFound": "Audit log entry not found",
+        "backToList": "Back to the history of changes",
+        "returnToList": "Back to the history of changes",
+        "notFound": "This entry is not in the history",
         "performedBy": "Performed by",
         "resource": "Resource",
         "resourceId": "Resource ID",
@@ -980,52 +785,6 @@
         "totalDuration": "Duration",
         "byteRange": "Byte range",
         "chunkSize": "Chunk size"
-      }
-    },
-    "clientErrors": {
-      "title": "Client Errors",
-      "description": "Browse client-side error reports",
-      "refresh": "Refresh",
-      "filters": {
-        "label": "Filters:",
-        "source": "Source",
-        "sourcePlaceholder": "e.g. error-boundary",
-        "message": "Message",
-        "messagePlaceholder": "Search message text",
-        "digest": "Digest",
-        "digestPlaceholder": "Digest (optional)",
-        "from": "From",
-        "to": "To",
-        "clear": "Clear"
-      },
-      "table": {
-        "timestamp": "Timestamp",
-        "message": "Message",
-        "source": "Source",
-        "url": "URL",
-        "user": "User",
-        "ip": "IP",
-        "browser": "Browser",
-        "actions": "Actions"
-      },
-      "loading": "Loading...",
-      "noLogs": "No client error reports found",
-      "system": "Anonymous",
-      "view": "View",
-      "pagination": {
-        "showing": "Showing {count} of {total} entries",
-        "page": "Page {page} of {totalPages}",
-        "previous": "Previous",
-        "next": "Next"
-      },
-      "details": {
-        "title": "Client Error Details",
-        "source": "Source",
-        "url": "URL",
-        "digest": "Digest",
-        "user": "User",
-        "stack": "Stack",
-        "context": "Context"
       }
     }
   },
@@ -1620,6 +1379,137 @@
       "duplicates": "Duplicates CSV",
       "SUCCESS": "Sync succeeded",
       "ERROR": "Sync failed"
+    }
+  },
+  "operations": {
+    "title": "Operations",
+    "tabs": {
+      "history": "History of changes",
+      "historyShort": "History",
+      "errors": "Errors in the app",
+      "errorsShort": "Errors",
+      "ai": "AI connections",
+      "aiShort": "AI"
+    },
+    "loadError": "This could not be loaded.",
+    "retry": "Try again",
+    "deletedAccount": "Deleted account",
+    "when": {
+      "today": "today",
+      "yesterday": "yesterday"
+    },
+    "version": {
+      "share": "{current, plural, one {# person has} other {# people have}} the current version of the web, out of {seen}",
+      "others": "The others get it the next time they open it."
+    },
+    "history": {
+      "search": "Search for a person or an event",
+      "show": {
+        "label": "What to show",
+        "close": "Close",
+        "changes": "Changes only",
+        "everything": "Sign-ins and reading too",
+        "listening": "Played recordings"
+      },
+      "older": "Show older",
+      "empty": "There is nothing here yet.",
+      "noMatch": "There is nothing like that here.",
+      "system": "System",
+      "anonymous": "Not signed in",
+      "refused": "Refused sign-in",
+      "notInvited": "This e-mail address had no access",
+      "emailNotVerified": "The e-mail address was not verified",
+      "covers": "uploaded {count} event covers",
+      "range": "{from} to {to}",
+      "failed": "failed",
+      "actions": {
+        "accessRestored": "restored access",
+        "roleChanged": "changed a role",
+        "recordingPublished": "published a recording",
+        "recordingHidden": "hid a recording",
+        "LOGIN": "signed in",
+        "LOGOUT": "signed out",
+        "LOGIN_FAILED": "refused sign-in",
+        "PORTAL_ADMISSION_CREATED": "invited a person",
+        "PORTAL_ADMISSION_UPDATED": "changed an invitation",
+        "PORTAL_ADMISSION_CLAIMED": "signed in for the first time",
+        "PORTAL_ADMISSION_REVOKED": "cancelled an invitation",
+        "PORTAL_ADMISSION_RESET": "renewed an invitation",
+        "PENDING_CATALOG_GRANT_CREATED": "added a person",
+        "PENDING_CATALOG_GRANT_UPDATED": "changed access",
+        "PENDING_CATALOG_GRANT_REVOKED": "cancelled an invitation",
+        "PENDING_CATALOG_GRANT_CONSUMED": "received access",
+        "USER_ADDED": "created an account",
+        "USER_ACTIVATED": "activated an account",
+        "USER_BLOCKED": "blocked an account",
+        "USER_UNBLOCKED": "unblocked an account",
+        "USER_DELETED": "deleted an account",
+        "ADMIN_ROLE_GRANTED": "gave the administrator role",
+        "ADMIN_ROLE_REVOKED": "removed the administrator role",
+        "CATALOG_ACCESS_GRANTED": "added a person",
+        "CATALOG_ACCESS_UPDATED": "changed access",
+        "CATALOG_ACCESS_REVOKED": "removed access",
+        "CATALOG_CREATED": "created a catalog",
+        "CATALOG_UPDATED": "changed the catalog",
+        "CATALOG_DEACTIVATED": "turned a catalog off",
+        "CATALOG_VIEWED": "opened the catalog",
+        "AUDIO_STREAMED": "played a recording",
+        "AUDIO_DOWNLOADED": "downloaded a recording",
+        "TRANSCRIPT_VIEWED": "opened a transcript",
+        "TRANSCRIPT_DOWNLOADED": "downloaded a transcript",
+        "METADATA_UPDATED": "changed recording details",
+        "METADATA_VERIFIED": "changed whether a recording is verified",
+        "METADATA_DELETED": "deleted recording details",
+        "EVENT_ARTWORK_CREATED": "uploaded an event cover",
+        "EVENT_ARTWORK_DELETED": "deleted an event cover",
+        "EVENT_ARTWORK_PUBLISHED": "published an event cover",
+        "EVENT_ARTWORK_UNPUBLISHED": "hid an event cover",
+        "TRANSCRIPT_CORRECTION_STARTED": "started a transcript check",
+        "TRANSCRIPT_CORRECTION_ARCHIVED": "cancelled a transcript check",
+        "TRANSCRIPT_GUIDE_UPDATED": "changed the check rules",
+        "TRANSCRIPT_PUBLISHED": "published a transcript",
+        "TRANSCRIPT_UNPUBLISHED": "unpublished a transcript",
+        "TRANSCRIPT_ORIGINAL_DOWNLOADED": "downloaded an original transcript",
+        "RECORDING_INGEST_REQUESTED": "uploaded a recording",
+        "RECORDING_INGEST_REMOVED": "removed an uploaded recording",
+        "ACCESS_DENIED": "was denied access",
+        "SUPERADMIN_ACCESS": "used superadmin rights"
+      }
+    },
+    "errors": {
+      "description": "The same errors are together. The last 30 days.",
+      "empty": "Nothing went wrong in the last 30 days.",
+      "newestOnly": "Showing the {count} errors seen most recently.",
+      "people": "{count, plural, =0 {not signed in} one {# person} other {# people}}",
+      "times": "{count}×",
+      "columns": {
+        "what": "What happened",
+        "people": "Who",
+        "times": "Times",
+        "last": "Last time"
+      },
+      "version": "version from {date}",
+      "where": "Address: {path}",
+      "noStack": "The browser sent no details.",
+      "pages": {
+        "event": "Event",
+        "recording": "Recording",
+        "catalog": "Catalog",
+        "sprava": "Admin",
+        "signIn": "Sign-in"
+      }
+    },
+    "ai": {
+      "description": "Who asks about transcripts from their AI assistant. The last 30 days. The questions themselves are not stored.",
+      "empty": "Nobody asked in the last 30 days.",
+      "who": "Who",
+      "client": "From",
+      "calls": "Questions",
+      "errors": "Errors",
+      "last": "Last used",
+      "unknownClient": "Unknown app",
+      "callsCount": "{count}×",
+      "errorsCount": "{count, plural, =0 {No errors} one {# error} other {# errors}}"
     }
   },
   "overview": {

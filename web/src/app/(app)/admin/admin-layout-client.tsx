@@ -11,13 +11,10 @@ import {
   Menu,
   X,
   ChevronRight,
-  ScrollText,
+  Activity,
   GitCommit,
-  AlertTriangle,
   Library,
   MapPin,
-  RefreshCw,
-  Bot,
   Upload,
   ClipboardCheck,
   type LucideIcon,
@@ -43,10 +40,7 @@ const PAGE_ICONS: Record<SpravaPageId, LucideIcon> = {
   corrections: ClipboardCheck,
   lookups: MapPin,
   catalog: Library,
-  audit: ScrollText,
-  mcp: Bot,
-  clientErrors: AlertTriangle,
-  webUpdates: RefreshCw,
+  operations: Activity,
 };
 
 function VersionDisplay() {
@@ -84,13 +78,16 @@ function Sidebar({ pageIds, onNavigate }: { pageIds: SpravaPageId[]; onNavigate:
         const isActive =
           item.href === "/admin"
             ? pathname === "/admin"
-            : pathname.startsWith(item.href);
+            : pathname.startsWith(item.href) ||
+              // One entry of the history belongs there too.
+              (item.id === "operations" && pathname.startsWith("/admin/audit/"));
 
         return (
           <Link
             key={item.href}
             href={item.href}
             onClick={onNavigate}
+            aria-current={isActive ? "page" : undefined}
             className={cn(
               "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
               isActive
@@ -114,6 +111,8 @@ function Breadcrumb({ pageIds }: { pageIds: SpravaPageId[] }) {
 
   const getTitle = (segment: string): string => {
     if (segment === "admin") return t("title");
+    // One entry of the history keeps its own address below /admin/audit.
+    if (segment === "audit") return t("nav.operations");
     const page = SPRAVA_PAGES.find(({ href }) => href === `/admin/${segment}`);
     return page ? t(page.titleKey) : segment;
   };

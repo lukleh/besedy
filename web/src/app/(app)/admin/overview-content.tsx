@@ -170,7 +170,7 @@ function TodoList({ catalogId, viewer, todo }: { catalogId: string; viewer: View
             icon={AlertTriangle}
             title={t("appErrors", { count: item.people })}
             detail={`${item.message} · ${when(item.at)}`}
-            action={link("/admin/client-errors", t("openErrors"))}
+            action={link("/admin/operations?tab=errors", t("openErrors"))}
           />
         );
     }

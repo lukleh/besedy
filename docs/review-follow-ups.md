@@ -249,15 +249,9 @@ rest are small and best fixed when the next change touches the same code.
 
 ### Audit log
 
-- **It is undecided whether every administrator should read the whole audit log.** The code allows it; the documentation once said that only superadmins may. The owner decides. (`web/src/app/api/admin/audit/route.ts`)
-
-- **[medium]** **The audit log's "To" date leaves out the whole selected day.** The end date is read as midnight at the start of that day. With the same day in both fields the list is always empty, and with any longer range the last day is missing without notice. An administrator checking one day is told that nothing happened. Use the end-of-day handling that the client errors page already has. (`web/src/app/api/admin/audit/route.ts`, `web/src/app/api/admin/client-errors/route.ts`)
-
-- **[medium]** **The audit log is hard to read, and its list shows UTC times without saying so.** The list uses UTC while the detail page uses local time, so the same entry has two different times. A long recording hash runs across the neighbouring boxes and makes them unreadable. Action names and results stay in English, and the introduction uses internal terms such as "kanonické auditní události". Show local time in the list and break or shorten long values first; the wording can follow. (`web/src/app/(app)/admin/audit/components/audit-timeline-group.tsx`, `web/src/app/(app)/admin/audit/utils.ts`, `web/messages/cs.json`)
+- **The details of one history entry are still partly in English.** The list on the Operations page is in the reader's language, but the page an entry opens shows the English sentence saved with it, and English names of the action, the result and the boxes "Actor" and "Target". Use the names of the list there too. (`web/src/app/(app)/admin/audit/[id]/audit-detail-content.tsx`)
 
 - **Releasing, editing and deleting events is not written to the audit log.** The single-recording publish switch is logged, but releasing an event, which also publishes its recordings, is not. An event keeps only its last editor, a deleted event leaves no record, and changes to places, recorders and albums are not logged either. Log release changes and event deletion with the existing catalog action. (`web/src/app/api/catalogs/[id]/events/[eventId]/route.ts`, `web/src/lib/api/crud-factory.ts`)
-
-- **The audit action filter is missing 17 of the recorded actions.** The filter uses a hand-kept list that was not updated when actions were added, for example user deletion, catalog changes and transcript publication. Those entries appear in the unfiltered list, but cannot be selected and look as if they were not recorded. Fill the filter from the generated list of actions and keep the hand-kept one only for badge colours. (`web/src/app/(app)/admin/audit/utils.ts`)
 
 ### Notifications and messages
 

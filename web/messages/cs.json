@@ -603,11 +603,8 @@
       "corrections": "Kontrola přepisů",
       "lookups": "Místa, zvukaři, alba",
       "catalog": "Katalog",
-      "transcriptExport": "Stažení přepisů",
-      "auditLog": "Auditní log",
-      "mcpUsage": "Využití MCP",
-      "clientErrors": "Chyby klienta",
-      "webUpdates": "Aktualizace webu"
+      "operations": "Provoz",
+      "transcriptExport": "Stažení přepisů"
     },
     "ingest": {
       "title": "Nahrávání",
@@ -736,210 +733,18 @@
         "partial": "Zařazeno {done} z {total} nahrávek"
       }
     },
-    "mcp": {
-      "title": "Využití MCP",
-      "description": "Aktivita autentizovaných MCP nástrojů podle uživatele, OAuth klienta, nástroje a katalogu. Vyhledávaný text, obsah přepisů, tokeny ani úplné argumenty se neukládají.",
-      "error": "Statistiky využití MCP se nepodařilo načíst.",
-      "empty": "V tomto období nebyla zaznamenána žádná volání MCP nástrojů.",
-      "ranges": {
-        "24h": "24 h",
-        "7d": "7 dní",
-        "30d": "30 dní",
-        "12m": "12 měsíců"
-      },
-      "metrics": {
-        "calls": "Volání nástrojů",
-        "users": "Uživatelé",
-        "clients": "OAuth klienti",
-        "successRate": "Úspěšnost",
-        "averageDuration": "Průměrná doba",
-        "returnedText": "Znaků přepisu"
-      },
-      "activity": {
-        "title": "Aktivita v čase",
-        "description": "Dokončená volání MCP nástrojů ve zvoleném období."
-      },
-      "tools": {
-        "title": "Využití nástrojů",
-        "description": "Objem, uživatelé, spolehlivost a odezva jednotlivých MCP nástrojů."
-      },
-      "users": {
-        "title": "Nejaktivnější uživatelé"
-      },
-      "clients": {
-        "title": "OAuth klienti"
-      },
-      "catalogs": {
-        "title": "Katalogy"
-      },
-      "recent": {
-        "title": "Poslední volání",
-        "description": "50 nejnovějších volání bez obsahu argumentů nebo odpovědí."
-      },
-      "columns": {
-        "time": "Čas",
-        "tool": "Nástroj",
-        "calls": "Volání",
-        "users": "Uživatelé",
-        "user": "Uživatel",
-        "tools": "Nástroje",
-        "client": "Klient",
-        "catalog": "Katalog",
-        "outcome": "Výsledek",
-        "duration": "Doba",
-        "success": "Úspěšnost",
-        "average": "Průměr",
-        "lastUsed": "Naposledy"
-      }
-    },
-    "webUpdates": {
-      "title": "Aktualizace webového klienta",
-      "description": "Naposledy zaznamenané verze klientů a průběh aktualizací ve vybraném období.",
-      "deployedVersion": "Nasazená verze",
-      "trendTitle": "Denní přechod na nové verze",
-      "trendDescription": "Počet jednotlivých uživatelů za den podle verze, na které byli naposledy zaznamenáni.",
-      "trendRangeHint": "Pro zobrazení denního trendu vyberte 7 nebo 30 dní.",
-      "trendEmpty": "V tomto období zatím nebyla zaznamenána žádná telemetrie.",
-      "distributionTitle": "Rozložení verzí",
-      "deployedAtHint": "Kdy byla tato verze skutečně nasazena, zaznamenáno v okamžiku nasazení. Pomlčka znamená, že nasazení předchází tomuto záznamu nebo neproběhlo standardním procesem.",
-      "usersTitle": "Poslední záznam jednotlivých uživatelů",
-      "lifecycleTitle": "Průběh aktualizací",
-      "recentTitle": "Nedávné události aktualizací",
-      "anonymous": "Anonymní",
-      "unknownVersion": "Neznámá verze",
-      "empty": "Zatím nebyly přijaty žádné události aktualizací.",
-      "emptyUsers": "V tomto období nebyli zaznamenáni žádní identifikovaní uživatelé.",
-      "ranges": {
-        "24h": "24 hodin",
-        "7d": "7 dní",
-        "30d": "30 dní"
-      },
-      "status": {
-        "current": "Aktuální",
-        "other": "Jiná",
-        "unknown": "Neznámá"
-      },
-      "metrics": {
-        "observedUsers": "Zaznamenaní uživatelé",
-        "currentUsers": "Aktuální verze",
-        "otherUsers": "Jiné verze",
-        "unknownUsers": "Neznámá verze",
-        "starts": "Spuštění klienta",
-        "detected": "Zjištěné aktualizace",
-        "completed": "Dokončené aktualizace",
-        "delayed": "Pomalé aktivace",
-        "blocked": "Blokované pokusy",
-        "probeFailed": "Chyby dostupnosti"
-      },
-      "table": {
-        "time": "Čas",
-        "event": "Událost",
-        "version": "Verze",
-        "transition": "Klient → cílová verze",
-        "status": "Stav",
-        "users": "Zaznamenaní uživatelé",
-        "starts": "Spuštění",
-        "browser": "Prohlížeč",
-        "lastSeen": "Naposledy zaznamenáno",
-        "deployedAt": "Nasazeno",
-        "user": "Uživatel",
-        "context": "Kontext"
-      },
-      "events": {
-        "client_seen": "Klient aktivní",
-        "update_detected": "Aktualizace zjištěna",
-        "worker_ready": "Worker připraven",
-        "update_dismissed": "Aktualizace odložena",
-        "apply_requested": "Aktualizace vyžádána",
-        "apply_blocked": "Aktualizace blokována",
-        "version_probe_failed": "Kontrola dostupnosti selhala",
-        "activation_started": "Aktivace zahájena",
-        "activation_delayed": "Aktivace se zpozdila",
-        "activation_complete": "Aktivace dokončena",
-        "reload_fallback": "Náhradní obnovení stránky",
-        "registration_failed": "Registrace selhala"
-      }
-    },
     "userDetail": {
       "memberSince": "Členem od:",
       "lastLogin": "Poslední přihlášení:",
       "catalogAccess": "Přístup ke katalogu"
     },
     "audit": {
-      "title": "Auditní log",
-      "description": "Zobrazení bezpečnostních a aktivitních událostí",
-      "descriptionCanonical": "Prozkoumávejte kanonické auditní události s trvale uloženým aktérem, cílem, rozsahem a výsledkem. Starší pre-cutover řádky jsou z administrátorského auditního UI vynechány.",
-      "workspaceBadge": "Kanonický auditní workspace",
-      "refresh": "Obnovit",
-      "filters": {
-        "label": "Filtry:",
-        "labelCanonical": "Vyšetřovací filtry",
-        "action": "Akce",
-        "allActions": "Všechny akce",
-        "user": "Uživatel",
-        "allUsers": "Všichni uživatelé",
-        "resource": "Zdroj",
-        "allResources": "Všechny zdroje",
-        "domain": "Doména",
-        "allDomains": "Všechny domény",
-        "targetType": "Typ cíle",
-        "allTargetTypes": "Všechny typy cílů",
-        "outcome": "Výsledek",
-        "allOutcomes": "Všechny výsledky",
-        "from": "Od",
-        "to": "Do",
-        "clear": "Vymazat"
-      },
-      "table": {
-        "timestamp": "Čas",
-        "user": "Uživatel",
-        "action": "Akce",
-        "resource": "Zdroj",
-        "resourceId": "ID zdroje",
-        "ip": "IP",
-        "browser": "Prohlížeč"
-      },
-      "loading": "Načítání...",
-      "noLogs": "Žádné záznamy v auditním logu",
       "system": "Systém",
-      "groupedEntries": "{count} záznamů",
-      "expandAll": "Rozbalit vše",
-      "collapseAll": "Sbalit vše",
-      "expandGroup": "Rozbalit timeline",
-      "collapseGroup": "Skrýt timeline",
-      "viewEvent": "Otevřít detail",
-      "noCanonicalLogsTitle": "Zatím žádné kanonické auditní řádky",
-      "noCanonicalLogsDescription": "Nové události se zde objeví po zápisu přes kanonický auditní kontrakt.",
-      "showDetails": "Zobrazit detaily",
-      "hideDetails": "Skrýt detaily",
-      "cards": {
-        "actor": "Aktér",
-        "target": "Cíl",
-        "scope": "Rozsah",
-        "resourceId": "ID zdroje",
-        "none": "Bez katalogového rozsahu"
-      },
-      "progress": {
-        "loading": "Načítání auditního logu...",
-        "loadingMore": "Načítání dalších záznamů...",
-        "batch": "Načteno {count} dávek",
-        "entries": "Načtených záznamů",
-        "groups": "Vytvořených skupin"
-      },
-      "pagination": {
-        "showing": "Zobrazeno {count} z {total} záznamů",
-        "loaded": "Zobrazeno {count} z {total} záznamů",
-        "groups": "{count} skupin",
-        "loadMore": "Načíst více",
-        "page": "Strana {page} z {totalPages}",
-        "previous": "Předchozí",
-        "next": "Další"
-      },
       "detail": {
         "title": "Záznam auditního logu",
-        "backToList": "Zpět na auditní log",
-        "returnToList": "Vrátit se na auditní log",
-        "notFound": "Záznam auditního logu nenalezen",
+        "backToList": "Zpět na historii změn",
+        "returnToList": "Zpět na historii změn",
+        "notFound": "Tento záznam v historii není",
         "performedBy": "Provedl",
         "resource": "Zdroj",
         "resourceId": "ID zdroje",
@@ -980,52 +785,6 @@
         "totalDuration": "Délka",
         "byteRange": "Rozsah bajtů",
         "chunkSize": "Velikost bloku"
-      }
-    },
-    "clientErrors": {
-      "title": "Chyby klienta",
-      "description": "Prohlížení chyb z prohlížeče",
-      "refresh": "Obnovit",
-      "filters": {
-        "label": "Filtry:",
-        "source": "Zdroj",
-        "sourcePlaceholder": "např. error-boundary",
-        "message": "Zpráva",
-        "messagePlaceholder": "Hledat v textu zprávy",
-        "digest": "Digest",
-        "digestPlaceholder": "Digest (volitelné)",
-        "from": "Od",
-        "to": "Do",
-        "clear": "Vymazat"
-      },
-      "table": {
-        "timestamp": "Čas",
-        "message": "Zpráva",
-        "source": "Zdroj",
-        "url": "URL",
-        "user": "Uživatel",
-        "ip": "IP",
-        "browser": "Prohlížeč",
-        "actions": "Akce"
-      },
-      "loading": "Načítání...",
-      "noLogs": "Žádná hlášení chyb klienta",
-      "system": "Anonymní",
-      "view": "Detail",
-      "pagination": {
-        "showing": "Zobrazeno {count} z {total} záznamů",
-        "page": "Strana {page} z {totalPages}",
-        "previous": "Předchozí",
-        "next": "Další"
-      },
-      "details": {
-        "title": "Detail chyby klienta",
-        "source": "Zdroj",
-        "url": "URL",
-        "digest": "Digest",
-        "user": "Uživatel",
-        "stack": "Zásobník volání",
-        "context": "Kontext"
       }
     }
   },
@@ -1620,6 +1379,137 @@
       "duplicates": "CSV duplikátů",
       "SUCCESS": "Synchronizováno",
       "ERROR": "Synchronizace selhala"
+    }
+  },
+  "operations": {
+    "title": "Provoz",
+    "tabs": {
+      "history": "Historie změn",
+      "historyShort": "Historie",
+      "errors": "Chyby v aplikaci",
+      "errorsShort": "Chyby",
+      "ai": "Připojení AI",
+      "aiShort": "AI"
+    },
+    "loadError": "Nepodařilo se to načíst.",
+    "retry": "Zkusit znovu",
+    "deletedAccount": "Smazaný účet",
+    "when": {
+      "today": "dnes",
+      "yesterday": "včera"
+    },
+    "version": {
+      "share": "Aktuální verzi webu {current, plural, one {má # člověk} few {mají # lidé} other {má # lidí}} z celkem {seen}",
+      "others": "Ostatní ji dostanou při příštím otevření."
+    },
+    "history": {
+      "search": "Hledat člověka nebo událost",
+      "show": {
+        "label": "Co ukázat",
+        "close": "Zavřít",
+        "changes": "Jen změny",
+        "everything": "I přihlášení a čtení",
+        "listening": "Přehrávání nahrávek"
+      },
+      "older": "Zobrazit starší",
+      "empty": "Zatím tu nic není.",
+      "noMatch": "Nic takového tu není.",
+      "system": "Systém",
+      "anonymous": "Bez přihlášení",
+      "refused": "Odmítnuté přihlášení",
+      "notInvited": "Tento e-mail neměl přístup",
+      "emailNotVerified": "E-mail nebyl ověřený",
+      "covers": "nahrání {count} obálek událostí",
+      "range": "{from} až {to}",
+      "failed": "nepodařilo se",
+      "actions": {
+        "accessRestored": "vrácení přístupu",
+        "roleChanged": "změna role",
+        "recordingPublished": "publikování nahrávky",
+        "recordingHidden": "skrytí nahrávky",
+        "LOGIN": "přihlášení",
+        "LOGOUT": "odhlášení",
+        "LOGIN_FAILED": "odmítnuté přihlášení",
+        "PORTAL_ADMISSION_CREATED": "pozvání člověka",
+        "PORTAL_ADMISSION_UPDATED": "úprava pozvánky",
+        "PORTAL_ADMISSION_CLAIMED": "první přihlášení",
+        "PORTAL_ADMISSION_REVOKED": "zrušení pozvánky",
+        "PORTAL_ADMISSION_RESET": "obnovení pozvánky",
+        "PENDING_CATALOG_GRANT_CREATED": "přidání člověka",
+        "PENDING_CATALOG_GRANT_UPDATED": "úprava přístupu",
+        "PENDING_CATALOG_GRANT_REVOKED": "zrušení pozvánky",
+        "PENDING_CATALOG_GRANT_CONSUMED": "převzetí přístupu",
+        "USER_ADDED": "vytvoření účtu",
+        "USER_ACTIVATED": "aktivace účtu",
+        "USER_BLOCKED": "zablokování účtu",
+        "USER_UNBLOCKED": "odblokování účtu",
+        "USER_DELETED": "smazání účtu",
+        "ADMIN_ROLE_GRANTED": "udělení role správce Besed",
+        "ADMIN_ROLE_REVOKED": "odebrání role správce Besed",
+        "CATALOG_ACCESS_GRANTED": "přidání člověka",
+        "CATALOG_ACCESS_UPDATED": "úprava přístupu",
+        "CATALOG_ACCESS_REVOKED": "odebrání přístupu",
+        "CATALOG_CREATED": "vytvoření katalogu",
+        "CATALOG_UPDATED": "úprava katalogu",
+        "CATALOG_DEACTIVATED": "vypnutí katalogu",
+        "CATALOG_VIEWED": "otevření katalogu",
+        "AUDIO_STREAMED": "přehrávání nahrávky",
+        "AUDIO_DOWNLOADED": "stažení nahrávky",
+        "TRANSCRIPT_VIEWED": "otevření přepisu",
+        "TRANSCRIPT_DOWNLOADED": "stažení přepisu",
+        "METADATA_UPDATED": "úprava údajů nahrávky",
+        "METADATA_VERIFIED": "změna ověření nahrávky",
+        "METADATA_DELETED": "smazání údajů nahrávky",
+        "EVENT_ARTWORK_CREATED": "nahrání obálky události",
+        "EVENT_ARTWORK_DELETED": "smazání obálky události",
+        "EVENT_ARTWORK_PUBLISHED": "zveřejnění obálky události",
+        "EVENT_ARTWORK_UNPUBLISHED": "skrytí obálky události",
+        "TRANSCRIPT_CORRECTION_STARTED": "začátek kontroly přepisu",
+        "TRANSCRIPT_CORRECTION_ARCHIVED": "zrušení kontroly přepisu",
+        "TRANSCRIPT_GUIDE_UPDATED": "úprava pravidel kontroly",
+        "TRANSCRIPT_PUBLISHED": "zveřejnění přepisu",
+        "TRANSCRIPT_UNPUBLISHED": "zrušení zveřejnění přepisu",
+        "TRANSCRIPT_ORIGINAL_DOWNLOADED": "stažení původního přepisu",
+        "RECORDING_INGEST_REQUESTED": "nahrání záznamu",
+        "RECORDING_INGEST_REMOVED": "odebrání nahraného záznamu",
+        "ACCESS_DENIED": "odepřený přístup",
+        "SUPERADMIN_ACCESS": "použití práv hlavního správce"
+      }
+    },
+    "errors": {
+      "description": "Stejné chyby jsou pohromadě. Posledních 30 dní.",
+      "empty": "Za posledních 30 dní se nic nepokazilo.",
+      "newestOnly": "Zobrazeno je {count} naposledy viděných chyb.",
+      "people": "{count, plural, =0 {bez přihlášení} one {# člověk} few {# lidé} other {# lidí}}",
+      "times": "{count}×",
+      "columns": {
+        "what": "Co se stalo",
+        "people": "Koho se týká",
+        "times": "Kolikrát",
+        "last": "Naposledy"
+      },
+      "version": "verze z {date}",
+      "where": "Adresa: {path}",
+      "noStack": "Podrobnosti prohlížeč neposlal.",
+      "pages": {
+        "event": "Událost",
+        "recording": "Nahrávka",
+        "catalog": "Katalog",
+        "sprava": "Správa",
+        "signIn": "Přihlášení"
+      }
+    },
+    "ai": {
+      "description": "Kdo se ptá na přepisy ze svého AI asistenta. Posledních 30 dní. Text dotazů se neukládá.",
+      "empty": "Za posledních 30 dní se nikdo neptal.",
+      "who": "Kdo",
+      "client": "Odkud",
+      "calls": "Dotazy",
+      "errors": "Chyby",
+      "last": "Naposledy",
+      "unknownClient": "Neznámá aplikace",
+      "callsCount": "{count}×",
+      "errorsCount": "{count, plural, =0 {Bez chyb} one {# chyba} few {# chyby} other {# chyb}}"
     }
   },
   "overview": {

@@ -12,7 +12,7 @@ const pages = globSync("src/app/(app)/admin/**/page.{ts,tsx,js,jsx}");
  */
 describe("admin pages", () => {
   it("are found", () => {
-    expect(pages.length).toBeGreaterThan(10);
+    expect(pages.length).toBeGreaterThan(5);
   });
 
   it.each(pages)("%s turns away a person without access before anything else", async (path) => {
