@@ -437,7 +437,7 @@ describe("adding", () => {
     [500, t.saveFailed],
   ])("explains a refusal with status %i and keeps the form", async (status, message) => {
     await show([grant("a")]);
-    vi.mocked(fetchJson).mockRejectedValue(new ApiError("English detail", status));
+    vi.mocked(fetchJson).mockRejectedValueOnce(new ApiError("English detail", status));
     typeEmail("eva@example.com");
     fireEvent.click(button(t.add.submit));
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
