@@ -56,6 +56,7 @@ interface RenderPlayerOptions {
   onTimeUpdate?: (time: number) => void;
   onSeek?: (time: number) => void;
   onBookmark?: () => void;
+  onPlayRequestChange?: (requested: boolean) => void;
   strictMode?: boolean;
 }
 
@@ -71,6 +72,7 @@ function playerElement(options: RenderPlayerOptions = {}) {
     onTimeUpdate,
     onSeek,
     onBookmark,
+    onPlayRequestChange,
   } = options;
   return (
     <NextIntlClientProvider locale="en" messages={messages}>
@@ -86,6 +88,7 @@ function playerElement(options: RenderPlayerOptions = {}) {
         onTimeUpdate={onTimeUpdate}
         onSeek={onSeek}
         onBookmark={onBookmark}
+        onPlayRequestChange={onPlayRequestChange}
       />
     </NextIntlClientProvider>
   );
@@ -856,6 +859,66 @@ describe("AudioPlayer retry logic", () => {
     });
 
     expect(audio.currentTime).toBe(12);
+    expect(playMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ["WebKit, where a failed element is not paused", true, 1],
+    ["Chromium, where the failure itself pauses it", false, 2],
+  ])("tells a pause during the wait from the failure: %s", async (_browser, failedWhilePlaying, plays) => {
+    vi.useFakeTimers();
+    const onPlayRequestChange = vi.fn();
+    const { audio, getByRole } = renderPlayer({ onPlayRequestChange });
+    const playMock = vi.fn().mockResolvedValue(undefined);
+    audio.play = playMock;
+    await act(async () => getByRole("button", { name: "Play" }).click());
+    const setPaused = mockPaused(audio, false);
+    await act(async () => audio.dispatchEvent(new Event("play")));
+
+    audio.currentTime = 47;
+    setAudioError(audio, 2);
+    setPaused(!failedWhilePlaying);
+    await act(async () => audio.dispatchEvent(new Event("error")));
+    // In WebKit a phone call or another app, in Chromium the failure.
+    setPaused(true);
+    await act(async () => audio.dispatchEvent(new Event("pause")));
+    expect(onPlayRequestChange).toHaveBeenLastCalledWith(!failedWhilePlaying);
+
+    clearAudioError(audio);
+    audio.currentTime = 0;
+    await act(async () => audio.dispatchEvent(new Event("canplay")));
+    expect(audio.currentTime).toBe(47);
+    expect(playMock).toHaveBeenCalledTimes(plays);
+  });
+
+  it.each([
+    ["the reload emptied the element", ["emptied", "canplay"]],
+    ["the audio went on by itself", ["canplay"]],
+  ])("resumes when a later failure pauses the element before it is reported, after %s", async (_recovery, events) => {
+    vi.useFakeTimers();
+    const { audio, getByRole } = renderPlayer();
+    const playMock = vi.fn().mockResolvedValue(undefined);
+    audio.play = playMock;
+    await act(async () => getByRole("button", { name: "Play" }).click());
+    const setPaused = mockPaused(audio, false);
+    await act(async () => audio.dispatchEvent(new Event("play")));
+
+    // The first failure leaves the element unpaused.
+    setAudioError(audio, 2);
+    await act(async () => audio.dispatchEvent(new Event("error")));
+    clearAudioError(audio);
+    await act(async () => {
+      for (const event of events) audio.dispatchEvent(new Event(event));
+    });
+
+    setAudioError(audio, 2);
+    setPaused(true);
+    await act(async () => {
+      audio.dispatchEvent(new Event("pause"));
+      audio.dispatchEvent(new Event("error"));
+    });
+    clearAudioError(audio);
+    await act(async () => audio.dispatchEvent(new Event("canplay")));
     expect(playMock).toHaveBeenCalledTimes(2);
   });
 
