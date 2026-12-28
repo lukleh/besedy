@@ -1683,6 +1683,7 @@
       "none": "Bez přístupu",
       "waiting": "Čeká na první přihlášení",
       "removed": "Přístup odebrán",
+      "inactive": "Účet není aktivní",
       "blocked": "Účet zablokován"
     },
     "stateOf": {
@@ -1704,6 +1705,7 @@
     "addedWhen": "Přístup přidělen {when}.{by, select, none {} other { Poslední změna: {by}.}}",
     "removedWhen": "Přístup odebrán {when}{by, select, none {} other { ({by})}}.",
     "save": "Uložit",
+    "saveName": "Uložit jméno",
     "cancel": "Zrušit",
     "close": "Zavřít",
     "give": "Přidělit přístup",
@@ -1713,6 +1715,7 @@
     "removeActive": "{name} se do katalogu už nedostane. Přístup můžete kdykoli vrátit.",
     "removeActiveByHost": "{name} se do katalogu už nedostane. Přístup může vrátit jen správce.",
     "removeWaiting": "{name} se už nebude moci přihlásit. Později můžete stejný e-mail přidat znovu.",
+    "removeWaitingByAdmin": "{name} se už nebude moci přihlásit. Znovu přidat stejný e-mail bude moci jen správce.",
     "saved": "{name}: uloženo",
     "given": "{name}: přístup přidělen",
     "restored": "{name}: přístup vrácen",
@@ -1726,10 +1729,12 @@
       "title": "Účet",
       "isAdmin": "Správce Besed má přístup ke všemu i bez role v katalogu.",
       "isSuperadmin": "Hlavní správce Besed má přístup ke všemu. Tento účet nejde zablokovat ani smazat.",
+      "isInactive": "Účet ještě není aktivní, takže se jím nejde přihlásit.",
       "created": "Vznikl {when}.",
       "lastActivity": "Poslední aktivita: {when, select, none {zatím žádná} other {{when}}}",
       "lastPlayed": "Naposledy otevřená nahrávka: {when, select, none {zatím žádná} other {{when}}}",
       "unblock": "Odblokovat účet",
+      "activate": "Aktivovat účet",
       "hasEvents": "Účet nejde smazat, protože jsou na něj navázané události, které pod ním v katalogu vznikly nebo se upravovaly. {blocked, select, yes {Zůstane zablokovaný, takže se jím nikdo nepřihlásí.} other {Můžete ho místo toho zablokovat, potom se jím nikdo nepřihlásí.}}",
       "ask": {
         "block": {
@@ -1756,6 +1761,7 @@
       "done": {
         "block": "{name}: účet zablokován",
         "unblock": "{name}: účet odblokován",
+        "activate": "{name}: účet aktivován",
         "makeAdmin": "{name}: přidáno mezi správce Besed",
         "removeAdmin": "{name}: odebráno ze správců Besed",
         "delete": "{name}: účet smazán"

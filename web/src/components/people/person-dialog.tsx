@@ -66,7 +66,14 @@ export function PersonDialog({
 }: PersonDialogProps) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+      <DialogContent
+        // Not into the first field: on phones the keyboard would cover the panel.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus();
+        }}
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         {person && <PersonDetail key={person.key} person={person} onClose={onClose} {...props} />}
       </DialogContent>
     </Dialog>
@@ -97,6 +104,15 @@ function PersonDetail({
   const isNew = person.state === "none";
   const displayName = person.name ?? person.email ?? t("noName");
   const nameChanged = name.trim() !== (person.name ?? "");
+  // The server lets only the main administrator rename the main administrator.
+  const canRename =
+    person.userId !== null &&
+    (viewer.isAdmin
+      ? viewer.isSuperadmin || !person.account?.isSuperadmin
+      : person.canManage);
+  // Where saving would do more than rename, or is not there at all, a system
+  // administrator can save the name alone.
+  const savesNameAlone = viewer.isAdmin && (isRemoved || !person.canManage);
   const isChanged =
     role !== person.role ||
     note.trim() !== (person.notes ?? "") ||
@@ -105,6 +121,17 @@ function PersonDetail({
 
   const accessPath = `/api/catalogs/${catalogId}/access`;
   const pendingPath = `/api/catalogs/${catalogId}/pending-catalog-grants/${encodeURIComponent(person.pendingId ?? "")}`;
+
+  const sendName = () =>
+    fetchJson(`/api/admin/users/${person.userId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name.trim() }),
+    });
+  const rename = usePeopleChange(catalogId, {
+    change: sendName,
+    onSuccess: () => onDone(t("saved", { name: name.trim() })),
+  });
 
   const save = usePeopleChange(catalogId, {
     change: () => {
@@ -120,14 +147,8 @@ function PersonDetail({
           body: JSON.stringify({ role, extraPermissions, notes: note.trim() || null }),
         });
       }
-      if (role === null) {
-        // Only the name can have changed.
-        return fetchJson(`/api/admin/users/${person.userId}`, {
-          method: "PATCH",
-          headers,
-          body: JSON.stringify({ name: name.trim() }),
-        });
-      }
+      // Without a role only the name can have changed.
+      if (role === null) return sendName();
       const grant = {
         role,
         extraPermissions,
@@ -207,7 +228,44 @@ function PersonDetail({
     </Button>
   );
 
-  const failure = !isBusy && (save.isError || remove.isError) && t("saveFailed");
+  const failure =
+    !isBusy && (save.isError || remove.isError || rename.isError) && t("saveFailed");
+
+  const canSaveName = !isBusy && nameChanged && name.trim() !== "";
+  const nameField = canRename && (
+    <div className="space-y-2">
+      <Label htmlFor="person-name">{t("name")}</Label>
+      <div className="flex items-center gap-2">
+        <Input
+          id="person-name"
+          className="max-sm:h-11"
+          maxLength={100}
+          required={person.name !== null}
+          disabled={isBusy}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || !savesNameAlone) return;
+            // Submitting the form would give the access back.
+            event.preventDefault();
+            if (canSaveName) rename.mutate();
+          }}
+        />
+        {savesNameAlone && (
+          <Button
+            type="button"
+            variant="outline"
+            className="max-sm:h-11"
+            disabled={!canSaveName}
+            onClick={() => rename.mutate()}
+          >
+            {rename.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+            {t("saveName")}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
 
   const extraLabel = (extra: string) =>
     tExtras.has(extra) ? tExtras(extra as GrantableExtraPermission) : extra;
@@ -269,18 +327,7 @@ function PersonDetail({
               </fieldset>
             )}
 
-            {person.userId !== null && (
-              <div className="space-y-2">
-                <Label htmlFor="person-name">{t("name")}</Label>
-                <Input
-                  id="person-name"
-                  maxLength={100}
-                  required={person.name !== null}
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </div>
-            )}
+            {nameField}
 
             {role !== null && (
               <div className="space-y-2">
@@ -338,6 +385,7 @@ function PersonDetail({
               ? t("readOnly.self")
               : t("readOnly.adminOnly")}
           </p>
+          {nameField}
           {accountPart}
           <DialogActions error={failure}>
             {removeButton}
@@ -354,7 +402,7 @@ function PersonDetail({
             <AlertDialogTitle>{t("removeTitle")}</AlertDialogTitle>
             <AlertDialogDescription className="[overflow-wrap:anywhere]">
               {person.pendingId !== null
-                ? t("removeWaiting", { name: displayName })
+                ? t(viewer.isAdmin ? "removeWaitingByAdmin" : "removeWaiting", { name: displayName })
                 : t(person.canManage ? "removeActive" : "removeActiveByHost", { name: displayName })}
             </AlertDialogDescription>
           </AlertDialogHeader>

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import cs from "../../messages/cs.json";
@@ -680,6 +680,125 @@ describe("accounts", () => {
         body: { name: "New name" },
       })
     );
+  });
+
+  it.each([
+    ["a person whose access was removed", "gone", SYSTEM_ADMIN],
+    ["the viewer, who has no role", "me", SYSTEM_ADMIN],
+    ["the superadmin, by themselves", "me", SUPERADMIN],
+  ])("let the name alone be saved for %s", async (_who, id, viewer) => {
+    await show([grant("gone", { status: "REVOKED" })], ADMIN, {
+      accounts: [
+        account("gone"),
+        account("me", { isAdmin: true, isSuperadmin: viewer.isSuperadmin }),
+      ],
+      viewer,
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: t.search }), { target: { value: id } });
+    fireEvent.click(row(id));
+    expect(button(t.saveName)).toBeDisabled();
+    const name = screen.getByLabelText(t.name);
+    fireEvent.change(name, { target: { value: " " } });
+    expect(button(t.saveName)).toBeDisabled();
+    fireEvent.change(name, { target: { value: "New name " } });
+    fireEvent.click(button(t.saveName));
+    await waitFor(() =>
+      expect(sent()).toEqual({
+        url: `/api/admin/users/${id}`,
+        method: "PATCH",
+        body: { name: "New name" },
+      })
+    );
+    expect(await screen.findByText("New name: saved")).toBeInTheDocument();
+  });
+
+  it("do not get the access back when Enter is pressed in the name", async () => {
+    await show([grant("gone", { status: "REVOKED" })], ADMIN, {
+      accounts: [account("gone")],
+      viewer: SYSTEM_ADMIN,
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: t.search }), { target: { value: "gone" } });
+    fireEvent.click(row("gone"));
+    const name = screen.getByLabelText(t.name);
+    // Not prevented, a browser would submit the form.
+    expect(fireEvent.keyDown(name, { key: "Enter" })).toBe(false);
+    expect(sent()).toBeUndefined();
+    fireEvent.change(name, { target: { value: "New name" } });
+    expect(fireEvent.keyDown(name, { key: "Enter" })).toBe(false);
+    await waitFor(() =>
+      expect(sent()).toMatchObject({ url: "/api/admin/users/gone", method: "PATCH" })
+    );
+  });
+
+  it("keep the viewer's own access as it is, and a host's own name too", async () => {
+    await show([grant("me", { canManage: false, canRevoke: false })], ADMIN, {
+      accounts: [account("me", { isAdmin: true })],
+      viewer: SYSTEM_ADMIN,
+    });
+    fireEvent.click(row("me"));
+    expect(screen.getByText(t.readOnly.self)).toBeInTheDocument();
+    expect(screen.getByLabelText(t.name)).toBeEnabled();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+
+    cleanup();
+    await show([grant("me", { canManage: false, canRevoke: false })]);
+    fireEvent.click(row("me"));
+    expect(screen.queryByLabelText(t.name)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["without a role", []],
+    ["with a role", [grant("top")]],
+  ])("let only the superadmin rename the superadmin (%s)", async (_state, access) => {
+    const accounts = [
+      account("me", { isAdmin: true }),
+      account("top", { isAdmin: true, isSuperadmin: true }),
+    ];
+    await show(access, ADMIN, { accounts, viewer: SYSTEM_ADMIN });
+    fireEvent.click(row("top"));
+    expect(screen.getByRole("dialog")).toHaveTextContent("Name top");
+    expect(screen.queryByLabelText(t.name)).not.toBeInTheDocument();
+    expect(button(t.save)).toBeDisabled();
+  });
+
+  it.each([
+    ["without a role", [], /No access.*Account not active/],
+    ["with a role", [grant("late", { user: { ...grant("late").user, status: "PENDING" } })], /Account not active.*Listener/],
+  ])("that are not active say so and can be activated (%s)", async (_state, access, text) => {
+    await show(access, ADMIN, {
+      accounts: [account("a"), account("late", { status: "PENDING" })],
+      viewer: SYSTEM_ADMIN,
+    });
+    expect(row("late")).toHaveTextContent(text);
+    expect(row("late")).not.toHaveTextContent(t.state.waiting);
+    expect(row("a")).not.toHaveTextContent(t.state.inactive);
+
+    fireEvent.click(row("a"));
+    expect(screen.queryByRole("button", { name: t.account.activate })).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+    fireEvent.click(row("late"));
+    expect(screen.getByRole("dialog")).toHaveTextContent(t.account.isInactive);
+    expect(button(ask.block.action)).toBeInTheDocument();
+    fireEvent.click(button(t.account.activate));
+    await waitFor(() =>
+      expect(sent()).toEqual({
+        url: "/api/admin/users/late",
+        method: "PATCH",
+        body: { status: "ACTIVE" },
+      })
+    );
+    expect(await screen.findByText("Name late: account activated")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["system administrator", SYSTEM_ADMIN, "Only an administrator will be able to add"],
+    ["catalog administrator", VIEWER, "You can add the same email again later"],
+  ])("a %s learns who can undo removing somebody who has not signed in", async (_who, viewer, text) => {
+    await show([], ADMIN, { pendingUsers: [waiting], viewer });
+    fireEvent.click(within(screen.getByTestId("people-list")).getByRole("button"));
+    fireEvent.click(button(t.remove));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent(text);
   });
 
   it("without access are recognised when somebody adds their address", async () => {

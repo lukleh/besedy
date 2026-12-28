@@ -23,9 +23,9 @@ import {
   type Viewer,
 } from "./people-data";
 
-/** Taking a block back needs no question, everything else does. */
+/** Letting somebody in needs no question, everything else does. */
 type Question = "block" | "makeAdmin" | "removeAdmin" | "delete";
-type Change = Question | "unblock";
+type Change = Question | "unblock" | "activate";
 
 interface AccountPartProps {
   catalogId: string;
@@ -60,6 +60,7 @@ export function AccountPart({ catalogId, person, account, viewer, onDone }: Acco
         case "block":
           return fetchJson(path, send("PATCH", { status: "BLOCKED" }));
         case "unblock":
+        case "activate":
           return fetchJson(path, send("PATCH", { status: "ACTIVE" }));
         case "makeAdmin":
           return fetchJson(`${path}/admin-role`, send("PUT", { isAdmin: true }));
@@ -96,6 +97,7 @@ export function AccountPart({ catalogId, person, account, viewer, onDone }: Acco
         ) : (
           account.isAdmin && <p>{t("isAdmin")}</p>
         )}
+        {account.status === "PENDING" && <p>{t("isInactive")}</p>}
         <p>{t("created", { when: formatRelativeTime(account.createdAt, locale) })}</p>
         <p>{t("lastActivity", { when: when(account.lastActivityAt) })}</p>
         <p>{t("lastPlayed", { when: when(account.lastPlayedAt) })}</p>
@@ -111,13 +113,28 @@ export function AccountPart({ catalogId, person, account, viewer, onDone }: Acco
 
       {person.userId !== viewer.userId && !account.isSuperadmin && (
         <div className="flex flex-wrap gap-2 [&>button]:max-sm:h-11">
+          {account.status === "PENDING" && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={isBusy}
+              onClick={() => change.mutate("activate")}
+            >
+              {change.isPending && change.variables === "activate" && (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              )}
+              {t("activate")}
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
             disabled={isBusy}
             onClick={() => (person.isBlocked ? change.mutate("unblock") : ask("block"))}
           >
-            {change.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+            {change.isPending && change.variables !== "activate" && (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            )}
             {person.isBlocked ? t("unblock") : t("ask.block.action")}
           </Button>
           {viewer.isSuperadmin && (

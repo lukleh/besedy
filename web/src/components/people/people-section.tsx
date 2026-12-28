@@ -294,6 +294,9 @@ function People({
                           <Badge variant="outline">{t(`state.${person.state}`)}</Badge>
                         )}
                         {person.isBlocked && <Badge variant="outline">{t("state.blocked")}</Badge>}
+                        {person.account?.status === "PENDING" && (
+                          <Badge variant="outline">{t("state.inactive")}</Badge>
+                        )}
                         {person.extraPermissions.length > 0 && (
                           <Badge variant="outline">
                             {t("extrasCount", { count: person.extraPermissions.length })}

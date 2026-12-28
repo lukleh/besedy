@@ -3,8 +3,12 @@
  * stays closed to them, and what a system administrator does with accounts.
  */
 import {
+  createUser,
+  deleteUser,
   getUserIdByEmail,
   loginAs,
+  loginAsEmail,
+  pool,
   purgeInvitedUser,
   signInWithMockOAuth,
   ROLE_EMAILS,
@@ -75,6 +79,101 @@ test.describe("Accounts in the people list", () => {
       await expect(page).toHaveURL(/\/admin\/people$/);
     }
     await expect(await findPerson(page, ROLE_EMAILS.noaccess)).toContainText("No access");
+  });
+
+  test("an administrator renames themselves and a person without access", async ({ page }) => {
+    const [own, removed] = [await createUser("reader"), await createUser("reader")];
+    try {
+      await pool.query("UPDATE users SET is_admin = true WHERE email = $1", [own]);
+      await loginAsEmail(page, own);
+      await page.goto(URLS.people);
+      const dialog = page.getByRole("dialog");
+
+      const ownRow = await findPerson(page, own);
+      await ownRow.click();
+      await expect(dialog).toContainText("You cannot change your own access.");
+      await dialog.getByLabel("Display name").fill("Own New Name");
+      await dialog.getByRole("button", { name: "Save name" }).click();
+      await expect(ownRow).toContainText("Own New Name");
+
+      const row = await findPerson(page, removed);
+      await row.click();
+      await dialog.getByRole("button", { name: "Remove access" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Remove access" }).click();
+      await expect(row).toContainText("Access removed");
+      await row.click();
+      await dialog.getByLabel("Display name").fill("Removed New Name");
+      await dialog.getByLabel("Display name").press("Enter");
+      await expect(row).toContainText("Removed New Name");
+      await expect(row).toContainText("Access removed");
+    } finally {
+      await deleteUser(own);
+      await deleteUser(removed);
+    }
+  });
+
+  test("an administrator cannot rename the superadmin", async ({ page }) => {
+    await loginAs(page, "admin");
+    await page.goto(URLS.people);
+    await (await findPerson(page, ROLE_EMAILS.superadmin)).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("The main Besedy administrator can open everything.");
+    await expect(dialog.getByLabel("Display name")).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  test("an administrator activates an account", async ({ page, browser }) => {
+    const email = await createUser("reader");
+    const personContext = await browser.newContext();
+    try {
+      await pool.query("UPDATE users SET status = 'PENDING' WHERE email = $1", [email]);
+      const person = await personContext.newPage();
+      await loginAsEmail(person, email);
+      expect((await person.request.get("/api/archive")).status()).toBe(401);
+
+      await loginAs(page, "admin");
+      await page.goto(URLS.people);
+      const row = await findPerson(page, email);
+      await expect(row).toContainText("Account not active");
+      await row.click();
+      await page.getByRole("dialog").getByRole("button", { name: "Activate account" }).click();
+      await expect(row).not.toContainText("Account not active");
+      expect((await person.request.get("/api/archive")).status()).toBe(200);
+    } finally {
+      await personContext.close();
+      await deleteUser(email);
+    }
+  });
+
+  test("only an administrator adds again somebody whom an administrator removed", async ({ page, browser }) => {
+    const email = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}-removed@example.com`;
+    const hostContext = await browser.newContext();
+    try {
+      await loginAs(page, "admin");
+      await page.goto(URLS.people);
+      await addPerson(page, email, /^Reader/);
+      await (await findPerson(page, email)).click();
+      await page.getByRole("dialog").getByRole("button", { name: "Remove access" }).click();
+      const question = page.getByRole("alertdialog");
+      await expect(question).toContainText("Only an administrator will be able to add");
+      await question.getByRole("button", { name: "Remove access" }).click();
+      await expect(page.getByText("Nobody here.")).toBeVisible();
+
+      const host = await hostContext.newPage();
+      await loginAs(host, "host");
+      await host.goto(URLS.people);
+      await host.getByRole("button", { name: "Add person" }).click();
+      const dialog = host.getByRole("dialog", { name: "Add person" });
+      await dialog.getByLabel("Email").fill(email);
+      await dialog.getByRole("button", { name: "Add", exact: true }).click();
+      await expect(dialog).toContainText("Only an administrator can add this person.");
+
+      await addPerson(page, email, /^Listener/);
+      await expect(await findPerson(page, email)).toContainText("Not signed in yet");
+    } finally {
+      await hostContext.close();
+      await purgeInvitedUser(email);
+    }
   });
 
   test("an administrator blocks, unblocks, deletes and adds a person again", async ({ page, browser }) => {

@@ -106,7 +106,7 @@ export interface Person {
   /** Only system administrators get it, and only for people who have signed in. */
   account: Pick<
     Account,
-    "isAdmin" | "isSuperadmin" | "createdAt" | "lastActivityAt" | "lastPlayedAt"
+    "status" | "isAdmin" | "isSuperadmin" | "createdAt" | "lastActivityAt" | "lastPlayedAt"
   > | null;
 }
 
@@ -130,6 +130,10 @@ function toPeople(
   viewer: Viewer
 ): Person[] {
   const accountById = new Map(accounts.map((account) => [account.id, account]));
+  // Signing in does not activate an account that already exists. System
+  // administrators, who can activate it, are told that it is not active.
+  const isWaiting = (grant: AccessResponse["accessList"][number]) =>
+    grant.user.status === "PENDING" && !viewer.isAdmin;
   const withAccess = new Set(access.accessList.map((grant) => grant.userId));
   return [
     ...access.accessList.map((grant): Person => ({
@@ -139,7 +143,7 @@ function toPeople(
       state:
         grant.status === "REVOKED"
           ? "removed"
-          : grant.user.status === "PENDING"
+          : isWaiting(grant)
             ? "waiting"
             : "active",
       isBlocked: grant.user.status === "BLOCKED",

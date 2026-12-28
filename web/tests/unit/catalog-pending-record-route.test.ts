@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { logPendingCatalogGrantEvent } from "@/lib/audit/logger";
 import { grantForRole } from "@/lib/policy/catalog-permissions";
 import {
   deletePendingCatalogRecord,
@@ -144,6 +145,47 @@ describe("catalog pending record route", () => {
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(revokePendingAdmissionState).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["host", "USER", false, "LAST_SPONSOR_REMOVED"],
+    ["catalog administrator", "USER", true, "LAST_SPONSOR_REMOVED"],
+    ["system administrator", "ADMIN", true, "ADMIN_DENIED"],
+    ["superadmin", "SUPERADMIN", true, "ADMIN_DENIED"],
+  ])("records a removal by a %s by who made it", async (_who, systemRole, isCatalogAdmin, reason) => {
+    resolveCatalogManagementActor.mockResolvedValue({
+      ok: true,
+      userId: "owner-1",
+      catalogId: CATALOG_ID,
+      actor: { catalogExists: true, isCatalogAdmin, systemRole },
+      policyContext: {
+        catalogExists: true,
+        canEnterPortal: true,
+        catalogGrant: isCatalogAdmin ? null : grantForRole("host"),
+        isCatalogAdmin,
+      },
+    });
+    prisma.pendingCatalogGrant.findUnique.mockResolvedValue({
+      email: EMAIL,
+      catalogId: CATALOG_ID,
+      role: "reader",
+      extraPermissions: [],
+      grantedById: "host-1",
+      grantedAt: new Date("2026-01-01T00:00:00.000Z"),
+      notes: null,
+    });
+
+    expect((await deletePendingCatalogRecord(CATALOG_ID, EMAIL)).status).toBe(200);
+    expect(revokePendingAdmissionState).toHaveBeenCalledWith(
+      expect.objectContaining({ email: EMAIL }),
+      expect.objectContaining({ actorId: "owner-1", reason }),
+      expect.anything()
+    );
+    expect(logPendingCatalogGrantEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        details: expect.objectContaining({ revocationReason: reason }),
+      })
+    );
   });
 
   it("returns 404 when deleting a pending record for a missing catalog", async () => {

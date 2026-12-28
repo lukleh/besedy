@@ -373,7 +373,7 @@ rest are small and best fixed when the next change touches the same code.
 
 ### Tests and CI
 
-- **Three web unit tests can fail by chance.** A language-switch case in `download-manager.test.ts` and the invitation case in `admin-users-content.test.tsx` ran into their 5 s limit in CI. The second one normally needs 2.4 to 4.4 s, because it loads the users table inside the test. `artwork-lightbox-image.test.tsx` once left a dialog focus timer behind that ended a passing run with an uncaught error. All passed when repeated. Load the table before the test starts, give the language-switch case more time, and close the dialog and flush the timers at the end of the last one. (`web/tests/unit/admin-users-content.test.tsx`, `web/tests/unit/download-manager.test.ts`, `web/tests/unit/artwork-lightbox-image.test.tsx`)
+- **Two web unit tests can fail by chance.** A language-switch case in `download-manager.test.ts` ran into its 5 s limit in CI. `artwork-lightbox-image.test.tsx` once left a dialog focus timer behind that ended a passing run with an uncaught error. Both passed when repeated. Give the language-switch case more time, and close the dialog and flush the timers at the end of the other one. (`web/tests/unit/download-manager.test.ts`, `web/tests/unit/artwork-lightbox-image.test.tsx`)
 
 - **No test covers a saved correction whose note and reload both fail.** The editor must keep showing the saved text then. This was checked once in a browser, but the unit test approves unchanged text, so it would not notice the old text coming back. Add a case with an edited text. (`web/tests/unit/correction-surface.test.tsx`)
 

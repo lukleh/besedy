@@ -1683,6 +1683,7 @@
       "none": "No access",
       "waiting": "Not signed in yet",
       "removed": "Access removed",
+      "inactive": "Account not active",
       "blocked": "Account blocked"
     },
     "stateOf": {
@@ -1704,6 +1705,7 @@
     "addedWhen": "Access given {when}.{by, select, none {} other { Last changed by {by}.}}",
     "removedWhen": "Access removed {when}{by, select, none {} other { by {by}}}.",
     "save": "Save",
+    "saveName": "Save name",
     "cancel": "Cancel",
     "close": "Close",
     "give": "Give access",
@@ -1713,6 +1715,7 @@
     "removeActive": "{name} will no longer be able to open the catalog. You can give the access back at any time.",
     "removeActiveByHost": "{name} will no longer be able to open the catalog. Only an administrator can give the access back.",
     "removeWaiting": "{name} will no longer be able to sign in. You can add the same email again later.",
+    "removeWaitingByAdmin": "{name} will no longer be able to sign in. Only an administrator will be able to add the same email again.",
     "saved": "{name}: saved",
     "given": "{name}: access given",
     "restored": "{name}: access given back",
@@ -1726,10 +1729,12 @@
       "title": "Account",
       "isAdmin": "A Besedy administrator can open everything, even without a role in the catalog.",
       "isSuperadmin": "The main Besedy administrator can open everything. This account cannot be blocked or deleted.",
+      "isInactive": "The account is not active yet, so nobody can sign in with it.",
       "created": "Created {when}.",
       "lastActivity": "Last activity: {when, select, none {none yet} other {{when}}}",
       "lastPlayed": "Last opened a recording: {when, select, none {not yet} other {{when}}}",
       "unblock": "Unblock account",
+      "activate": "Activate account",
       "hasEvents": "This account cannot be deleted, because events in the catalog were created or edited with it. {blocked, select, yes {It stays blocked, so nobody can sign in with it.} other {You can block it instead, then nobody can sign in with it.}}",
       "ask": {
         "block": {
@@ -1756,6 +1761,7 @@
       "done": {
         "block": "{name}: account blocked",
         "unblock": "{name}: account unblocked",
+        "activate": "{name}: account activated",
         "makeAdmin": "{name}: now an administrator",
         "removeAdmin": "{name}: no longer an administrator",
         "delete": "{name}: account deleted"
