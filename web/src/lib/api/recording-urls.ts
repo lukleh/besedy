@@ -162,6 +162,10 @@ export function buildCorrectionOverviewUrl(catalogId: string): string {
   return `/api/catalogs/${catalogId}/correction/overview`;
 }
 
+export function buildCorrectionProgressUrl(catalogId: string): string {
+  return `/api/catalogs/${catalogId}/correction/progress`;
+}
+
 export function buildCorrectionOverviewPath(catalogId: string): string {
   return `/catalog/${catalogId}/correction`;
 }

@@ -21,11 +21,17 @@ export type SpravaPageId = SpravaPage["id"];
 
 export const ALL_SPRAVA_PAGE_IDS = SPRAVA_PAGES.map((page) => page.id);
 
+/** Who looks after the transcript checks. Correcting alone is not enough. */
+export function canSeeCheckProgress(capability: CatalogCapability): boolean {
+  return capability.canManageAccess || capability.canPublishTranscript;
+}
+
 /** The pages open to somebody who is not a system administrator. */
 export function catalogSpravaPageIds(capability: CatalogCapability): SpravaPageId[] {
   const parts = getCatalogParts(capability);
   const open: SpravaPageId[] = [];
   if (capability.canManageAccess) open.push("people");
+  if (canSeeCheckProgress(capability)) open.push("corrections");
   if (capability.canManageLookups) open.push("lookups");
   if (parts.name || parts.rules || parts.transcriptExport) open.push("catalog");
   return open;

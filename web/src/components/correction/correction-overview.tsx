@@ -92,7 +92,7 @@ export const SEGMENTS: Array<{ state: keyof NonNullable<OverviewItem["progress"]
   { state: "not_reviewed", className: "bg-muted-foreground/25" },
 ];
 
-export function ProgressBar({
+function ProgressBar({
   progress,
   label,
 }: {

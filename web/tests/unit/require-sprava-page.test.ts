@@ -49,9 +49,9 @@ describe("administration pages", () => {
     ["listener", []],
     ["reader", []],
     ["corrector", []],
-    ["host", ["people", "catalog"]],
-    ["curator", ["lookups", "catalog"]],
-    ["catalog_admin", ["people", "lookups", "catalog"]],
+    ["host", ["people", "corrections", "catalog"]],
+    ["curator", ["corrections", "lookups", "catalog"]],
+    ["catalog_admin", ["people", "corrections", "lookups", "catalog"]],
   ] as const)("a %s opens %j", async (role, pages) => {
     signIn(role);
     expect(await getSpravaPageIds("u1")).toEqual(pages);
@@ -78,6 +78,7 @@ describe("administration pages", () => {
   it("sends whoever may not open a page to the first one they may", async () => {
     signIn("host");
     await expect(requireSpravaPage("people")).resolves.toMatchObject({ userId: "u1" });
+    await expect(requireSpravaPage("corrections")).resolves.toMatchObject({ userId: "u1" });
     await expect(requireSpravaPage("overview")).rejects.toThrow("NEXT_REDIRECT:/admin/people");
     await expect(requireSpravaPage("lookups")).rejects.toThrow("NEXT_REDIRECT:/admin/people");
     await expect(requireSpravaPage("users")).rejects.toThrow("NEXT_REDIRECT:/admin/people");

@@ -1,28 +1,32 @@
 import { Prisma } from "@/generated/prisma/client";
 import prisma from "@/lib/db";
+import { getPublishedVisibleEventIds } from "@/lib/catalog-events/visibility";
 import { loadActorNames } from "@/lib/correction/actor-names";
 import {
   activityEventsSql,
   loadCorrectionOverview,
-  type CorrectionOverview,
   type OverviewInput,
+  type OverviewItem,
 } from "@/lib/correction/overview";
 import { spanStatesSql } from "@/lib/correction/span-state-sql";
 import { CARRIED_APPROVE_COMMAND } from "@/lib/correction/system-actor";
 
 /**
- * Correction as the person who looks after it sees it: the corrector's
- * overview of every recording, plus who is working where, whose first pass
- * waits for a second person, and which spans are disputed.
+ * Correction as the person who looks after it sees it: how far every
+ * recording has got, who is working where, whose first pass waits for a
+ * second person, and which spans are disputed.
  *
- * Like the overview it extends, it stores nothing and reads span states from
- * the one place they are derived.
+ * Like the corrector's overview it builds on, it stores nothing and reads
+ * span states from the one place they are derived.
  *
  * What a person did stays theirs when the check they did it in is archived:
  * who has worked, when and on which recording they last did, and how much
  * they approved all count archived checks too. What describes a recording as
  * it stands (its progress, its contributors, what waits for a second person
  * and what is disputed) is read from live checks only.
+ *
+ * Whoever may not see unreleased material gets nothing that comes from it, not
+ * even as part of a sum or of what a person did.
  */
 
 export interface AdminPerson {
@@ -37,10 +41,6 @@ export interface AdminPerson {
    */
   approvedSeconds7d: number;
   approvedSeconds30d: number;
-  /** Audio in live checks only this person has approved so far */
-  waitingSeconds: number;
-  /** Spans in live checks this person approves that somebody else objects to */
-  disputedCount: number;
 }
 
 export interface AdminContributor {
@@ -59,7 +59,11 @@ export interface AdminDispute {
   objectorNames: Array<string | null>;
 }
 
-export interface CorrectionAdminOverview extends CorrectionOverview {
+export interface CorrectionAdminOverview {
+  /** Every live workspace, most recently active first */
+  workspaces: OverviewItem[];
+  /** Primary recordings nobody has started */
+  notStarted: OverviewItem[];
   /** Everyone who has acted in a workspace, live or archived, most recently active first */
   people: AdminPerson[];
   /** Who has acted in each live workspace, most recently active first */
@@ -81,7 +85,6 @@ interface RawActorStanding {
   workspaceId: string;
   actorKey: string;
   waitingSeconds: number;
-  disputedCount: bigint;
 }
 
 interface RawActorPace {
@@ -99,13 +102,32 @@ interface RawDispute {
   total: bigint;
 }
 
+/**
+ * The recordings this person may know about. Correctors are also offered a
+ * published recording whose event is not released, without a word about the
+ * event; here everything is told by event, so such a recording is left out.
+ */
+async function loadRecordings(input: OverviewInput) {
+  const overview = await loadCorrectionOverview(input);
+  const recordings = { workspaces: overview.workspaces, notStarted: overview.notStarted.items };
+  if (input.canSeeUnreleased) return recordings;
+
+  const eventIds = new Set(await getPublishedVisibleEventIds(prisma, input.catalogId));
+  const isVisible = ({ recording }: OverviewItem) =>
+    recording.eventId !== null && eventIds.has(recording.eventId);
+  return {
+    workspaces: recordings.workspaces.filter(isVisible),
+    notStarted: recordings.notStarted.filter(isVisible),
+  };
+}
+
 export async function loadCorrectionAdminOverview(
   input: OverviewInput
 ): Promise<CorrectionAdminOverview> {
-  const overview = await loadCorrectionOverview(input);
+  const recordings = await loadRecordings(input);
 
   const audioHashByWorkspace = new Map<string, string>();
-  for (const item of overview.workspaces) {
+  for (const item of recordings.workspaces) {
     if (item.workspaceId) audioHashByWorkspace.set(item.workspaceId, item.recording.audioHash);
   }
   const ids = [...audioHashByWorkspace.keys()];
@@ -115,10 +137,17 @@ export async function loadCorrectionAdminOverview(
     where: { workflowGroupId: input.catalogId, status: "ARCHIVED" },
     select: { id: true, audioHash: true },
   });
-  for (const workspace of archived) audioHashByWorkspace.set(workspace.id, workspace.audioHash);
+  const visibleHashes = new Set(
+    [...recordings.workspaces, ...recordings.notStarted].map((item) => item.recording.audioHash)
+  );
+  for (const workspace of archived) {
+    if (input.canSeeUnreleased || visibleHashes.has(workspace.audioHash)) {
+      audioHashByWorkspace.set(workspace.id, workspace.audioHash);
+    }
+  }
   const everIds = [...audioHashByWorkspace.keys()];
   if (everIds.length === 0) {
-    return { ...overview, people: [], contributors: {}, disputes: { total: 0, items: [] } };
+    return { ...recordings, people: [], contributors: {}, disputes: { total: 0, items: [] } };
   }
 
   const states = spanStatesSql(Prisma.sql`s.workspace_id = ANY(${ids}::uuid[])`);
@@ -135,11 +164,9 @@ export async function loadCorrectionAdminOverview(
     prisma.$queryRaw<RawActorStanding[]>(Prisma.sql`
       SELECT states.workspace_id AS "workspaceId",
              approver AS "actorKey",
-             COALESCE(sum(GREATEST(states.end_seconds - states.start_seconds, 0))
-               FILTER (WHERE states.state = 'needs_second_approval'), 0) AS "waitingSeconds",
-             count(*) FILTER (WHERE states.state = 'needs_attention') AS "disputedCount"
+             sum(GREATEST(states.end_seconds - states.start_seconds, 0)) AS "waitingSeconds"
       FROM (${states}) states, unnest(states.approver_ids) AS approver
-      WHERE states.state IN ('needs_second_approval', 'needs_attention')
+      WHERE states.state = 'needs_second_approval'
       GROUP BY states.workspace_id, approver
     `),
     // Each span counts once per person however often they returned to it; a
@@ -203,20 +230,17 @@ export async function loadCorrectionAdminOverview(
   // Rows arrive most recent first, so the first row of an actor is their
   // latest action and each workspace's list is already in order.
   for (const row of activity) {
-    const mine = standingOf(row.workspaceId, row.actorKey);
-    const waitingSeconds = Number(mine?.waitingSeconds ?? 0);
     const name = names.get(row.actorKey) ?? null;
 
     if (live.has(row.workspaceId)) {
-      (contributors[row.workspaceId] ??= []).push({ name, lastActivityAt: row.lastAt, waitingSeconds });
+      (contributors[row.workspaceId] ??= []).push({
+        name,
+        lastActivityAt: row.lastAt,
+        waitingSeconds: Number(standingOf(row.workspaceId, row.actorKey)?.waitingSeconds ?? 0),
+      });
     }
 
-    const person = people.get(row.actorKey);
-    if (person) {
-      person.waitingSeconds += waitingSeconds;
-      person.disputedCount += Number(mine?.disputedCount ?? 0);
-      continue;
-    }
+    if (people.has(row.actorKey)) continue;
     const recent = paceByActor.get(row.actorKey);
     people.set(row.actorKey, {
       name,
@@ -224,13 +248,11 @@ export async function loadCorrectionAdminOverview(
       lastAudioHash: audioHashByWorkspace.get(row.workspaceId) ?? "",
       approvedSeconds7d: Number(recent?.seconds7d ?? 0),
       approvedSeconds30d: Number(recent?.seconds30d ?? 0),
-      waitingSeconds,
-      disputedCount: Number(mine?.disputedCount ?? 0),
     });
   }
 
   return {
-    ...overview,
+    ...recordings,
     people: [...people.values()],
     contributors,
     disputes: {
