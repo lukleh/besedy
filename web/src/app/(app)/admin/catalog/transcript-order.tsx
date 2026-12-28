@@ -154,7 +154,7 @@ export function TranscriptOrder() {
             <TableHeader>
               <TableRow>
                 <TableHead>{t("table.backend")}</TableHead>
-                <TableHead className="w-28 sm:w-40">{t("table.priority")}</TableHead>
+                <TableHead className="w-36 sm:w-40">{t("table.priority")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

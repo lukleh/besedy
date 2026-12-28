@@ -20,8 +20,12 @@ test.describe("Catalog page", () => {
       await loginAs(page, role);
       await page.goto("/admin/catalog");
       await waitForPageReady(page);
-      await expect(page.getByRole("heading", { level: 2 })).toHaveText(parts.map((part) => new RegExp(`^${part}`)));
-      await expect(page.getByRole("button", { name: "Show all rules" })).toBeVisible();
+      for (const part of PARTS) {
+        await expect(page.getByRole("heading", { level: 2, name: new RegExp(`^${part}`) })).toHaveCount(
+          (parts as readonly string[]).includes(part) ? 1 : 0
+        );
+      }
+      await expect(page.getByText("A catalog administrator changes the rules.")).toHaveCount(canEditRules ? 0 : 1);
       await expect(page.getByRole("button", { name: "Edit", exact: true })).toHaveCount(canEditRules ? 1 : 0);
       // The paths are not even in the page of somebody who may not see them.
       expect((await page.content()).includes("audio_catalog_test.csv")).toBe(role === "admin");
@@ -55,11 +59,22 @@ test.describe("Catalog page", () => {
     expect(refused.status()).toBe(400);
   });
 
+  test("every page can be reached from the menu on a phone held sideways", async ({ page }) => {
+    await page.setViewportSize({ width: 667, height: 320 });
+    await loginAs(page, "admin");
+    await page.goto("/admin/catalog");
+    await page.getByRole("button", { name: "Open menu" }).click();
+    const last = page.getByRole("navigation", { name: "Admin" }).getByRole("link").last();
+    const href = await last.getAttribute("href");
+    await last.click();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+  });
+
   test("the lists switch without leaving the page", async ({ page }) => {
     await loginAs(page, "curator");
     await page.goto("/admin/lookups");
     await page.getByPlaceholder("Enter location name...").fill("Half a name");
-    await page.getByRole("link", { name: "Recorders" }).click();
+    await page.getByRole("link", { name: "Recorders", exact: true }).click();
     await expect(page).toHaveURL(/list=recorders/);
     await expect(page.getByPlaceholder("Enter recorder name...")).toHaveValue("");
   });

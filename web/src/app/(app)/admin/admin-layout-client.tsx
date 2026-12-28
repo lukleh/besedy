@@ -103,7 +103,7 @@ function Sidebar({ pageIds, onNavigate }: { pageIds: SpravaPageId[]; onNavigate:
   );
 }
 
-function Breadcrumb() {
+function Breadcrumb({ pageIds }: { pageIds: SpravaPageId[] }) {
   const pathname = usePathname();
   const t = useTranslations("admin");
   const segments = pathname.split("/").filter(Boolean);
@@ -122,16 +122,20 @@ function Breadcrumb() {
         const href = "/" + segments.slice(0, index + 1).join("/");
         const isLast = index === segments.length - 1;
         const title = getTitle(segment);
+        // Some people have no overview, so their first crumb is only a name.
+        const isOpen = SPRAVA_PAGES.some((page) => page.href === href && pageIds.includes(page.id));
 
         return (
           <span key={href} className={cn("flex items-center gap-1", isLast ? "min-w-0" : "shrink-0")}>
             {index > 0 && <ChevronRight className="h-4 w-4 shrink-0" />}
             {isLast ? (
               <span className="truncate text-foreground font-medium">{title}</span>
-            ) : (
+            ) : isOpen ? (
               <Link href={href} className="hover:text-foreground">
                 {title}
               </Link>
+            ) : (
+              <span>{title}</span>
             )}
           </span>
         );
@@ -179,14 +183,14 @@ export default function AdminLayoutClient({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Close sidebar"
+            aria-label={t("closeMenu")}
             onClick={() => setSidebarOpen(false)}
           >
             <X className="h-5 w-5" />
           </Button>
         </div>
         <div className="flex flex-col h-[calc(100%-3.5rem)] lg:h-full">
-          <div className="flex-1 p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 lg:overflow-visible">
             <h2 className="mb-4 hidden text-lg font-semibold lg:block">{t("title")}</h2>
             <Sidebar pageIds={pageIds} onNavigate={() => setSidebarOpen(false)} />
           </div>
@@ -204,12 +208,12 @@ export default function AdminLayoutClient({
             variant="ghost"
             size="icon"
             className="lg:hidden"
-            aria-label="Open menu"
+            aria-label={t("openMenu")}
             onClick={() => setSidebarOpen(true)}
           >
             <Menu className="h-5 w-5" />
           </Button>
-          <Breadcrumb />
+          <Breadcrumb pageIds={pageIds} />
         </header>
 
         {/* Page content */}
