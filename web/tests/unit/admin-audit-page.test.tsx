@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import AuditPage from "@/app/(app)/admin/audit/page";
+import AuditContent from "@/app/(app)/admin/audit/audit-content";
 import en from "../../messages/en.json";
 
 const mocks = vi.hoisted(() => ({ fetchJson: vi.fn(), search: "" }));
@@ -22,7 +22,7 @@ vi.mock("@/lib/api/fetch-json", async (importOriginal) => ({
 const tree = (client: QueryClient) => (
   <QueryClientProvider client={client}>
     <NextIntlClientProvider locale="en" messages={en}>
-      <AuditPage />
+      <AuditContent />
     </NextIntlClientProvider>
   </QueryClientProvider>
 );

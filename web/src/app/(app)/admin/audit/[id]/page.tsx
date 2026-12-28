@@ -1,16 +1,8 @@
-"use client";
+import { requireAdminPageAccess } from "@/lib/access/require-admin-page";
+import AuditDetailLoader from "./audit-detail-loader";
 
-import dynamic from "next/dynamic";
+export default async function AuditDetailPage() {
+  await requireAdminPageAccess();
 
-const AuditDetailContent = dynamic(() => import("./audit-detail-content"), {
-  ssr: false,
-  loading: () => (
-    <div className="flex items-center justify-center h-64">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-    </div>
-  ),
-});
-
-export default function AuditDetailPage() {
-  return <AuditDetailContent />;
+  return <AuditDetailLoader />;
 }
