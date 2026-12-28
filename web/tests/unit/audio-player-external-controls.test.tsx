@@ -777,6 +777,97 @@ describe("AudioPlayer external controls", () => {
       expect(audio.currentTime).toBe(60);
     });
 
+    it("keeps a newer play through a lost connection when an earlier one is refused late", async () => {
+      const { audio, handle, metadata, fail, rerenderPlayer } = await listeningAt47();
+      const play = audio.play;
+      let refuse = () => {};
+      audio.play = vi.fn(() => new Promise<void>((_, reject) => {
+        refuse = () => reject(Object.assign(new Error("No gesture"), { name: "NotAllowedError" }));
+      }));
+      await act(async () => rerenderPlayer({ seekTo: 60, seekKey: 1, autoPlayOnSeek: true }));
+      audio.play = play;
+      await act(async () => handle().play());
+      act(() => fail());
+      await act(async () => refuse());
+      act(() => vi.advanceTimersByTime(1_000));
+      await act(async () => {
+        metadata();
+        fireEvent.canPlay(audio);
+      });
+      expect(audio.paused).toBe(false);
+      expect(audio.currentTime).toBe(60);
+    });
+
+    it.each([0, 1])("drops a queued play for a newer seek that does not ask for it (readyState %s)", async (readyState) => {
+      const view = setup({ seekTo: 30, seekKey: 1, autoPlayOnSeek: true });
+      const { audio, handle, metadata, rerenderPlayer } = view;
+      Object.defineProperty(audio, "readyState", { configurable: true, value: readyState });
+      rerenderPlayer({ seekTo: 50, seekKey: 2, autoPlayOnSeek: false });
+      expect(handle().isPlayRequested()).toBe(false);
+      await act(async () => metadata());
+      expect(audio.currentTime).toBe(50);
+      browserReset(audio);
+      await act(async () => metadata());
+      expect(audio.currentTime).toBe(50);
+      expect(audio.play).not.toHaveBeenCalled();
+    });
+
+    it("keeps playing when a newer seek does not ask for it", async () => {
+      const { audio, handle, metadata, rerenderPlayer } = await listeningAt47();
+      await act(async () => handle().play());
+      rerenderPlayer({ seekTo: 50, seekKey: 2, autoPlayOnSeek: false });
+      browserReset(audio);
+      await act(async () => metadata());
+      expect(audio.paused).toBe(false);
+      expect(audio.currentTime).toBe(50);
+    });
+
+    it("keeps a Play that waits for the audio when a newer seek does not ask for it", async () => {
+      const { audio, handle, metadata, rerenderPlayer } = setup({ seekTo: 30, seekKey: 1 });
+      await act(async () => handle().play());
+      rerenderPlayer({ seekTo: 50, seekKey: 2 });
+      await act(async () => metadata());
+      browserReset(audio);
+      await act(async () => metadata());
+      expect(audio.paused).toBe(false);
+      expect(audio.currentTime).toBe(50);
+    });
+
+    it("resumes a reconnect at a newer seek that does not ask to play", async () => {
+      const { audio, handle, metadata, fail, rerenderPlayer } = await listeningAt47();
+      browserReset(audio);
+      await act(async () => handle().play());
+      act(() => fail());
+      act(() => vi.advanceTimersByTime(1_000));
+      rerenderPlayer({ seekTo: 50, seekKey: 2, autoPlayOnSeek: false });
+      await act(async () => {
+        metadata();
+        fireEvent.canPlay(audio);
+      });
+      expect(audio.paused).toBe(false);
+      expect(audio.currentTime).toBe(50);
+    });
+
+    it("obeys Pause on the lock screen once playback is back during a reconnect", async () => {
+      const { handlers, restore } = mockMediaSession();
+      try {
+        const { audio, handle, metadata, fail } = await listeningAt47();
+        browserReset(audio);
+        await act(async () => handle().play());
+        act(() => fail());
+        act(() => vi.advanceTimersByTime(1_000));
+        await act(async () => metadata());
+        expect(audio.paused).toBe(false);
+        act(() => handlers.get("pause")!());
+        await act(async () => {
+          fireEvent.canPlay(audio);
+        });
+        expect(audio.paused).toBe(true);
+      } finally {
+        restore();
+      }
+    });
+
     it("goes on playing after a browser reset that stopped the element", async () => {
       const { audio, handle, metadata } = await listeningAt47();
       await act(async () => handle().play());

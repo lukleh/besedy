@@ -351,7 +351,10 @@ export function AudioPlayer({
     }
     lastExternalSeekRef.current = { recording, time: seekTo, key: seekKey };
     dispatchRetry({ type: 'SEEK_REQUESTED', time: seekTo });
+    // A play that still waits for the older seek goes with it. One that has
+    // started, or that a reconnect will resume, goes on at the new place.
     if (autoPlayOnSeek) playIntentRef.current = true;
+    else if (audio.paused && !isRetrying(retryStateRef.current)) playIntentRef.current = false;
     // Each request re-arms its excerpt end. A finished excerpt clears the end,
     // and asking for the same excerpt again passes the same prop, which the
     // effect that tracks it would not see; the replay then ran on unstopped.
@@ -383,7 +386,7 @@ export function AudioPlayer({
       if (autoPlayOnSeek) recordedErrorTakesOverPlay(audio);
     }
     syncPlayRequest();
-  }, [src, hash, seekTo, seekKey, playbackEnd, onTimeUpdate, autoPlayOnSeek, logDebugEvent, dispatchRetry, recordedErrorTakesOverPlay, setCurrentTime, startPlayback, syncPlayRequest]);
+  }, [src, hash, seekTo, seekKey, playbackEnd, onTimeUpdate, autoPlayOnSeek, logDebugEvent, dispatchRetry, recordedErrorTakesOverPlay, retryStateRef, setCurrentTime, startPlayback, syncPlayRequest]);
 
   // NOTE: PerformanceObserver was removed because it only fires when HTTP requests complete.
   // For streaming audio, the request stays open until the entire file downloads, so it's not
@@ -795,6 +798,8 @@ export function AudioPlayer({
 
   // Lock-screen and notification controls drive the same paths as the
   // on-screen buttons, including play/pause being unavailable while reconnecting.
+  // Playback can be back before the reconnect has ended; then Pause works. An
+  // element with an error does not count: WebKit leaves it unpaused.
   useMediaSession({
     metadata: mediaMetadata,
     isPlaying,
@@ -802,7 +807,9 @@ export function AudioPlayer({
       if (!isReconnecting) play();
     },
     onPause: () => {
-      if (rangeStart !== undefined || !isReconnecting) pause();
+      const audio = audioRef.current;
+      const isBack = audio && !audio.paused && !audio.error;
+      if (rangeStart !== undefined || !isReconnecting || isBack) pause();
     },
     onSkipBackward: skipBackward,
     onSkipForward: skipForward,

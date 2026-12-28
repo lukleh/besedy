@@ -139,13 +139,15 @@ export function useAudioRecovery({
     onPlayRequestChangeRef.current?.(requested);
   }, [isPlayRequested]);
 
+  const playAttemptRef = useRef(0);
   /** Plays, and ends the wish to play when the browser refuses. */
   const startPlayback = useCallback(
     (audio: HTMLAudioElement, context: string) => {
+      const attempt = ++playAttemptRef.current;
       void safePlay(audio, context, logDebugEvent).then((refused) => {
         // The browser wants a click first. Without this, a later reload or
-        // source would play by surprise.
-        if (!refused || !audio.paused) return;
+        // source would play by surprise. A newer attempt speaks for itself.
+        if (!refused || attempt !== playAttemptRef.current) return;
         playIntentRef.current = false;
         syncPlayRequest();
       });
