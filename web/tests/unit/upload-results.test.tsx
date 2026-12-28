@@ -104,9 +104,10 @@ describe("uploads for those who do not upload", () => {
       ],
     });
     show();
-    const [known, unknown] = await rows();
+    const [known, unknown, server] = await rows();
     expect(known).toHaveTextContent("Already in the catalog (same audio)");
     expect(unknown).toHaveTextContent("Something went wrong. The system administrators can see the details.");
+    expect(server).toHaveTextContent("Something went wrong. The system administrators can see the details.");
   });
 
   it.each(["en", "cs"] as const)("never tells them to do what only an administrator can (%s)", async (locale) => {
