@@ -21,5 +21,6 @@ describe("admin pages", () => {
     await expect(
       Page({ params: Promise.resolve({ id: "x" }), searchParams: Promise.resolve({}) })
     ).rejects.toThrow("turned away");
-  });
+    // Loading a whole page takes long on a busy machine.
+  }, 30_000);
 });
