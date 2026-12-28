@@ -31,7 +31,7 @@ function signIn(role: Parameters<typeof grantForRole>[0], extras: string[] = [],
       { userId: "u1", isAuthenticated: true, userStatus: "ACTIVE", canEnterPortal },
       "c1",
       true,
-      { ...grant, extraPermissions: extras } as typeof grant,
+      { ...grant, extras } as typeof grant,
       role === "catalog_admin"
     )
   );
@@ -55,6 +55,13 @@ describe("administration pages", () => {
   ] as const)("a %s opens %j", async (role, pages) => {
     signIn(role);
     expect(await getSpravaPageIds("u1")).toEqual(pages);
+  });
+
+  it("opens only the catalog part to a reader who was given the transcript export", async () => {
+    signIn("reader", ["bulk_export_transcripts"]);
+    expect(await getSpravaPageIds("u1")).toEqual(["catalog"]);
+    signIn("reader", ["download_audio", "browse_recordings"]);
+    expect(await getSpravaPageIds("u1")).toEqual([]);
   });
 
   it("opens nothing to a host who may not enter the site", async () => {
