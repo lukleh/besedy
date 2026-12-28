@@ -18,7 +18,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AddPersonDialog } from "@/components/people/add-person-dialog";
-import { usePeople } from "@/components/people/people-data";
+import { usePeople, type Viewer } from "@/components/people/people-data";
 import { Button } from "@/components/ui/button";
 import { fetchJson } from "@/lib/api/fetch-json";
 import { formatDayAndTime, formatPartialDate } from "@/lib/date-format";
@@ -27,7 +27,7 @@ import { spravaOverviewSchema, type SpravaOverview, type Todo } from "@/lib/spra
 import { cn } from "@/lib/utils";
 import { WeeklyListeners } from "./weekly-listeners";
 
-export function OverviewContent({ catalogId }: { catalogId: string }) {
+export function OverviewContent({ catalogId, viewer }: { catalogId: string; viewer: Viewer }) {
   const t = useTranslations("overview");
   const locale = useLocale();
   const query = useQuery({
@@ -78,7 +78,7 @@ export function OverviewContent({ catalogId }: { catalogId: string }) {
             </div>
           </div>
         ) : (
-          <TodoList catalogId={catalogId} todo={data.todo} />
+          <TodoList catalogId={catalogId} viewer={viewer} todo={data.todo} />
         )}
       </section>
       {data && <WeeklyListeners weeks={data.listeners} />}
@@ -86,7 +86,7 @@ export function OverviewContent({ catalogId }: { catalogId: string }) {
   );
 }
 
-function TodoList({ catalogId, todo }: { catalogId: string; todo: Todo[] }) {
+function TodoList({ catalogId, viewer, todo }: { catalogId: string; viewer: Viewer; todo: Todo[] }) {
   const t = useTranslations("overview.todo");
   const locale = useLocale();
   const [adding, setAdding] = useState<string | null>(null);
@@ -179,7 +179,7 @@ function TodoList({ catalogId, todo }: { catalogId: string; todo: Todo[] }) {
   return (
     <>
       <ul className="divide-y rounded-xl border" data-testid="overview-todo">{rows}</ul>
-      {adding && <AddRefusedPerson catalogId={catalogId} email={adding} onClose={() => setAdding(null)} />}
+      {adding && <AddRefusedPerson viewer={viewer} catalogId={catalogId} email={adding} onClose={() => setAdding(null)} />}
     </>
   );
 }
@@ -215,11 +215,21 @@ function Row({ icon: Icon, isProblem, title, detail, action }: RowProps) {
 }
 
 /** Adds a person right here, with the address they tried to sign in with. */
-function AddRefusedPerson({ catalogId, email, onClose }: { catalogId: string; email: string; onClose: () => void }) {
+function AddRefusedPerson({
+  catalogId,
+  viewer,
+  email,
+  onClose,
+}: {
+  catalogId: string;
+  viewer: Viewer;
+  email: string;
+  onClose: () => void;
+}) {
   const t = useTranslations("overview.todo");
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { data, isError, isFetching, isCurrent, refetch } = usePeople(catalogId);
+  const { data, isError, isFetching, isCurrent, refetch } = usePeople(catalogId, viewer);
   const close = () => {
     onClose();
     // Somebody who was added no longer waits here.
