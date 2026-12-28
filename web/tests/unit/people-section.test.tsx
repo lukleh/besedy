@@ -714,7 +714,7 @@ describe("accounts", () => {
 
   it("do not get the access back when Enter is pressed in the name", async () => {
     await show([grant("gone", { status: "REVOKED" })], ADMIN, {
-      accounts: [account("gone")],
+      accounts: [account("gone"), account("a")],
       viewer: SYSTEM_ADMIN,
     });
     fireEvent.change(screen.getByRole("textbox", { name: t.search }), { target: { value: "gone" } });
