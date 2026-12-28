@@ -177,6 +177,45 @@ test.describe("Listening @smoke", () => {
     await expectPlaybackAdvances(page);
   });
 
+  test("the progress bar shows the saved place while the audio is still loading", async ({
+    browser,
+  }) => {
+    // In WebKit a page's requests bypass page.route once a service worker controls it.
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    await waitForAudioLength(context);
+    const page = await context.newPage();
+    await loginAsEmail(page, await newPerson("listener"));
+    await page.goto(URLS.recording(LONG_RECORDING.hash));
+    await waitForPageReady(page);
+    await dragPlaybackTo(page, 0.5);
+    const stoppedAt = (await playbackPosition(page))!;
+    await expect.poll(() => savedPosition(page, LONG_RECORDING.hash)).toBeCloseTo(stoppedAt, 0);
+
+    // A slow connection: everything but the audio arrives.
+    let deliver = () => {};
+    const delivered = new Promise<void>((resolve) => (deliver = resolve));
+    await page.route(/\/audio(\?|$)/, async (route) => {
+      await delivered;
+      await route.continue();
+    });
+    await page.reload();
+    const bar = page.getByRole("slider", { name: /playback progress/i });
+    const share = async () =>
+      Number(await bar.getAttribute("aria-valuenow")) /
+      Number(await bar.getAttribute("aria-valuemax"));
+    await expect.poll(share).toBeCloseTo(0.5, 1);
+    expect(
+      await page.locator("audio").evaluate((audio: HTMLAudioElement) => audio.readyState)
+    ).toBe(0);
+
+    // The audio then starts from the place the bar showed.
+    deliver();
+    await page.getByTestId("audio-play-button").click();
+    await expectPlaybackAdvances(page);
+    expect(await playbackPosition(page)).toBeGreaterThan(stoppedAt - 2);
+    await context.close();
+  });
+
   test("an iPhone keeps the AAC copy when a request fails after a reconnect", async ({
     browser,
     browserName,

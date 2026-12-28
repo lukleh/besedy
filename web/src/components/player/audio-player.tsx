@@ -80,6 +80,7 @@ export function AudioPlayer({
   seekKey,
   playbackEnd,
   autoPlayOnSeek,
+  knownDuration = 0,
   playbackRate,
   sleepTimerEnabled = true,
   mediaMetadata,
@@ -110,6 +111,8 @@ export function AudioPlayer({
   // read it (see AudioPlayerChrome), and the debug panel while it is open.
   const [timeClock] = useState(() => createPlaybackClock());
   const [duration, setDuration] = useState(0);
+  // 0 while neither the audio nor the page has told the length.
+  const effectiveDuration = duration || knownDuration;
   const [isBuffering, setIsBuffering] = useState(false);
   const [showDebug, setShowDebug] = useState(false);
   const {
@@ -323,7 +326,8 @@ export function AudioPlayer({
     queueMicrotask(() => {
       setIsBuffering(false);
       clearMediaError();
-      setCurrentTime(restoreAfterSourceSwitch?.time ?? 0);
+      // A seek requested in the same render is queued by now; show it.
+      setCurrentTime(pendingSeekRef.current?.time ?? 0);
       setDuration(0);
       setIsPlaying(false);
       resetBufferDiagnostics();
@@ -375,6 +379,8 @@ export function AudioPlayer({
       }
     } else {
       pendingSeekRef.current = { time: seekTo, autoPlay: !!autoPlayOnSeek };
+      // Show it now: on a slow connection the metadata takes a while.
+      setCurrentTime(seekTo);
       logDebugEvent(
         'seek',
         'External seek queued',
@@ -803,7 +809,7 @@ export function AudioPlayer({
     if (!audio) return;
     const base = relativeSeekBase(audio);
     // Until the duration is known it is 0, which would send playback to the start.
-    const time = duration > 0 ? Math.min(duration, base + 10) : base + 10;
+    const time = effectiveDuration > 0 ? Math.min(effectiveDuration, base + 10) : base + 10;
     seekFromControls(time);
   };
 
@@ -863,7 +869,7 @@ export function AudioPlayer({
           {
             // Until the duration is known it is 0, as in skipForward.
             const base = relativeSeekBase(audio);
-            seekFromControls(duration > 0 ? Math.min(duration, base + 5) : base + 5);
+            seekFromControls(effectiveDuration > 0 ? Math.min(effectiveDuration, base + 5) : base + 5);
           }
           break;
         case 'ArrowUp':
@@ -880,7 +886,7 @@ export function AudioPlayer({
           break;
       }
     },
-    [togglePlay, duration, seekFromControls, relativeSeekBase, adjustVolume, toggleMute],
+    [togglePlay, effectiveDuration, seekFromControls, relativeSeekBase, adjustVolume, toggleMute],
   );
 
   // Register keyboard shortcuts
@@ -925,7 +931,7 @@ export function AudioPlayer({
         catalogId={catalogId}
         clock={timeClock}
         downloadEventId={downloadEventId}
-        duration={duration}
+        duration={effectiveDuration}
         hash={hash}
         isBuffering={isBuffering}
         isDownloaded={cacheStatus === 'complete'}
