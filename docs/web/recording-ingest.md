@@ -73,9 +73,9 @@ Restart it after `just setup-jobs`, which removes the `ml` extra it needs.
 
 ## Post-ingest command
 
-System administrators can set one command on **Admin -> Uploads** that the worker runs after each
-successful ingest. Because it runs with the operator's privileges, the host decides: it
-runs only when `ingest-worker.env` enables it and holds exactly the same command as an
+System administrators can set one command on **Admin -> Uploads** that the worker runs
+after each successful ingest. Because it runs with the operator's privileges, the host
+decides: it runs only when `ingest-worker.env` enables it and holds exactly the same command as an
 approved template. Keep the script in a place the web container cannot write to, and
 restart the worker after changing the env file.
 
