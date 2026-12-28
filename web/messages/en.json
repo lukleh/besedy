@@ -599,13 +599,11 @@
     "nav": {
       "dashboard": "Dashboard",
       "people": "People",
-      "users": "Users",
       "ingest": "Uploads",
       "corrections": "Transcript checks",
       "lookups": "Locations, recorders, albums",
       "catalog": "Catalog",
       "transcriptExport": "Download transcripts",
-      "addUsers": "Add Users",
       "auditLog": "Audit Log",
       "mcpUsage": "MCP Usage",
       "clientErrors": "Client Errors",
@@ -862,236 +860,10 @@
         "registration_failed": "Registration failed"
       }
     },
-    "users": {
-      "title": "Users",
-      "description": "Manage user accounts and permissions",
-      "stats": {
-        "totalUsers": "Total Users",
-        "active": "Active",
-        "pending": "Pending",
-        "blocked": "Blocked"
-      },
-      "search": {
-        "placeholder": "Search by name or email...",
-        "clear": "Clear search",
-        "filterByStatus": "Filter by status",
-        "allStatuses": "All statuses"
-      },
-      "table": {
-        "user": "User",
-        "status": "Status",
-        "addedBy": "Added By",
-        "role": "Role",
-        "access": "Access",
-        "catalogs": "Catalogs",
-        "lastActivity": "Last Activity",
-        "lastPlayed": "Last Audio Access",
-        "added": "Added",
-        "actions": "Actions"
-      },
-      "status": {
-        "pending": "Pending",
-        "active": "Active",
-        "blocked": "Blocked"
-      },
-      "roles": {
-        "superadmin": "Superadmin",
-        "admin": "Admin"
-      },
-      "loading": "Loading...",
-      "noUsersFound": "No users found",
-      "noPendingAdmissionsFound": "No pending admissions found",
-      "noName": "No name",
-      "never": "Never",
-      "pendingUser": "Pending User",
-      "addedAt": "Added {time}"
-    },
     "userDetail": {
-      "backToUsers": "Back to Users",
-      "returnToUsers": "Return to Users",
-      "notFound": "User not found",
       "memberSince": "Member since:",
       "lastLogin": "Last login:",
-      "activated": "Activated:",
-      "addedBy": "Added by:",
-      "catalogAccess": "Catalog Access",
-      "catalogAccessDesc": "Manage which catalogs this user can access",
-      "noAccessYet": "No catalog access granted yet.",
-      "addCatalogAccess": "Add Catalog Access",
-      "selectCatalog": "Select catalog",
-      "enterName": "Enter name",
-      "role": "Role"
-    },
-    "actions": {
-      "viewDetails": "View Details",
-      "activate": "Activate",
-      "block": "Block",
-      "blockUser": "Block User",
-      "deleteUser": "Delete User",
-      "deleting": "Deleting...",
-      "manageCatalogAccess": "Manage Catalog Access",
-      "manageAdminRole": "Manage Admin Role",
-      "removeAdmin": "Remove Admin",
-      "makeAdmin": "Make Admin",
-      "savingChanges": "Saving...",
-      "saveChanges": "Save Changes",
-      "removeAccess": "Remove access",
-      "editPendingAccess": "Edit Pending Access",
-      "revokePendingAccess": "Revoke Pending Access",
-      "revoking": "Revoking..."
-    },
-    "dialogs": {
-      "blockUser": {
-        "title": "Block User",
-        "description": "Are you sure you want to block {name}? They will not be able to access the application until unblocked by an administrator."
-      },
-      "deleteUser": {
-        "title": "Delete User Permanently",
-        "description": "Are you sure you want to permanently delete {name}? This action cannot be undone. All their sessions and catalog access will be removed."
-      },
-      "adminRole": {
-        "title": "Manage Admin Role",
-        "description": "Configure admin status for {name}",
-        "isAdminLabel": "Administrator access",
-        "grantRole": "Grant Admin Role",
-        "grantDesc": "Admins can manage users, pending access, and catalog access",
-        "removeTitle": "Remove Admin Role",
-        "grantTitle": "Grant Admin Role",
-        "removeConfirm": "Remove admin privileges from {name}? They will no longer be able to manage users or catalogs.",
-        "grantConfirm": "Grant admin privileges to {name}? They will be able to manage users, pending access, and catalog access."
-      },
-      "catalogAccess": {
-        "title": "Manage Catalog Access",
-        "description": "Configure catalog access for {name}",
-        "currentAccess": "Current Access",
-        "noAccessYet": "No catalog access granted yet.",
-        "addAccess": "Add Catalog Access",
-        "selectCatalog": "Select catalog",
-        "role": "Role"
-      },
-      "editPendingAdmission": {
-        "title": "Edit Pending Admission",
-        "description": "Update the pending admission for {email}",
-        "role": "Role",
-        "notes": "Notes",
-        "notesPlaceholder": "Optional notes about this pending admission...",
-        "multiGrantNotice": "This email already has pending grants in multiple catalogs. You can update the shared admission notes here, but catalog-specific grant changes belong in catalog settings.",
-        "multiGrantCatalogs": "Pending catalog grants"
-      },
-      "revokePendingAdmission": {
-        "title": "Revoke Pending Admission",
-        "description": "Are you sure you want to revoke the pending admission for {email}? They will not be able to sign in until admitted again."
-      }
-    },
-    "pendingAdmissions": {
-      "title": "Add Users",
-      "description": "Add users to the allowlist. They can sign in once added.",
-      "addUser": "Add User",
-      "stats": {
-        "pendingUsers": "Pending Users",
-        "waitingForLogin": "Waiting for first sign-in",
-        "howItWorks": "How it works",
-        "howItWorksDesc": "Users you add here can sign in with Google OAuth. Their account activates on first login."
-      },
-      "table": {
-        "email": "Email",
-        "status": "Status",
-        "catalogs": "Catalogs",
-        "added": "Added",
-        "catalogCount": "{count} catalog",
-        "catalogCountPlural": "{count} catalogs",
-        "none": "None"
-      },
-      "noPending": "No pending users. Add someone to get started.",
-      "dialog": {
-        "title": "Add User",
-        "description": "Add a new user to the system. They can sign in with this email address using Google OAuth.",
-        "emailLabel": "Email address",
-        "emailPlaceholder": "user@example.com",
-        "assignAccess": "Assign content access",
-        "catalog": "Catalog",
-        "selectCatalog": "Select catalog",
-        "role": "Role",
-        "selectRole": "Select role"
-      },
-      "toast": {
-        "userAdded": "User added",
-        "userAddedWithAccess": "{email} has been added with {level} access to {catalog}."
-      }
-    },
-    "toasts": {
-      "userUpdated": "User updated",
-      "userUpdatedDesc": "The user status has been updated successfully.",
-      "userStatusUpdated": "User status has been updated.",
-      "userNameUpdated": "User name has been updated.",
-      "adminRoleUpdated": "Admin role updated",
-      "adminRoleUpdatedDesc": "The admin role has been updated successfully.",
-      "adminRoleHasBeenUpdated": "Admin role has been updated.",
-      "accessGranted": "Access granted",
-      "accessGrantedDesc": "Catalog access has been granted successfully.",
-      "accessHasBeenGranted": "Catalog access has been granted.",
-      "accessUpdated": "Access updated",
-      "accessUpdatedDesc": "Access level has been updated successfully.",
-      "accessHasBeenUpdated": "Access level has been updated.",
-      "accessRemoved": "Access removed",
-      "accessRemovedDesc": "Catalog access has been removed.",
-      "accessHasBeenRemoved": "Catalog access has been removed.",
-      "userDeleted": "User deleted",
-      "userHasBeenDeleted": "The user has been permanently deleted.",
-      "pendingAdmissionUpdated": "Pending admission updated",
-      "pendingAdmissionHasBeenUpdated": "The pending admission has been updated.",
-      "pendingAdmissionRevoked": "Pending admission revoked",
-      "pendingAdmissionHasBeenRevoked": "The pending admission has been revoked.",
-      "error": "Error"
-    },
-    "catalogRoles": {
-      "listener": "Listener",
-      "listenerDesc": "Listen to released audio",
-      "reader": "Reader",
-      "readerDesc": "Listen and read or search transcripts",
-      "corrector": "Transcript checker",
-      "correctorDesc": "Reader access plus checking transcripts against the recording",
-      "host": "Host",
-      "hostDesc": "Reader access, checking transcripts, and management of ordinary grants",
-      "curator": "Curator",
-      "curatorDesc": "Editorial control, downloads, and unreleased content",
-      "catalog_admin": "Catalog admin",
-      "catalog_adminDesc": "All catalog permissions and protected grants"
-    },
-    "invitations": {
-      "title": "Add Users",
-      "description": "Add users to the allowlist. They can sign in once added.",
-      "addUser": "Add User",
-      "stats": {
-        "pendingUsers": "Pending Users",
-        "waitingForLogin": "Waiting for first sign-in",
-        "howItWorks": "How it works",
-        "howItWorksDesc": "Users you add here can sign in with Google OAuth. Their account activates on first login."
-      },
-      "table": {
-        "email": "Email",
-        "status": "Status",
-        "catalogs": "Catalogs",
-        "added": "Added",
-        "catalogCount": "{count} catalog",
-        "catalogCountPlural": "{count} catalogs",
-        "none": "None"
-      },
-      "noPending": "No pending users. Add someone to get started.",
-      "dialog": {
-        "title": "Add User",
-        "description": "Add a new user to the system. They can sign in with this email address using Google OAuth.",
-        "emailLabel": "Email address",
-        "emailPlaceholder": "user@example.com",
-        "assignAccess": "Optional: Assign catalog access",
-        "catalog": "Catalog",
-        "noCatalog": "No catalog (add later)"
-      },
-      "toast": {
-        "userAdded": "User added",
-        "userAddedWithAccess": "{email} has been added with {level} access to {catalog}.",
-        "userAddedSimple": "{email} has been added and can now sign in."
-      }
+      "catalogAccess": "Catalog Access"
     },
     "audit": {
       "title": "Audit Log",
@@ -1182,7 +954,7 @@
         "relatedCatalogAccess": "Related Catalog Access",
         "entityNotFound": "The referenced {type} no longer exists",
         "entityError": "Could not load related entity",
-        "viewUser": "View user details",
+        "viewUser": "Open the list of people",
         "duration": "Duration",
         "fileSize": "File size",
         "format": "Format",
@@ -1905,6 +1677,9 @@
       "all": "Everyone ({count})",
       "role": "{role} ({count})",
       "waiting": "Not signed in yet ({count})",
+      "admins": "Besedy administrators ({count})",
+      "none": "No access ({count})",
+      "blocked": "Blocked ({count})",
       "removed": "Access removed ({count})"
     },
     "noMatch": "Nobody here.",
@@ -1912,15 +1687,19 @@
     "loadError": "The list of people could not be loaded.",
     "retry": "Try again",
     "state": {
+      "none": "No access",
       "waiting": "Not signed in yet",
       "removed": "Access removed",
+      "inactive": "Account not active",
       "blocked": "Account blocked"
     },
     "stateOf": {
+      "none": "Account without access to the catalog",
       "active": "Has access",
       "waiting": "Not signed in yet",
       "removed": "Access removed"
     },
+    "systemAdmin": "Besedy administrator",
     "extrasCount": "{count} extra",
     "noName": "No name",
     "role": "Role",
@@ -1933,21 +1712,67 @@
     "addedWhen": "Access given {when}.{by, select, none {} other { Last changed by {by}.}}",
     "removedWhen": "Access removed {when}{by, select, none {} other { by {by}}}.",
     "save": "Save",
+    "saveName": "Save name",
     "cancel": "Cancel",
     "close": "Close",
+    "give": "Give access",
     "restore": "Give access back",
     "remove": "Remove access",
     "removeTitle": "Remove access?",
     "removeActive": "{name} will no longer be able to open the catalog. You can give the access back at any time.",
     "removeActiveByHost": "{name} will no longer be able to open the catalog. Only an administrator can give the access back.",
     "removeWaiting": "{name} will no longer be able to sign in. You can add the same email again later.",
+    "removeWaitingByAdmin": "{name} will no longer be able to sign in. Only an administrator will be able to add the same email again.",
     "saved": "{name}: saved",
+    "given": "{name}: access given",
     "restored": "{name}: access given back",
     "removed": "{name}: access removed",
     "saveFailed": "This could not be saved. Please try again.",
     "readOnly": {
       "self": "You cannot change your own access.",
       "adminOnly": "Only an administrator can change this access."
+    },
+    "account": {
+      "title": "Account",
+      "isAdmin": "A Besedy administrator can open everything, even without a role in the catalog.",
+      "isSuperadmin": "The main Besedy administrator can open everything. This account cannot be blocked or deleted.",
+      "isInactive": "The account is not active yet, so nobody can sign in with it.",
+      "created": "Created {when}.",
+      "lastActivity": "Last activity: {when, select, none {none yet} other {{when}}}",
+      "lastPlayed": "Last opened a recording: {when, select, none {not yet} other {{when}}}",
+      "unblock": "Unblock account",
+      "activate": "Activate account",
+      "hasEvents": "This account cannot be deleted, because events in the catalog were created or edited with it. {blocked, select, yes {It stays blocked, so nobody can sign in with it.} other {You can block it instead, then nobody can sign in with it.}}",
+      "ask": {
+        "block": {
+          "title": "Block account?",
+          "text": "{name} will be signed out at once and can sign in again only after you unblock the account. The role in the catalog stays saved.",
+          "action": "Block account"
+        },
+        "makeAdmin": {
+          "title": "Make a Besedy administrator?",
+          "text": "{name} will see the whole administration and will be able to change access, upload recordings, and block or delete accounts.",
+          "action": "Make administrator"
+        },
+        "removeAdmin": {
+          "title": "Remove from administrators?",
+          "text": "{name} will lose the whole administration of Besedy. {hasRole, select, yes {Only the access given by the role in the catalog stays.} other {{name} will be able to open the catalog only after you give them a role in it.}}",
+          "action": "Remove from administrators"
+        },
+        "delete": {
+          "title": "Delete account?",
+          "text": "The account of {name} will be deleted for good, with its access, bookmarks and saved listening positions. This cannot be undone. The same email can be added again later. If the person should not come back, block the account instead.",
+          "action": "Delete account"
+        }
+      },
+      "done": {
+        "block": "{name}: account blocked",
+        "unblock": "{name}: account unblocked",
+        "activate": "{name}: account activated",
+        "makeAdmin": "{name}: now an administrator",
+        "removeAdmin": "{name}: no longer an administrator",
+        "delete": "{name}: account deleted"
+      }
     },
     "add": {
       "open": "Add person",
@@ -1960,12 +1785,13 @@
       "done": "{email} has access as {role}.",
       "openKnown": "Open",
       "known": {
+        "none": "{name} already has an account in Besedy, but no role in the catalog.",
         "active": "{name} already has access: {role}.",
         "waiting": "{name} was already added and has not signed in yet: {role}.",
         "removed": "{name} had access before, but it was removed."
       },
       "adminOnly": "Only an administrator can add this person.",
-      "conflict": "This email is or was already in Besedy. Ask an administrator to look at it."
+      "conflict": "Something about this email has just changed. Close this window and check whether it is already in the list."
     },
     "welcome": {
       "noEmail": "Besedy does not send any email. Please let the person know yourself:",

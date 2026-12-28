@@ -8,7 +8,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { test, expect } from "./helpers/base-test";
-import { getUserIdByEmail, loginAs, pool, ROLE_EMAILS, type UserRole } from "./helpers/auth";
+import { loginAs, pool, type UserRole } from "./helpers/auth";
 import { acceptConsent, correctionPath, openWorkspace } from "./helpers/correction";
 import { FIRST_RECORDING, LONG_RECORDING, TEST_CATALOG_ID, TEST_EVENTS, URLS } from "./helpers/fixtures";
 import { findLayoutProblems } from "./helpers/layout";
@@ -59,8 +59,6 @@ const PAGES: Record<string, Visit[] | string> = {
   "(app)/admin/lookups": [{ to: "/admin/lookups" }],
   "(app)/admin/mcp": [{ to: "/admin/mcp" }],
   "(app)/admin/people": [{ to: "/admin/people" }, { to: "/admin/people", as: "host" }],
-  "(app)/admin/users": [{ to: "/admin/users" }],
-  "(app)/admin/users/[id]": [{ to: async () => `/admin/users/${await getUserIdByEmail(ROLE_EMAILS.superadmin)}` }],
   "(app)/admin/web-updates": [{ to: "/admin/web-updates" }],
   "(app)/auth/blocked": [{ to: "/auth/blocked", as: "blocked" }],
   "(app)/auth/complete": "passes on to the next page",

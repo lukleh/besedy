@@ -60,6 +60,7 @@ const nextConfig: NextConfig = {
       ["/catalog/:id/settings", "/admin"],
       ["/admin/catalogs", "/admin/catalog"],
       ["/admin/transcript-order", "/admin/catalog"],
+      ["/admin/users/:id*", "/admin/people"],
     ].map(([source, destination]) => ({ source, destination, permanent: false }));
   },
   async headers() {

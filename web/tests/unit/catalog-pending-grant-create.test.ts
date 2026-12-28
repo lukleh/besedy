@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { createPendingCatalogGrant } from "@/lib/admission/catalog-pending-grant-create";
+import { PendingAdmissionUnavailableError } from "@/lib/admission/pending-admission-sync";
 import { grantForRole } from "@/lib/policy/catalog-permissions";
 
 const CATALOG_ID = "20260101_000000";
@@ -41,9 +42,6 @@ vi.mock("@/lib/db", () => ({
     user: {
       findUnique: vi.fn(),
     },
-    portalAdmission: {
-      findUnique: vi.fn(),
-    },
     pendingCatalogGrant: {
       findUnique: vi.fn(),
     },
@@ -60,7 +58,6 @@ describe("catalog pending grant create", () => {
   let prisma: {
     workflowGroup: { findUnique: ReturnType<typeof vi.fn> };
     user: { findUnique: ReturnType<typeof vi.fn> };
-    portalAdmission: { findUnique: ReturnType<typeof vi.fn> };
     pendingCatalogGrant: { findUnique: ReturnType<typeof vi.fn> };
     $transaction: ReturnType<typeof vi.fn>;
   };
@@ -96,7 +93,6 @@ describe("catalog pending grant create", () => {
       isActive: true,
     });
     prisma.user.findUnique.mockResolvedValue(null);
-    prisma.portalAdmission.findUnique.mockResolvedValue(null);
   });
 
   it("rejects invitations to a foreign source without reading or changing its grants", async () => {
@@ -225,6 +221,42 @@ describe("catalog pending grant create", () => {
 
     expect(response.status).toBe(200);
     expect(syncPendingAdmissionState).toHaveBeenCalled();
+  });
+
+  // What signing in leaves behind: a consumed grant that outlives the account.
+  describe("for an address whose account was deleted", () => {
+    const invite = () =>
+      createPendingCatalogGrant(
+        new NextRequest(
+          `http://localhost/api/catalogs/${CATALOG_ID}/pending-catalog-grants`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: "back@example.com", role: "listener" }),
+          }
+        ),
+        CATALOG_ID
+      );
+
+    it("invites it again and replaces the grant used before", async () => {
+      const used = { role: "reader", extraPermissions: [], status: "CONSUMED" };
+      prisma.pendingCatalogGrant.findUnique.mockResolvedValue(used);
+
+      expect((await invite()).status).toBe(200);
+      expect(syncPendingAdmissionState).toHaveBeenCalledWith(
+        expect.objectContaining({ email: "back@example.com", role: "listener" }),
+        expect.objectContaining({ expectedGrant: used }),
+        expect.anything()
+      );
+    });
+
+    it("answers 409 when somebody has signed in with it in the meantime", async () => {
+      prisma.pendingCatalogGrant.findUnique.mockResolvedValue(null);
+      syncPendingAdmissionState.mockRejectedValueOnce(
+        new PendingAdmissionUnavailableError()
+      );
+      expect((await invite()).status).toBe(409);
+    });
   });
 
   it("blocks owners from reopening revoked pending OWNER grants through create", async () => {

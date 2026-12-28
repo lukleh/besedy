@@ -13,64 +13,6 @@ interface RouteParams {
 }
 
 /**
- * GET /api/admin/users/:id - Get user details
- */
-export async function GET(_request: NextRequest, { params }: RouteParams) {
-  try {
-    await requireAdminCapability({ message: "Unauthorized" });
-
-    const paramsResult = validateParams(await params, UserIdParamSchema);
-    if (!paramsResult.success) return paramsResult.response;
-    const { id } = paramsResult.data;
-
-    const user = await prisma.user.findUnique({
-      where: { id },
-      include: {
-        invitedBy: {
-          select: { id: true, name: true, email: true },
-        },
-        catalogAccess: {
-          where: {
-            status: "ACTIVE",
-          },
-          include: {
-            catalog: {
-              select: { id: true, label: true },
-            },
-          },
-        },
-      },
-    });
-
-    if (!user) {
-      return notFound("user");
-    }
-
-    if (user.email) {
-      const admission = await prisma.portalAdmission.findUnique({
-        where: { email: user.email },
-        select: {
-          admittedAt: true,
-          admittedBy: {
-            select: { id: true, name: true, email: true },
-          },
-        },
-      });
-
-      return NextResponse.json({
-        ...user,
-        invitedBy: admission?.admittedBy ?? user.invitedBy,
-        invitedAt: admission?.admittedAt ?? user.invitedAt,
-      });
-    }
-
-    return NextResponse.json(user);
-  } catch (error) {
-    return handlePrismaError(error, "user", "fetch");
-  }
-}
-
-/**
  * DELETE /api/admin/users/:id - Permanently delete a user
  * Deletes the user and all related data (sessions, accounts, catalog access).
  * Clears foreign key references from admission and access lifecycle rows.

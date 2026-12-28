@@ -390,7 +390,8 @@ grants. No catalog permission opens any of these, nor any `/api/admin` route.
 
 The administration is a shared section whose pages each check access. A person
 sees only the pages their permissions open: `manage_access` opens People, which
-uses the catalog's own access routes, and `manage_lookups` opens the lists. Any
+uses the catalog's own access routes, and `manage_lookups` opens the lists. The
+accounts themselves, on the same People page, stay with system administrators. Any
 of these, `edit_correction_guide` and `bulk_export_transcripts` also open the
 Catalog page, where each part checks its own permission; without the right to
 edit the check rules a person reads them. `web/src/lib/access/sprava-pages.ts`

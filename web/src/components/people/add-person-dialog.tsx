@@ -150,7 +150,7 @@ function AddPersonForm({
               <span className="min-w-0 [overflow-wrap:anywhere]">
                 {t(`add.known.${known.state}`, {
                   name: known.name ?? known.email ?? "",
-                  role: tRoles(known.role),
+                  role: known.role ? tRoles(known.role) : "",
                 })}
               </span>
               <Button

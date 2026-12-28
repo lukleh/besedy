@@ -3,6 +3,7 @@ import prisma from "@/lib/db";
 import { requireArchive } from "@/lib/archive";
 import { requireAuth } from "@/lib/auth/permissions";
 import { logPendingCatalogGrantEvent } from "@/lib/audit/logger";
+import { hasSystemCatalogAuthority } from "@/lib/policy/actor";
 import { resolveCatalogManagementActor } from "@/lib/access/catalog-management-route-access";
 import {
   AdminDeniedAdmissionReopenError,
@@ -96,6 +97,11 @@ export async function deletePendingCatalogRecord(
       return forbidden("Only catalog administrators can revoke this access");
     }
 
+    // A system administrator's removal holds against hosts, who could
+    // otherwise add the address again.
+    const reason = hasSystemCatalogAuthority(managementAccess.actor)
+      ? "ADMIN_DENIED"
+      : "LAST_SPONSOR_REMOVED";
     await prisma.$transaction(async (tx) => {
       await revokePendingAdmissionState(
         {
@@ -109,7 +115,7 @@ export async function deletePendingCatalogRecord(
         },
         {
           actorId: userId,
-          reason: "LAST_SPONSOR_REMOVED",
+          reason,
           expectedGrant: { ...pendingGrant, status: "PENDING" },
         },
         tx
@@ -128,7 +134,7 @@ export async function deletePendingCatalogRecord(
         catalogId: pendingGrant.catalogId,
         role: pendingGrant.role,
         extraPermissions: pendingGrant.extraPermissions,
-        revocationReason: "LAST_SPONSOR_REMOVED",
+        revocationReason: reason,
       },
     });
 

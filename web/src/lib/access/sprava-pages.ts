@@ -5,7 +5,6 @@ import { getCatalogParts } from "@/lib/catalog/catalog-parts";
 export const SPRAVA_PAGES = [
   { id: "overview", href: "/admin", titleKey: "nav.dashboard" },
   { id: "people", href: "/admin/people", titleKey: "nav.people" },
-  { id: "users", href: "/admin/users", titleKey: "nav.users" },
   { id: "ingest", href: "/admin/ingest", titleKey: "nav.ingest" },
   { id: "corrections", href: "/admin/corrections", titleKey: "nav.corrections" },
   { id: "lookups", href: "/admin/lookups", titleKey: "nav.lookups" },

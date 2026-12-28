@@ -85,7 +85,7 @@ describe("catalog route state helpers", () => {
     ["/bookmarks", "/catalog"],
     ["/admin", "/catalog"],
     ["/admin/people", "/catalog"],
-    ["/admin/users/u1", "/admin/users"],
+    ["/admin/audit/a1", "/admin/audit"],
     ["/catalog/c1/events/unassigned", "/catalog/c1?tab=events"],
     ["/catalog/c1/event/7/artwork", "/catalog/c1/event/7"],
     ["/catalog/c1/recording/hash123/correction", "/catalog/c1/correction"],
