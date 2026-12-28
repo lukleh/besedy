@@ -23,13 +23,15 @@ async function open({ canEdit = true, userId = "u1", isDefault = false, text = "
     if (init?.method === "PUT") body = JSON.parse(String(init.body)).body;
     return { guide: { body, isDefault } };
   });
-  const view = render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <CorrectionRules catalogId="c1" userId={userId} canEdit={canEdit} />
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const page = (props: { userId: string; canEdit: boolean }) => (
+    <QueryClientProvider client={client}>
+      <CorrectionRules catalogId="c1" {...props} />
     </QueryClientProvider>
   );
+  const view = render(page({ userId, canEdit }));
   await screen.findByText(canEdit ? "edit" : "readOnly").catch(() => screen.findByRole("textbox"));
-  return view;
+  return { ...view, show: (props: { userId: string; canEdit: boolean }) => view.rerender(page(props)) };
 }
 
 describe("transcript check rules", () => {
@@ -72,6 +74,31 @@ describe("transcript check rules", () => {
 
     await open();
     expect(screen.getByRole("textbox")).toHaveValue("Saved rules and more");
+  });
+
+  it.each([
+    ["may no longer edit", { userId: "u1", canEdit: false }],
+    ["is somebody else", { userId: "u2", canEdit: true }],
+  ])("puts an open draft away when the person %s", async (_, person) => {
+    const { show } = await open();
+    await userEvent.click(button("edit"));
+    await userEvent.type(screen.getByRole("textbox"), " and more");
+    show(person);
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.getByText("Saved rules")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["saves", ["save"]],
+    ["discards", ["cancel", "discard"]],
+  ])("keeps newer text from another tab when this one %s its own", async (_, clicks) => {
+    await open();
+    await userEvent.click(button("edit"));
+    await userEvent.type(screen.getByRole("textbox"), "!");
+    store.set("besedy-correction-rules-draft:c1:u1", "Newer text");
+    for (const name of clicks) await userEvent.click(button(name));
+    await waitFor(() => expect(screen.queryByRole("textbox")).not.toBeInTheDocument());
+    expect([...store.values()]).toEqual(["Newer text"]);
   });
 
   it("saves the text and forgets the draft", async () => {
