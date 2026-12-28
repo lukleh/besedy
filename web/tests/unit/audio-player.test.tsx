@@ -891,7 +891,10 @@ describe("AudioPlayer retry logic", () => {
     expect(playMock).toHaveBeenCalledTimes(plays);
   });
 
-  it("resumes when a later failure pauses the element before it is reported", async () => {
+  it.each([
+    ["the reload emptied the element", ["emptied", "canplay"]],
+    ["the audio went on by itself", ["canplay"]],
+  ])("resumes when a later failure pauses the element before it is reported, after %s", async (_recovery, events) => {
     vi.useFakeTimers();
     const { audio, getByRole } = renderPlayer();
     const playMock = vi.fn().mockResolvedValue(undefined);
@@ -900,13 +903,12 @@ describe("AudioPlayer retry logic", () => {
     const setPaused = mockPaused(audio, false);
     await act(async () => audio.dispatchEvent(new Event("play")));
 
-    // The first failure leaves the element unpaused, and the reload empties it.
+    // The first failure leaves the element unpaused.
     setAudioError(audio, 2);
     await act(async () => audio.dispatchEvent(new Event("error")));
     clearAudioError(audio);
     await act(async () => {
-      audio.dispatchEvent(new Event("emptied"));
-      audio.dispatchEvent(new Event("canplay"));
+      for (const event of events) audio.dispatchEvent(new Event(event));
     });
 
     setAudioError(audio, 2);

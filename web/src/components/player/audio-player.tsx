@@ -155,9 +155,9 @@ export function AudioPlayer({
   const userInitiatedRef = useRef(false);
   const playIntentRef = useRef(false);
   const pendingSeekRef = useRef<PendingSeek | null>(null);
-  // Whether the last failure left the element unpaused, as in WebKit. Chromium
-  // has paused it by the time it reports the error.
-  const failedUnpausedRef = useRef(false);
+  // The failure that left the element unpaused, as in WebKit. Chromium has
+  // paused it by the time it reports the error.
+  const unpausedErrorRef = useRef<MediaError | null>(null);
 
   const { cancelSleepFade, sleepFadeOutAndPause } = useSleepFade({
     audioRef,
@@ -428,7 +428,6 @@ export function AudioPlayer({
     // element, often only after the page is visible again, and the element
     // reports 0 from then on. Queue the listener's position for its metadata.
     const handleEmptied = () => {
-      failedUnpausedRef.current = false;
       // A retry and Retry bring their own position. A source switch decides
       // again right after this, and drops it for another recording.
       if (
@@ -561,7 +560,9 @@ export function AudioPlayer({
       // unpaused. Any other pause, also by a phone call or another app, is a
       // stop that nothing here may undo. A Play right after it sends its own
       // event.
-      if (!audio.error || failedUnpausedRef.current) playIntentRef.current = false;
+      if (!audio.error || audio.error === unpausedErrorRef.current) {
+        playIntentRef.current = false;
+      }
       setIsPlaying(false);
       setIsBuffering(false); // Clear buffering state when paused
       onPlayingChange?.(false);
@@ -574,7 +575,7 @@ export function AudioPlayer({
     };
 
     const handleErrorEvent = () => {
-      failedUnpausedRef.current = !audio.paused;
+      unpausedErrorRef.current = audio.paused ? null : audio.error;
       handleError();
     };
 
