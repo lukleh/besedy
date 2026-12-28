@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/responsive-menu";
 import type { PlaybackClock } from "@/lib/playback-clock";
 import { formatRecordingDate } from "@/lib/date-format";
+import { parseDurationHmsToSeconds } from "@/lib/catalog-events/utils";
 import { resolveRecordingDisplay } from "@/lib/catalog-recordings/metadata";
 import type { CatalogEntryResponse } from "@/types/catalog";
 import type { RecordingSeekRequest } from "./use-recording-playback";
@@ -277,6 +278,7 @@ export function RecordingAudioSection({
         recordingHash={hash}
         catalogId={catalogId}
         downloadEventId={downloadEventId}
+        knownDuration={Math.max(0, parseDurationHmsToSeconds(recording.duration ?? null))}
         onTimeUpdate={currentTimeSetter}
         onDurationChange={onDurationChange}
         onPlayingChange={onPlayingChange}

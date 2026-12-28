@@ -63,6 +63,31 @@ final class DeviceChecks: XCTestCase {
     wait(for: page.staticTexts["audio.muted is false"])
   }
 
+  /// The page stays open and visible, so only the player itself can notice.
+  func testMediaProcessLoss() {
+    signIn()
+    openPage()
+    wait(for: slider)
+    sleep(3)
+    XCTAssertEqual(seconds(), 300, accuracy: 1)
+    XCUIDevice.shared.press(.home)
+    sleep(2)
+    safari.activate()
+    wait(for: slider)
+    endMediaProcess()
+    sleep(4)
+    XCTAssertEqual(seconds(), 300, accuracy: 1)
+    page.buttons["Play"].tap()
+    sleep(4)
+    XCTAssertEqual(seconds(), 304, accuracy: 3)
+
+    // While it plays, WebKit resumes by itself.
+    let before = seconds()
+    endMediaProcess()
+    sleep(8)
+    XCTAssertEqual(seconds() - before, 6, accuracy: 4)
+  }
+
   func testDownload() {
     signIn()
     openPage()
@@ -102,6 +127,16 @@ final class DeviceChecks: XCTestCase {
   private func open(_ name: String) {
     let address = ProcessInfo.processInfo.environment[name]!
     XCUIDevice.shared.system.open(URL(string: address)!)
+  }
+
+  private func endMediaProcess() {
+    let address = ProcessInfo.processInfo.environment["KILL_URL"]!
+    let answered = expectation(description: "the media process ended")
+    URLSession.shared.dataTask(with: URL(string: address)!) { _, response, _ in
+      XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+      answered.fulfill()
+    }.resume()
+    wait(for: [answered], timeout: 10)
   }
 
   private func openPage() { open("PAGE_URL") }

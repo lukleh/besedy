@@ -114,6 +114,9 @@ async function createRecording() {
 }
 
 test.describe("published correction @smoke", () => {
+  // Shared with correction.spec.ts and the correction page in layout.spec.ts.
+  test.describe.configure({ lock: "correction" });
+
   test("a corrected segment reaches readers and leaves them when unpublished", async ({ browser, baseURL, request }, testInfo) => {
     test.skip(testInfo.project.name !== "Desktop Chrome", "The correction page needs a large landscape screen");
     test.setTimeout(120_000);
