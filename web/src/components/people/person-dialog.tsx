@@ -25,17 +25,25 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useSession } from "@/contexts/session-context";
 import { fetchJson } from "@/lib/api/fetch-json";
 import { formatRelativeTime } from "@/lib/date-format";
 import type { GrantableExtraPermission } from "@/lib/policy/catalog-permissions";
+import { AccountPart } from "./account-part";
 import { DialogActions } from "./dialog-actions";
-import { usePeopleChange, type PeoplePermissions, type Person } from "./people-data";
+import {
+  isSystemAdmin,
+  useIsChangingPeople,
+  usePeopleChange,
+  type PeoplePermissions,
+  type Person,
+  type Viewer,
+} from "./people-data";
 import { RolePicker } from "./role-picker";
 import { WelcomeMessage } from "./welcome-message";
 
 interface PersonDialogProps {
   catalogId: string;
+  viewer: Viewer;
   person: Person | null;
   open: boolean;
   permissions: PeoplePermissions;
@@ -58,7 +66,14 @@ export function PersonDialog({
 }: PersonDialogProps) {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
+      <DialogContent
+        // Not into the first field: on phones the keyboard would cover the panel.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus();
+        }}
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         {person && <PersonDetail key={person.key} person={person} onClose={onClose} {...props} />}
       </DialogContent>
     </Dialog>
@@ -67,6 +82,7 @@ export function PersonDialog({
 
 function PersonDetail({
   catalogId,
+  viewer,
   person,
   permissions,
   onClose,
@@ -76,7 +92,6 @@ function PersonDetail({
   const tRoles = useTranslations("catalogSettings.catalogRoles");
   const tExtras = useTranslations("catalogSettings.extraPermissions");
   const locale = useLocale();
-  const { session } = useSession();
 
   const [role, setRole] = useState(person.role);
   const [extras, setExtras] = useState(person.extraPermissions);
@@ -85,8 +100,19 @@ function PersonDetail({
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
 
   const isRemoved = person.state === "removed";
+  // Somebody without access starts with no role, so none is given by accident.
+  const isNew = person.state === "none";
   const displayName = person.name ?? person.email ?? t("noName");
   const nameChanged = name.trim() !== (person.name ?? "");
+  // The server lets only the main administrator rename the main administrator.
+  const canRename =
+    person.userId !== null &&
+    (viewer.isAdmin
+      ? viewer.isSuperadmin || !person.account?.isSuperadmin
+      : person.canManage);
+  // Where saving would do more than rename, or is not there at all, a system
+  // administrator can save the name alone.
+  const savesNameAlone = viewer.isAdmin && (isRemoved || !person.canManage);
   const isChanged =
     role !== person.role ||
     note.trim() !== (person.notes ?? "") ||
@@ -95,6 +121,17 @@ function PersonDetail({
 
   const accessPath = `/api/catalogs/${catalogId}/access`;
   const pendingPath = `/api/catalogs/${catalogId}/pending-catalog-grants/${encodeURIComponent(person.pendingId ?? "")}`;
+
+  const sendName = () =>
+    fetchJson(`/api/admin/users/${person.userId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name.trim() }),
+    });
+  const rename = usePeopleChange(catalogId, {
+    change: sendName,
+    onSuccess: () => onDone(t("saved", { name: name.trim() })),
+  });
 
   const save = usePeopleChange(catalogId, {
     change: () => {
@@ -110,13 +147,15 @@ function PersonDetail({
           body: JSON.stringify({ role, extraPermissions, notes: note.trim() || null }),
         });
       }
+      // Without a role only the name can have changed.
+      if (role === null) return sendName();
       const grant = {
         role,
         extraPermissions,
         notes: note.trim(),
         userName: nameChanged ? name.trim() : undefined,
       };
-      return isRemoved
+      return isRemoved || isNew
         ? fetchJson(accessPath, {
             method: "POST",
             headers,
@@ -128,7 +167,10 @@ function PersonDetail({
             body: JSON.stringify(grant),
           });
     },
-    onSuccess: () => onDone(t(isRemoved ? "restored" : "saved", { name: name.trim() || displayName })),
+    onSuccess: () => {
+      const done = isRemoved ? "restored" : isNew && role !== null ? "given" : "saved";
+      onDone(t(done, { name: name.trim() || displayName }));
+    },
   });
 
   const remove = usePeopleChange(catalogId, {
@@ -139,16 +181,18 @@ function PersonDetail({
     onSuccess: () => onDone(t("removed", { name: displayName })),
   });
 
-  const isBusy = save.isPending || remove.isPending;
+  const isBusy = useIsChangingPeople(catalogId);
 
-  const facts = (
+  const facts = (person.addedAt || person.isBlocked) && (
     <div className="space-y-1 text-sm text-muted-foreground">
-      <p>
-        {t("addedWhen", {
-          when: formatRelativeTime(person.addedAt, locale),
-          by: person.addedBy ?? "none",
-        })}
-      </p>
+      {person.addedAt && (
+        <p>
+          {t("addedWhen", {
+            when: formatRelativeTime(person.addedAt, locale),
+            by: person.addedBy ?? "none",
+          })}
+        </p>
+      )}
       {isRemoved && person.removedAt && (
         <p>
           {t("removedWhen", {
@@ -159,6 +203,16 @@ function PersonDetail({
       )}
       {person.isBlocked && <p>{t("state.blocked")}</p>}
     </div>
+  );
+
+  const accountPart = person.account && (
+    <AccountPart
+      catalogId={catalogId}
+      person={person}
+      account={person.account}
+      viewer={viewer}
+      onDone={onDone}
+    />
   );
 
   const removeButton = person.canRevoke && !isRemoved && (
@@ -174,7 +228,44 @@ function PersonDetail({
     </Button>
   );
 
-  const failure = !isBusy && (save.isError || remove.isError) && t("saveFailed");
+  const failure =
+    !isBusy && (save.isError || remove.isError || rename.isError) && t("saveFailed");
+
+  const canSaveName = !isBusy && nameChanged && name.trim() !== "";
+  const nameField = canRename && (
+    <div className="space-y-2">
+      <Label htmlFor="person-name">{t("name")}</Label>
+      <div className="flex items-center gap-2">
+        <Input
+          id="person-name"
+          className="max-sm:h-11"
+          maxLength={100}
+          required={person.name !== null}
+          disabled={isBusy}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || !savesNameAlone) return;
+            // Submitting the form would give the access back.
+            event.preventDefault();
+            if (canSaveName) rename.mutate();
+          }}
+        />
+        {savesNameAlone && (
+          <Button
+            type="button"
+            variant="outline"
+            className="max-sm:h-11"
+            disabled={!canSaveName}
+            onClick={() => rename.mutate()}
+          >
+            {rename.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+            {t("saveName")}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
 
   const extraLabel = (extra: string) =>
     tExtras.has(extra) ? tExtras(extra as GrantableExtraPermission) : extra;
@@ -184,7 +275,11 @@ function PersonDetail({
       <DialogHeader>
         <DialogTitle className="pr-6 [overflow-wrap:anywhere]">{displayName}</DialogTitle>
         <DialogDescription className="[overflow-wrap:anywhere]">
-          {person.name ? person.email : t(`stateOf.${person.state}`)}
+          {person.name
+            ? person.email
+            : isSystemAdmin(person)
+              ? t("systemAdmin")
+              : t(`stateOf.${person.state}`)}
         </DialogDescription>
       </DialogHeader>
 
@@ -202,7 +297,7 @@ function PersonDetail({
 
             <RolePicker roles={permissions.manageableRoles} value={role} onChange={setRole} />
 
-            {permissions.canManageExtras && (
+            {permissions.canManageExtras && role !== null && (
               <fieldset>
                 <legend className="mb-2 text-sm font-medium">{t("extras")}</legend>
                 <div className="divide-y rounded-md border">
@@ -232,36 +327,29 @@ function PersonDetail({
               </fieldset>
             )}
 
-            {person.userId !== null && (
+            {nameField}
+
+            {role !== null && (
               <div className="space-y-2">
-                <Label htmlFor="person-name">{t("name")}</Label>
-                <Input
-                  id="person-name"
-                  maxLength={100}
-                  required={person.name !== null}
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
+                <Label htmlFor="person-note">{t("note")}</Label>
+                <Textarea
+                  id="person-note"
+                  rows={2}
+                  maxLength={500}
+                  placeholder={t("notePlaceholder")}
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
                 />
               </div>
             )}
 
-            <div className="space-y-2">
-              <Label htmlFor="person-note">{t("note")}</Label>
-              <Textarea
-                id="person-note"
-                rows={2}
-                maxLength={500}
-                placeholder={t("notePlaceholder")}
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-              />
-            </div>
+            {accountPart}
 
             <DialogActions error={failure}>
               {removeButton}
               <Button type="submit" disabled={isBusy || (!isRemoved && !isChanged)}>
                 {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-                {isRemoved ? t("restore") : t("save")}
+                {isRemoved ? t("restore") : isNew && role !== null ? t("give") : t("save")}
               </Button>
             </DialogActions>
           </fieldset>
@@ -270,11 +358,13 @@ function PersonDetail({
         <>
           {facts}
           <dl className="space-y-3 text-sm">
-            <div>
-              <dt className="text-muted-foreground">{t("role")}</dt>
-              <dd className="font-medium">{tRoles(person.role)}</dd>
-              <dd>{tRoles(`${person.role}Desc`)}</dd>
-            </div>
+            {person.role && (
+              <div>
+                <dt className="text-muted-foreground">{t("role")}</dt>
+                <dd className="font-medium">{tRoles(person.role)}</dd>
+                <dd>{tRoles(`${person.role}Desc`)}</dd>
+              </div>
+            )}
             {person.extraPermissions.length > 0 && (
               <div>
                 <dt className="text-muted-foreground">{t("extras")}</dt>
@@ -291,10 +381,12 @@ function PersonDetail({
             )}
           </dl>
           <p className="rounded-md bg-muted p-3 text-sm">
-            {person.userId !== null && person.userId === session?.user?.id
+            {person.userId === viewer.userId
               ? t("readOnly.self")
               : t("readOnly.adminOnly")}
           </p>
+          {nameField}
+          {accountPart}
           <DialogActions error={failure}>
             {removeButton}
             <Button type="button" variant="outline" disabled={isBusy} onClick={onClose}>
@@ -310,7 +402,7 @@ function PersonDetail({
             <AlertDialogTitle>{t("removeTitle")}</AlertDialogTitle>
             <AlertDialogDescription className="[overflow-wrap:anywhere]">
               {person.pendingId !== null
-                ? t("removeWaiting", { name: displayName })
+                ? t(viewer.isAdmin ? "removeWaitingByAdmin" : "removeWaiting", { name: displayName })
                 : t(person.canManage ? "removeActive" : "removeActiveByHost", { name: displayName })}
             </AlertDialogDescription>
           </AlertDialogHeader>

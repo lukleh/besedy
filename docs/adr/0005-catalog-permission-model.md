@@ -381,16 +381,17 @@ transcripts for recordings outside correction scope.
 
 ### Outside the catalog scope
 
-The admin panel, user management, audit log, MCP usage telemetry, transcript
-backend order, catalog sync, and a catalog's paths and default and active flags
-remain system-level rights of `admin` and `superadmin`. Here "MCP usage" means
+The admin panel, user management, audit log, browser errors, MCP usage
+telemetry, transcript backend order, catalog sync, and a catalog's paths and
+default and active flags remain system-level rights of `admin` and `superadmin`. Here "MCP usage" means
 the administrative telemetry page, not permission to connect an MCP client;
 client access follows active portal status, and catalog-scoped calls follow live
 grants. No catalog permission opens any of these, nor any `/api/admin` route.
 
 The administration is a shared section whose pages each check access. A person
 sees only the pages their permissions open: `manage_access` opens People, which
-uses the catalog's own access routes, and `manage_lookups` opens the lists. Any
+uses the catalog's own access routes, and `manage_lookups` opens the lists. The
+accounts themselves, on the same People page, stay with system administrators. Any
 of these, `edit_correction_guide` and `bulk_export_transcripts` also open the
 Catalog page, where each part checks its own permission; without the right to
 edit the check rules a person reads them. `web/src/lib/access/sprava-pages.ts`
@@ -401,6 +402,11 @@ people who check transcripts and how much each did in the last 30 days.
 `correct_transcripts` alone does not. Without `see_unreleased` the page and its
 data leave out every recording without a released event the person can open,
 also from the totals and from what people did, archived checks included.
+
+`publish_transcript` opens Uploads, but only to read how each upload turned out,
+without the error message, the uploader's e-mail address or anything about the
+job. Uploading, retrying, removing and the post-ingest command stay with system
+administrators.
 
 Catalog paths and flags were first listed under `manage_catalog_config` and
 were moved here on 2026-10-20. A path decides which CSV files and transcript

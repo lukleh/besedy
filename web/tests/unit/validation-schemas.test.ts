@@ -5,7 +5,6 @@ import {
   HashSchema,
   EmailSchema,
   AccessStatusSchema,
-  UserStatusSchema,
   TranscriptBackendSchema,
   AudioSourceSchema,
   PaginationSchema,
@@ -164,20 +163,6 @@ describe("AccessStatusSchema", () => {
     expect(AccessStatusSchema.safeParse("active").success).toBe(false);
     expect(AccessStatusSchema.safeParse("PENDING").success).toBe(false);
     expect(AccessStatusSchema.safeParse("").success).toBe(false);
-  });
-});
-
-describe("UserStatusSchema", () => {
-  it("accepts valid user statuses", () => {
-    expect(UserStatusSchema.safeParse("ACTIVE").success).toBe(true);
-    expect(UserStatusSchema.safeParse("PENDING").success).toBe(true);
-    expect(UserStatusSchema.safeParse("BLOCKED").success).toBe(true);
-  });
-
-  it("rejects invalid statuses", () => {
-    expect(UserStatusSchema.safeParse("").success).toBe(false);
-    expect(UserStatusSchema.safeParse("SUSPENDED").success).toBe(false);
-    expect(UserStatusSchema.safeParse("active").success).toBe(false);
   });
 });
 

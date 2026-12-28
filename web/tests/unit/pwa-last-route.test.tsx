@@ -52,7 +52,7 @@ describe("resolveRestorableRoute", () => {
     "/",
     "/auth/signin",
     "/api/catalogs",
-    "/admin/users",
+    "/admin/people",
     "/downloads",
     "/settingsx",
     "//evil.example.com/catalog/c1",

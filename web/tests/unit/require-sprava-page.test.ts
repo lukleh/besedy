@@ -50,8 +50,8 @@ describe("administration pages", () => {
     ["reader", []],
     ["corrector", []],
     ["host", ["people", "corrections", "catalog"]],
-    ["curator", ["corrections", "lookups", "catalog"]],
-    ["catalog_admin", ["people", "corrections", "lookups", "catalog"]],
+    ["curator", ["overview", "ingest", "corrections", "lookups", "catalog"]],
+    ["catalog_admin", ["overview", "people", "ingest", "corrections", "lookups", "catalog"]],
   ] as const)("a %s opens %j", async (role, pages) => {
     signIn(role);
     expect(await getSpravaPageIds("u1")).toEqual(pages);
@@ -83,7 +83,13 @@ describe("administration pages", () => {
     await expect(requireSpravaPage("corrections")).resolves.toMatchObject({ userId: "u1" });
     await expect(requireSpravaPage("overview")).rejects.toThrow("NEXT_REDIRECT:/admin/people");
     await expect(requireSpravaPage("lookups")).rejects.toThrow("NEXT_REDIRECT:/admin/people");
-    await expect(requireSpravaPage("users")).rejects.toThrow("NEXT_REDIRECT:/admin/people");
+  });
+
+  it.each(["host", "curator", "catalog_admin"] as const)("does not open operations to a %s", async (role) => {
+    signIn(role);
+    await expect(requireSpravaPage("operations")).rejects.toThrow("NEXT_REDIRECT:/admin");
+    mocks.admin.mockResolvedValue({ canAccessAdmin: true });
+    await expect(requireSpravaPage("operations")).resolves.toMatchObject({ userId: "u1" });
   });
 
   it("keeps out everybody else", async () => {

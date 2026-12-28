@@ -144,6 +144,17 @@ describe("client-error-reporting", () => {
       expect(body.source).toBe("error-boundary");
       expect(body.context).toEqual({ component: "TestComponent" });
     });
+
+    it("says which version of the web it happened in", () => {
+      vi.stubEnv("NEXT_PUBLIC_WEB_VERSION", "web-v2-test");
+      reportClientError({ message: "Test error", context: { component: "TestComponent" } });
+
+      const call = (global.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+      expect(JSON.parse(call[1].body).context).toEqual({
+        component: "TestComponent",
+        webVersion: "web-v2-test",
+      });
+    });
   });
 
   describe("server-side behavior", () => {

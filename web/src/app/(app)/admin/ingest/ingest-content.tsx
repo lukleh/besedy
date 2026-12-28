@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
-import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { Loader2, RefreshCw, Trash2, Upload } from "lucide-react";
+import { Loader2, Trash2, Upload } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,14 +26,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { useReloadSafety } from "@/contexts/reload-safety-context";
 import { useToast } from "@/hooks/use-toast";
 import { useArchive } from "@/hooks/use-archive";
@@ -46,7 +37,6 @@ import { cn, formatBytes } from "@/lib/utils";
 import {
   finalizeUploadResponseSchema,
   getAllowedIngestExtension,
-  isActiveIntakeStatus,
   isRemovableIntakeStatus,
   recordingIntakeListSchema,
   type RecordingIntakeDto,
@@ -56,11 +46,10 @@ import {
   uploadRecording,
   type UploadRecordingEvent,
 } from "@/lib/ingest/upload-client";
-import { IntakeStatus } from "./intake-status";
+import { IntakeList, IntakeRow, refetchWhileActive, ROW_BUTTON } from "./intake-list";
 import { PostCommandCard } from "./post-command-card";
 
 const INTAKES_QUERY_KEY = ["admin-ingest-intakes"];
-const ACTIVE_POLL_INTERVAL_MS = 5000;
 
 type UploadPhase = "pending" | "uploading" | "done" | "error";
 
@@ -174,12 +163,7 @@ export default function IngestContent() {
     queryKey: INTAKES_QUERY_KEY,
     queryFn: () =>
       fetchJson("/api/admin/ingest?limit=50", { schema: recordingIntakeListSchema }),
-    refetchInterval: (query) => {
-      const intakes = query.state.data?.intakes ?? [];
-      return intakes.some((intake) => isActiveIntakeStatus(intake.status))
-        ? ACTIVE_POLL_INTERVAL_MS
-        : false;
-    },
+    refetchInterval: refetchWhileActive,
   });
 
   const uploadMutation = useMutation({
@@ -420,16 +404,11 @@ export default function IngestContent() {
     }
   };
 
-  const intakes = intakesQuery.data?.intakes ?? [];
-  // The last poll failed, or is waiting for the browser to come back online;
-  // the list shown is the last one that loaded.
-  const connectionLost = intakesQuery.isRefetchError || intakesQuery.isPaused;
-
   return (
     <div className="space-y-6" data-testid="admin-ingest-page">
       <div>
-        <h1 className="text-2xl font-semibold">{t("title")}</h1>
-        <p className="text-sm text-muted-foreground">{t("description")}</p>
+        <h1 className="text-2xl font-bold">{t("title")}</h1>
+        <p className="text-muted-foreground">{t("description")}</p>
       </div>
 
       <Card data-testid="ingest-upload-card">
@@ -654,170 +633,62 @@ export default function IngestContent() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-          <div>
-            <CardTitle>{t("jobs.title")}</CardTitle>
-            <CardDescription>{t("jobs.description")}</CardDescription>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => intakesQuery.refetch()}
-            disabled={intakesQuery.isFetching}
+      <IntakeList query={intakesQuery}>
+        {(intake, connectionLost) => (
+          <IntakeRow
+            key={intake.id}
+            catalogId={intake.catalogId}
+            intake={intake}
+            uploader={intake.requestedBy?.name || intake.requestedBy?.email}
+            connectionLost={connectionLost}
+            error={
+              intake.errorCode && (
+                <>
+                  {t.has(`errors.${intake.errorCode}`)
+                    ? t(`errors.${intake.errorCode}`)
+                    : intake.errorCode}
+                  {intake.errorMessage && intake.status !== "REJECTED" && (
+                    <div className="truncate text-xs text-muted-foreground" title={intake.errorMessage}>
+                      {intake.errorMessage}
+                    </div>
+                  )}
+                </>
+              )
+            }
           >
-            <RefreshCw
-              className={`mr-2 h-4 w-4 ${intakesQuery.isFetching ? "animate-spin" : ""}`}
-            />
-            {t("jobs.refresh")}
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {connectionLost && intakesQuery.data && (
-            <p className="mb-3 text-sm text-destructive" data-testid="ingest-refresh-error">
-              {t("jobs.refreshError")}
-            </p>
-          )}
-          {intakesQuery.isLoading ? (
-            <div className="space-y-2">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
-            </div>
-          ) : intakesQuery.error && !intakesQuery.data ? (
-            <p className="text-sm text-destructive">{t("jobs.loadError")}</p>
-          ) : intakes.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t("jobs.empty")}</p>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t("jobs.columns.file")}</TableHead>
-                    <TableHead>{t("jobs.columns.catalog")}</TableHead>
-                    <TableHead>{t("jobs.columns.requestedBy")}</TableHead>
-                    <TableHead>{t("jobs.columns.created")}</TableHead>
-                    <TableHead>{t("jobs.columns.status")}</TableHead>
-                    <TableHead>{t("jobs.columns.result")}</TableHead>
-                    <TableHead className="text-right">{t("jobs.columns.actions")}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {intakes.map((intake) => (
-                    <TableRow key={intake.id} data-testid="ingest-intake-row">
-                      <TableCell>
-                        <div className="max-w-[18rem] truncate font-medium" title={intake.originalFilename}>
-                          {intake.originalFilename}
-                        </div>
-                        <div className="text-xs text-muted-foreground">
-                          {formatBytes(intake.sizeBytes) ?? ""}
-                        </div>
-                        {intake.locationName && intake.dateYear != null && (
-                          <div className="text-xs text-muted-foreground" data-testid="ingest-intake-event">
-                            {intake.locationName} ·{" "}
-                            {[intake.dateDay, intake.dateMonth, intake.dateYear]
-                              .filter((part) => part != null)
-                              .join(". ")}
-                          </div>
-                        )}
-                        {intake.recorderName && (
-                          <div className="text-xs text-muted-foreground" data-testid="ingest-intake-recorder">
-                            {t("jobs.recordedBy", { name: intake.recorderName })}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell>{intake.catalogLabel || intake.catalogId}</TableCell>
-                      <TableCell className="text-sm">
-                        {intake.requestedBy?.name || intake.requestedBy?.email || "—"}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-sm">
-                        {new Date(intake.createdAt).toLocaleString()}
-                      </TableCell>
-                      <TableCell>
-                        <IntakeStatus intake={intake} connectionLost={connectionLost} />
-                      </TableCell>
-                      <TableCell className="text-sm">
-                        <div className="space-y-1">
-                          {intake.audioHash &&
-                            (intake.status === "SUCCEEDED" || intake.status === "REJECTED") && (
-                              <Link
-                                href={`/catalog/${intake.catalogId}/recording/${intake.audioHash}`}
-                                className="font-mono text-xs underline"
-                              >
-                                {intake.audioHash.slice(0, 12)}…
-                              </Link>
-                            )}
-                          {intake.eventId != null && intake.status === "SUCCEEDED" && (
-                            <Link
-                              href={`/catalog/${intake.catalogId}/event/${intake.eventId}`}
-                              className="block text-xs underline"
-                              data-testid="ingest-event-link"
-                            >
-                              {t("jobs.event", { id: intake.eventId })}
-                            </Link>
-                          )}
-                          {intake.errorCode && (
-                            <div className="text-destructive">
-                              <div>
-                                {t.has(`errors.${intake.errorCode}`)
-                                  ? t(`errors.${intake.errorCode}`)
-                                  : intake.errorCode}
-                              </div>
-                              {intake.errorMessage && intake.status !== "REJECTED" && (
-                                <div
-                                  className="max-w-[24rem] truncate text-xs text-muted-foreground"
-                                  title={intake.errorMessage}
-                                >
-                                  {intake.errorMessage}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                          {isAwaitingSubmit(intake) && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => retrySubmitMutation.mutate(intake.id)}
-                              disabled={retrySubmitMutation.isPending}
-                            >
-                              {t("jobs.retrySubmit")}
-                            </Button>
-                          )}
-                          {!intake.errorCode &&
-                            !intake.audioHash &&
-                            !isAwaitingSubmit(intake) && (
-                              <span className="text-muted-foreground">—</span>
-                            )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        {(isRemovableIntakeStatus(intake.status) || isDiscardable(intake)) && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="text-destructive"
-                            onClick={() => setRemoveTarget(intake)}
-                            disabled={
-                              removeMutation.isPending ||
-                              (isDiscardable(intake) &&
-                                (uploadMutation.isPending || retrySubmitMutation.isPending))
-                            }
-                            aria-label={t("jobs.remove")}
-                            data-testid="ingest-remove-button"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            {isAwaitingSubmit(intake) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className={ROW_BUTTON}
+                onClick={() => retrySubmitMutation.mutate(intake.id)}
+                disabled={retrySubmitMutation.isPending}
+              >
+                {t("jobs.retrySubmit")}
+              </Button>
+            )}
+            {(isRemovableIntakeStatus(intake.status) || isDiscardable(intake)) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className={cn(ROW_BUTTON, "text-destructive max-md:w-11")}
+                onClick={() => setRemoveTarget(intake)}
+                disabled={
+                  removeMutation.isPending ||
+                  (isDiscardable(intake) &&
+                    (uploadMutation.isPending || retrySubmitMutation.isPending))
+                }
+                aria-label={t("jobs.remove")}
+                data-testid="ingest-remove-button"
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            )}
+          </IntakeRow>
+        )}
+      </IntakeList>
 
       <PostCommandCard />
 

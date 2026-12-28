@@ -38,6 +38,31 @@ export function getAllowedIngestExtension(filename: string): string | null {
  */
 export const SUBMIT_UNCONFIRMED = "submit_unconfirmed";
 
+/** Every error the page has words for. The worker can also report others. */
+export const INGEST_ERROR_CODES = [
+  "duplicate",
+  SUBMIT_UNCONFIRMED,
+  "submit_failed",
+  "undecodable_audio",
+  "intake_missing",
+  "intake_invalid",
+  "catalog_missing",
+  "accepted_exists",
+  "catalog_add_failed",
+  "run_pipeline_failed",
+  "ingest_failed",
+  "worker_failed",
+  "worker_cancelled",
+  "job_missing",
+  "completion_missing",
+  "remove_failed",
+  "derived_refresh_failed",
+  "sync_failed",
+  "event_exists",
+  "event_not_created",
+  "metadata_not_saved",
+] as const;
+
 /** Statuses the worker can still advance; only these are worth polling for. */
 export const ACTIVE_INTAKE_STATUSES: readonly RecordingIntakeStatus[] = [
   "QUEUED",
@@ -89,6 +114,36 @@ export type RecordingIntakeDto = z.infer<typeof recordingIntakeSchema>;
 
 export const recordingIntakeListSchema = z.object({
   intakes: z.array(recordingIntakeSchema),
+});
+
+/**
+ * What somebody who only reads the results gets: no error message, address,
+ * job or storage detail. An error the page has no words for is "unknown".
+ */
+export const uploadResultSchema = z.object({
+  id: z.string().min(1),
+  originalFilename: z.string(),
+  sizeBytes: z.number(),
+  status: recordingIntakeStatusSchema,
+  /** The state could not be checked this time, so it may be out of date. */
+  statusUnconfirmed: z.boolean(),
+  errorCode: z.enum([...INGEST_ERROR_CODES, "unknown"]).nullable(),
+  /** Null also when there is no such recording to open. */
+  audioHash: z.string().nullable(),
+  eventId: z.number().int().nullable(),
+  uploaderName: z.string().nullable(),
+  recorderName: z.string().nullable(),
+  locationName: z.string().nullable(),
+  dateYear: z.number().int().nullable(),
+  dateMonth: z.number().int().nullable(),
+  dateDay: z.number().int().nullable(),
+  createdAt: z.string(),
+});
+
+export type UploadResult = z.infer<typeof uploadResultSchema>;
+
+export const uploadResultListSchema = z.object({
+  intakes: z.array(uploadResultSchema),
 });
 
 export const createUploadResponseSchema = z.object({

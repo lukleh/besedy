@@ -35,6 +35,7 @@ export function reportClientError(report: ClientErrorReport) {
 
   const payload: ClientErrorReport = {
     ...report,
+    context: { ...report.context, webVersion: process.env.NEXT_PUBLIC_WEB_VERSION },
     url: report.url ?? window.location.href,
     userAgent: report.userAgent ?? navigator.userAgent,
   };

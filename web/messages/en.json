@@ -537,20 +537,15 @@
     "nav": {
       "dashboard": "Dashboard",
       "people": "People",
-      "users": "Users",
-      "ingest": "Ingest",
+      "ingest": "Uploads",
       "corrections": "Check progress",
       "lookups": "Locations, recorders, albums",
       "catalog": "Catalog",
-      "transcriptExport": "Download transcripts",
-      "addUsers": "Add Users",
-      "auditLog": "Audit Log",
-      "mcpUsage": "MCP Usage",
-      "clientErrors": "Client Errors",
-      "webUpdates": "Web Updates"
+      "operations": "Operations",
+      "transcriptExport": "Download transcripts"
     },
     "ingest": {
-      "title": "Recording Ingest",
+      "title": "Uploads",
       "description": "Upload recordings and let the host worker process them into the catalog.",
       "upload": {
         "title": "Upload recordings",
@@ -583,27 +578,20 @@
         "eventChoiceHint": "Events already cover this place and date. Choose the one these recordings belong to, or a separate new event. Adding to a released event publishes the recordings right away."
       },
       "jobs": {
-        "title": "Ingest jobs",
-        "description": "Recent uploads across all catalogs. Active rows refresh automatically.",
+        "title": "Uploaded files",
+        "description": "The last 50 uploads. Those still running refresh by themselves.",
         "refresh": "Refresh",
         "empty": "No recordings have been uploaded yet.",
         "retrySubmit": "Retry submit",
-        "event": "Event #{id}",
+        "openRecording": "Open recording",
+        "openEvent": "Open event",
         "recordedBy": "Recorded by {name}",
+        "uploadedBy": "Uploaded by {name}",
         "remove": "Remove recording",
-        "loadError": "Ingest jobs could not be loaded.",
+        "loadError": "The uploaded files could not be loaded.",
         "refreshError": "The list could not be refreshed; it shows the last state that loaded.",
         "statusStale": "Status is not updating",
         "jobStateUnavailable": "The jobs service cannot be reached; progress is not being checked.",
-        "columns": {
-          "file": "File",
-          "catalog": "Catalog",
-          "requestedBy": "Requested by",
-          "created": "Created",
-          "status": "Status",
-          "actions": "Actions",
-          "result": "Result"
-        },
         "progress": {
           "step": "Step {step}/{total} · {label}",
           "elapsed": "{step} (total {total})",
@@ -646,6 +634,16 @@
         "event_not_created": "Processed, but the event could not be created",
         "metadata_not_saved": "Processed, but the recorder could not be saved"
       },
+      "results": {
+        "description": "What was uploaded to the catalog and how it turned out.",
+        "errors": {
+          "unknown": "Something went wrong. The system administrators can see the details.",
+          "submit_unconfirmed": "It is not certain that processing started.",
+          "remove_failed": "Parts of the recording may still be in the catalog.",
+          "derived_refresh_failed": "The recording is no longer in the catalog, but search could not be updated.",
+          "sync_failed": "Finished, but the catalog could not be updated."
+        }
+      },
       "postCommand": {
         "title": "Post-ingest command",
         "description": "Runs on the host worker once after each successful ingest, with the worker user's privileges. Its output is in the worker log. A failure never changes the ingest result.",
@@ -672,478 +670,18 @@
         "partial": "{done} of {total} recordings queued"
       }
     },
-    "mcp": {
-      "title": "MCP Usage",
-      "description": "Authenticated MCP tool activity by user, OAuth client, tool, and catalog. Search text, transcript content, tokens, and complete arguments are never stored.",
-      "error": "MCP usage analytics could not be loaded.",
-      "empty": "No MCP tool calls were recorded in this period.",
-      "ranges": {
-        "24h": "24h",
-        "7d": "7d",
-        "30d": "30d",
-        "12m": "12m"
-      },
-      "metrics": {
-        "calls": "Tool calls",
-        "users": "Users",
-        "clients": "OAuth clients",
-        "successRate": "Success rate",
-        "averageDuration": "Average duration",
-        "returnedText": "Transcript characters"
-      },
-      "activity": {
-        "title": "Activity over time",
-        "description": "Completed MCP tool calls in the selected period."
-      },
-      "tools": {
-        "title": "Tool usage",
-        "description": "Volume, users, reliability, and latency for each MCP tool."
-      },
-      "users": {
-        "title": "Top users"
-      },
-      "clients": {
-        "title": "OAuth clients"
-      },
-      "catalogs": {
-        "title": "Catalogs"
-      },
-      "recent": {
-        "title": "Recent invocations",
-        "description": "The 50 most recent calls without argument or response content."
-      },
-      "columns": {
-        "time": "Time",
-        "tool": "Tool",
-        "calls": "Calls",
-        "users": "Users",
-        "user": "User",
-        "tools": "Tools",
-        "client": "Client",
-        "catalog": "Catalog",
-        "outcome": "Outcome",
-        "duration": "Duration",
-        "success": "Success",
-        "average": "Average",
-        "lastUsed": "Last used"
-      }
-    },
-    "webUpdates": {
-      "title": "Web client updates",
-      "description": "Last-observed client versions and update lifecycle activity for the selected period.",
-      "deployedVersion": "Deployed version",
-      "trendTitle": "Daily version adoption",
-      "trendDescription": "Distinct users observed per day, by the version they were last seen on.",
-      "trendRangeHint": "Select 7 days or 30 days to see the daily trend.",
-      "trendEmpty": "No telemetry was recorded in this window yet.",
-      "distributionTitle": "Version distribution",
-      "deployedAtHint": "When this version actually went live, recorded at deploy time. A dash means it predates that record or was never deployed through the standard process.",
-      "usersTitle": "Latest observation per user",
-      "lifecycleTitle": "Update lifecycle",
-      "recentTitle": "Recent update events",
-      "anonymous": "Anonymous",
-      "unknownVersion": "Unknown version",
-      "empty": "No update events have been received yet.",
-      "emptyUsers": "No identified users were observed in this period.",
-      "ranges": {
-        "24h": "24 hours",
-        "7d": "7 days",
-        "30d": "30 days"
-      },
-      "status": {
-        "current": "Current",
-        "other": "Other",
-        "unknown": "Unknown"
-      },
-      "metrics": {
-        "observedUsers": "Observed users",
-        "currentUsers": "Current version",
-        "otherUsers": "Other versions",
-        "unknownUsers": "Unknown version",
-        "starts": "Client starts",
-        "detected": "Updates detected",
-        "completed": "Updates completed",
-        "delayed": "Slow activations",
-        "blocked": "Blocked attempts",
-        "probeFailed": "Reachability failures"
-      },
-      "table": {
-        "time": "Time",
-        "event": "Event",
-        "version": "Version",
-        "transition": "Client → target",
-        "status": "Status",
-        "users": "Observed users",
-        "starts": "Starts",
-        "browser": "Browser",
-        "lastSeen": "Last observed",
-        "deployedAt": "Deployed",
-        "user": "User",
-        "context": "Context"
-      },
-      "events": {
-        "client_seen": "Client seen",
-        "update_detected": "Update detected",
-        "worker_ready": "Worker ready",
-        "update_dismissed": "Update dismissed",
-        "apply_requested": "Apply requested",
-        "apply_blocked": "Apply blocked",
-        "version_probe_failed": "Reachability failed",
-        "activation_started": "Activation started",
-        "activation_delayed": "Activation delayed",
-        "activation_complete": "Activation complete",
-        "reload_fallback": "Reload fallback",
-        "registration_failed": "Registration failed"
-      }
-    },
-    "dashboard": {
-      "title": "Admin Dashboard",
-      "description": "Manage users and the catalog",
-      "loading": "Loading...",
-      "attention": {
-        "title": "Needs Attention",
-        "pendingUsers": "Pending Users",
-        "failedLogins": "Failed Logins",
-        "clientErrors": "Client Errors",
-        "accessDenied": "Access Denied",
-        "allClear": "All Clear",
-        "allClearDesc": "No issues requiring your attention"
-      },
-      "overview": {
-        "title": "Today's Overview",
-        "activeUsers": "Active Users",
-        "loginsToday": "Logins Today",
-        "totalUsers": "Total Users",
-        "securityEvents": "Security Events"
-      },
-      "quickActions": {
-        "title": "Quick Actions",
-        "addUser": "Add User",
-        "addUserDesc": "Invite a new user to the platform",
-        "manageUsers": "Manage Users",
-        "manageUsersDesc": "View and manage all users",
-        "catalogSettings": "Catalog",
-        "catalogSettingsDesc": "Name, check rules and transcript downloads"
-      },
-      "recentActivity": {
-        "title": "Recent Activity",
-        "noActivity": "No recent activity",
-        "viewAll": "View audit log",
-        "system": "System"
-      },
-      "trends": {
-        "vsYesterday": "vs yesterday",
-        "up": "+{count}",
-        "down": "-{count}",
-        "same": "same"
-      }
-    },
-    "users": {
-      "title": "Users",
-      "description": "Manage user accounts and permissions",
-      "stats": {
-        "totalUsers": "Total Users",
-        "active": "Active",
-        "pending": "Pending",
-        "blocked": "Blocked"
-      },
-      "search": {
-        "placeholder": "Search by name or email...",
-        "clear": "Clear search",
-        "filterByStatus": "Filter by status",
-        "allStatuses": "All statuses"
-      },
-      "table": {
-        "user": "User",
-        "status": "Status",
-        "addedBy": "Added By",
-        "role": "Role",
-        "access": "Access",
-        "catalogs": "Catalogs",
-        "lastActivity": "Last Activity",
-        "lastPlayed": "Last Audio Access",
-        "added": "Added",
-        "actions": "Actions"
-      },
-      "status": {
-        "pending": "Pending",
-        "active": "Active",
-        "blocked": "Blocked"
-      },
-      "roles": {
-        "superadmin": "Superadmin",
-        "admin": "Admin"
-      },
-      "loading": "Loading...",
-      "noUsersFound": "No users found",
-      "noPendingAdmissionsFound": "No pending admissions found",
-      "noName": "No name",
-      "never": "Never",
-      "pendingUser": "Pending User",
-      "addedAt": "Added {time}"
-    },
     "userDetail": {
-      "backToUsers": "Back to Users",
-      "returnToUsers": "Return to Users",
-      "notFound": "User not found",
       "memberSince": "Member since:",
       "lastLogin": "Last login:",
-      "activated": "Activated:",
-      "addedBy": "Added by:",
-      "catalogAccess": "Catalog Access",
-      "catalogAccessDesc": "Manage which catalogs this user can access",
-      "noAccessYet": "No catalog access granted yet.",
-      "addCatalogAccess": "Add Catalog Access",
-      "selectCatalog": "Select catalog",
-      "enterName": "Enter name",
-      "role": "Role"
-    },
-    "actions": {
-      "viewDetails": "View Details",
-      "activate": "Activate",
-      "block": "Block",
-      "blockUser": "Block User",
-      "deleteUser": "Delete User",
-      "deleting": "Deleting...",
-      "manageCatalogAccess": "Manage Catalog Access",
-      "manageAdminRole": "Manage Admin Role",
-      "removeAdmin": "Remove Admin",
-      "makeAdmin": "Make Admin",
-      "savingChanges": "Saving...",
-      "saveChanges": "Save Changes",
-      "removeAccess": "Remove access",
-      "editPendingAccess": "Edit Pending Access",
-      "revokePendingAccess": "Revoke Pending Access",
-      "revoking": "Revoking..."
-    },
-    "dialogs": {
-      "blockUser": {
-        "title": "Block User",
-        "description": "Are you sure you want to block {name}? They will not be able to access the application until unblocked by an administrator."
-      },
-      "deleteUser": {
-        "title": "Delete User Permanently",
-        "description": "Are you sure you want to permanently delete {name}? This action cannot be undone. All their sessions and catalog access will be removed."
-      },
-      "adminRole": {
-        "title": "Manage Admin Role",
-        "description": "Configure admin status for {name}",
-        "isAdminLabel": "Administrator access",
-        "grantRole": "Grant Admin Role",
-        "grantDesc": "Admins can manage users, pending access, and catalog access",
-        "removeTitle": "Remove Admin Role",
-        "grantTitle": "Grant Admin Role",
-        "removeConfirm": "Remove admin privileges from {name}? They will no longer be able to manage users or catalogs.",
-        "grantConfirm": "Grant admin privileges to {name}? They will be able to manage users, pending access, and catalog access."
-      },
-      "catalogAccess": {
-        "title": "Manage Catalog Access",
-        "description": "Configure catalog access for {name}",
-        "currentAccess": "Current Access",
-        "noAccessYet": "No catalog access granted yet.",
-        "addAccess": "Add Catalog Access",
-        "selectCatalog": "Select catalog",
-        "role": "Role"
-      },
-      "editPendingAdmission": {
-        "title": "Edit Pending Admission",
-        "description": "Update the pending admission for {email}",
-        "role": "Role",
-        "notes": "Notes",
-        "notesPlaceholder": "Optional notes about this pending admission...",
-        "multiGrantNotice": "This email already has pending grants in multiple catalogs. You can update the shared admission notes here, but catalog-specific grant changes belong in catalog settings.",
-        "multiGrantCatalogs": "Pending catalog grants"
-      },
-      "revokePendingAdmission": {
-        "title": "Revoke Pending Admission",
-        "description": "Are you sure you want to revoke the pending admission for {email}? They will not be able to sign in until admitted again."
-      }
-    },
-    "pendingAdmissions": {
-      "title": "Add Users",
-      "description": "Add users to the allowlist. They can sign in once added.",
-      "addUser": "Add User",
-      "stats": {
-        "pendingUsers": "Pending Users",
-        "waitingForLogin": "Waiting for first sign-in",
-        "howItWorks": "How it works",
-        "howItWorksDesc": "Users you add here can sign in with Google OAuth. Their account activates on first login."
-      },
-      "table": {
-        "email": "Email",
-        "status": "Status",
-        "catalogs": "Catalogs",
-        "added": "Added",
-        "catalogCount": "{count} catalog",
-        "catalogCountPlural": "{count} catalogs",
-        "none": "None"
-      },
-      "noPending": "No pending users. Add someone to get started.",
-      "dialog": {
-        "title": "Add User",
-        "description": "Add a new user to the system. They can sign in with this email address using Google OAuth.",
-        "emailLabel": "Email address",
-        "emailPlaceholder": "user@example.com",
-        "assignAccess": "Assign content access",
-        "catalog": "Catalog",
-        "selectCatalog": "Select catalog",
-        "role": "Role",
-        "selectRole": "Select role"
-      },
-      "toast": {
-        "userAdded": "User added",
-        "userAddedWithAccess": "{email} has been added with {level} access to {catalog}."
-      }
-    },
-    "toasts": {
-      "userUpdated": "User updated",
-      "userUpdatedDesc": "The user status has been updated successfully.",
-      "userStatusUpdated": "User status has been updated.",
-      "userNameUpdated": "User name has been updated.",
-      "adminRoleUpdated": "Admin role updated",
-      "adminRoleUpdatedDesc": "The admin role has been updated successfully.",
-      "adminRoleHasBeenUpdated": "Admin role has been updated.",
-      "accessGranted": "Access granted",
-      "accessGrantedDesc": "Catalog access has been granted successfully.",
-      "accessHasBeenGranted": "Catalog access has been granted.",
-      "accessUpdated": "Access updated",
-      "accessUpdatedDesc": "Access level has been updated successfully.",
-      "accessHasBeenUpdated": "Access level has been updated.",
-      "accessRemoved": "Access removed",
-      "accessRemovedDesc": "Catalog access has been removed.",
-      "accessHasBeenRemoved": "Catalog access has been removed.",
-      "userDeleted": "User deleted",
-      "userHasBeenDeleted": "The user has been permanently deleted.",
-      "pendingAdmissionUpdated": "Pending admission updated",
-      "pendingAdmissionHasBeenUpdated": "The pending admission has been updated.",
-      "pendingAdmissionRevoked": "Pending admission revoked",
-      "pendingAdmissionHasBeenRevoked": "The pending admission has been revoked.",
-      "error": "Error"
-    },
-    "catalogRoles": {
-      "listener": "Listener",
-      "listenerDesc": "Listen to released audio",
-      "reader": "Reader",
-      "readerDesc": "Listen and read or search transcripts",
-      "corrector": "Transcript checker",
-      "correctorDesc": "Reader access plus checking transcripts against the recording",
-      "host": "Host",
-      "hostDesc": "Reader access, checking transcripts, and management of ordinary grants",
-      "curator": "Curator",
-      "curatorDesc": "Editorial control, downloads, and unreleased content",
-      "catalog_admin": "Catalog admin",
-      "catalog_adminDesc": "All catalog permissions and protected grants"
-    },
-    "invitations": {
-      "title": "Add Users",
-      "description": "Add users to the allowlist. They can sign in once added.",
-      "addUser": "Add User",
-      "stats": {
-        "pendingUsers": "Pending Users",
-        "waitingForLogin": "Waiting for first sign-in",
-        "howItWorks": "How it works",
-        "howItWorksDesc": "Users you add here can sign in with Google OAuth. Their account activates on first login."
-      },
-      "table": {
-        "email": "Email",
-        "status": "Status",
-        "catalogs": "Catalogs",
-        "added": "Added",
-        "catalogCount": "{count} catalog",
-        "catalogCountPlural": "{count} catalogs",
-        "none": "None"
-      },
-      "noPending": "No pending users. Add someone to get started.",
-      "dialog": {
-        "title": "Add User",
-        "description": "Add a new user to the system. They can sign in with this email address using Google OAuth.",
-        "emailLabel": "Email address",
-        "emailPlaceholder": "user@example.com",
-        "assignAccess": "Optional: Assign catalog access",
-        "catalog": "Catalog",
-        "noCatalog": "No catalog (add later)"
-      },
-      "toast": {
-        "userAdded": "User added",
-        "userAddedWithAccess": "{email} has been added with {level} access to {catalog}.",
-        "userAddedSimple": "{email} has been added and can now sign in."
-      }
+      "catalogAccess": "Catalog Access"
     },
     "audit": {
-      "title": "Audit Log",
-      "description": "View security and activity events",
-      "descriptionCanonical": "Investigate canonical audit events with actor, target, scope, and outcome captured in a stable contract. Older pre-cutover rows are omitted from the admin audit UI.",
-      "workspaceBadge": "Canonical audit workspace",
-      "refresh": "Refresh",
-      "filters": {
-        "label": "Filters:",
-        "labelCanonical": "Investigation filters",
-        "action": "Action",
-        "allActions": "All actions",
-        "user": "User",
-        "allUsers": "All users",
-        "resource": "Resource",
-        "allResources": "All resources",
-        "domain": "Domain",
-        "allDomains": "All domains",
-        "targetType": "Target type",
-        "allTargetTypes": "All target types",
-        "outcome": "Outcome",
-        "allOutcomes": "All outcomes",
-        "from": "From",
-        "to": "To",
-        "clear": "Clear"
-      },
-      "table": {
-        "timestamp": "Timestamp",
-        "user": "User",
-        "action": "Action",
-        "resource": "Resource",
-        "resourceId": "Resource ID",
-        "ip": "IP",
-        "browser": "Browser"
-      },
-      "loading": "Loading...",
-      "noLogs": "No audit logs found",
       "system": "System",
-      "groupedEntries": "{count} entries",
-      "expandAll": "Expand all",
-      "collapseAll": "Collapse all",
-      "expandGroup": "Expand timeline",
-      "collapseGroup": "Hide timeline",
-      "viewEvent": "Open detail",
-      "noCanonicalLogsTitle": "No canonical audit rows yet",
-      "noCanonicalLogsDescription": "New events will appear here after the canonical audit contract is written.",
-      "showDetails": "Show details",
-      "hideDetails": "Hide details",
-      "cards": {
-        "actor": "Actor",
-        "target": "Target",
-        "scope": "Scope",
-        "resourceId": "Resource ID",
-        "none": "No catalog scope"
-      },
-      "progress": {
-        "loading": "Loading audit logs...",
-        "loadingMore": "Loading more entries...",
-        "batch": "Batch {count} fetched",
-        "entries": "Entries loaded",
-        "groups": "Groups formed"
-      },
-      "pagination": {
-        "showing": "Showing {count} of {total} entries",
-        "loaded": "Showing {count} of {total} entries",
-        "groups": "{count} groups",
-        "loadMore": "Load more",
-        "page": "Page {page} of {totalPages}",
-        "previous": "Previous",
-        "next": "Next"
-      },
       "detail": {
         "title": "Audit Log Entry",
-        "backToList": "Back to audit log",
-        "returnToList": "Return to audit log",
-        "notFound": "Audit log entry not found",
+        "backToList": "Back to the history of changes",
+        "returnToList": "Back to the history of changes",
+        "notFound": "This entry is not in the history",
         "performedBy": "Performed by",
         "resource": "Resource",
         "resourceId": "Resource ID",
@@ -1158,7 +696,7 @@
         "relatedCatalogAccess": "Related Catalog Access",
         "entityNotFound": "The referenced {type} no longer exists",
         "entityError": "Could not load related entity",
-        "viewUser": "View user details",
+        "viewUser": "Open the list of people",
         "duration": "Duration",
         "fileSize": "File size",
         "format": "Format",
@@ -1184,52 +722,6 @@
         "totalDuration": "Duration",
         "byteRange": "Byte range",
         "chunkSize": "Chunk size"
-      }
-    },
-    "clientErrors": {
-      "title": "Client Errors",
-      "description": "Browse client-side error reports",
-      "refresh": "Refresh",
-      "filters": {
-        "label": "Filters:",
-        "source": "Source",
-        "sourcePlaceholder": "e.g. error-boundary",
-        "message": "Message",
-        "messagePlaceholder": "Search message text",
-        "digest": "Digest",
-        "digestPlaceholder": "Digest (optional)",
-        "from": "From",
-        "to": "To",
-        "clear": "Clear"
-      },
-      "table": {
-        "timestamp": "Timestamp",
-        "message": "Message",
-        "source": "Source",
-        "url": "URL",
-        "user": "User",
-        "ip": "IP",
-        "browser": "Browser",
-        "actions": "Actions"
-      },
-      "loading": "Loading...",
-      "noLogs": "No client error reports found",
-      "system": "Anonymous",
-      "view": "View",
-      "pagination": {
-        "showing": "Showing {count} of {total} entries",
-        "page": "Page {page} of {totalPages}",
-        "previous": "Previous",
-        "next": "Next"
-      },
-      "details": {
-        "title": "Client Error Details",
-        "source": "Source",
-        "url": "URL",
-        "digest": "Digest",
-        "user": "User",
-        "stack": "Stack",
-        "context": "Context"
       }
     }
   },
@@ -1881,6 +1373,181 @@
       "none": "Nobody has checked a transcript yet."
     }
   },
+  "operations": {
+    "title": "Operations",
+    "tabs": {
+      "history": "History of changes",
+      "historyShort": "History",
+      "errors": "Errors in the app",
+      "errorsShort": "Errors",
+      "ai": "AI connections",
+      "aiShort": "AI"
+    },
+    "loadError": "This could not be loaded.",
+    "retry": "Try again",
+    "deletedAccount": "Deleted account",
+    "when": {
+      "today": "today",
+      "yesterday": "yesterday"
+    },
+    "version": {
+      "share": "{current, plural, one {# person has} other {# people have}} the current version of the web, out of {seen}",
+      "others": "The others get it the next time they open it."
+    },
+    "history": {
+      "search": "Search for a person or an event",
+      "show": {
+        "label": "What to show",
+        "close": "Close",
+        "changes": "Changes only",
+        "everything": "Sign-ins and reading too"
+      },
+      "older": "Show older",
+      "empty": "There is nothing here yet.",
+      "noMatch": "There is nothing like that here.",
+      "system": "System",
+      "anonymous": "Not signed in",
+      "refused": "Refused sign-in",
+      "notInvited": "This e-mail address had no access",
+      "emailNotVerified": "The e-mail address was not verified",
+      "covers": "uploaded {count} event covers",
+      "range": "{from} to {to}",
+      "failed": "failed",
+      "actions": {
+        "accessRestored": "restored access",
+        "roleChanged": "changed a role",
+        "recordingPublished": "published a recording",
+        "recordingHidden": "hid a recording",
+        "LOGIN": "signed in",
+        "LOGOUT": "signed out",
+        "LOGIN_FAILED": "refused sign-in",
+        "PORTAL_ADMISSION_CREATED": "invited a person",
+        "PORTAL_ADMISSION_UPDATED": "changed an invitation",
+        "PORTAL_ADMISSION_CLAIMED": "signed in for the first time",
+        "PORTAL_ADMISSION_REVOKED": "cancelled an invitation",
+        "PORTAL_ADMISSION_RESET": "renewed an invitation",
+        "PENDING_CATALOG_GRANT_CREATED": "added a person",
+        "PENDING_CATALOG_GRANT_UPDATED": "changed access",
+        "PENDING_CATALOG_GRANT_REVOKED": "cancelled an invitation",
+        "PENDING_CATALOG_GRANT_CONSUMED": "received access",
+        "USER_ADDED": "created an account",
+        "USER_ACTIVATED": "activated an account",
+        "USER_BLOCKED": "blocked an account",
+        "USER_UNBLOCKED": "unblocked an account",
+        "USER_DELETED": "deleted an account",
+        "ADMIN_ROLE_GRANTED": "gave the administrator role",
+        "ADMIN_ROLE_REVOKED": "removed the administrator role",
+        "CATALOG_ACCESS_GRANTED": "added a person",
+        "CATALOG_ACCESS_UPDATED": "changed access",
+        "CATALOG_ACCESS_REVOKED": "removed access",
+        "CATALOG_CREATED": "created a catalog",
+        "CATALOG_UPDATED": "changed the catalog",
+        "CATALOG_DEACTIVATED": "turned a catalog off",
+        "CATALOG_VIEWED": "opened the catalog",
+        "AUDIO_STREAMED": "played a recording",
+        "AUDIO_DOWNLOADED": "downloaded a recording",
+        "TRANSCRIPT_VIEWED": "opened a transcript",
+        "TRANSCRIPT_DOWNLOADED": "downloaded a transcript",
+        "METADATA_UPDATED": "changed recording details",
+        "METADATA_VERIFIED": "changed whether a recording is verified",
+        "METADATA_DELETED": "deleted recording details",
+        "EVENT_ARTWORK_CREATED": "uploaded an event cover",
+        "EVENT_ARTWORK_DELETED": "deleted an event cover",
+        "EVENT_ARTWORK_PUBLISHED": "published an event cover",
+        "EVENT_ARTWORK_UNPUBLISHED": "hid an event cover",
+        "TRANSCRIPT_CORRECTION_STARTED": "started a transcript check",
+        "TRANSCRIPT_CORRECTION_ARCHIVED": "cancelled a transcript check",
+        "TRANSCRIPT_GUIDE_UPDATED": "changed the check rules",
+        "TRANSCRIPT_PUBLISHED": "published a transcript",
+        "TRANSCRIPT_UNPUBLISHED": "unpublished a transcript",
+        "TRANSCRIPT_ORIGINAL_DOWNLOADED": "downloaded an original transcript",
+        "RECORDING_INGEST_REQUESTED": "uploaded a recording",
+        "RECORDING_INGEST_REMOVED": "removed an uploaded recording",
+        "ACCESS_DENIED": "was denied access",
+        "SUPERADMIN_ACCESS": "used superadmin rights"
+      }
+    },
+    "errors": {
+      "description": "The same errors are together. The last 30 days.",
+      "empty": "Nothing went wrong in the last 30 days.",
+      "newestOnly": "Showing the {count} errors seen most recently.",
+      "people": "{count, plural, =0 {not signed in} one {# person} other {# people}}",
+      "times": "{count}×",
+      "columns": {
+        "what": "What happened",
+        "people": "Who",
+        "times": "Times",
+        "last": "Last time"
+      },
+      "version": "version from {date}",
+      "where": "Address: {path}",
+      "noStack": "The browser sent no details.",
+      "pages": {
+        "event": "Event",
+        "recording": "Recording",
+        "catalog": "Catalog",
+        "sprava": "Admin",
+        "signIn": "Sign-in"
+      }
+    },
+    "ai": {
+      "description": "Who asks about transcripts from their AI assistant. The last 30 days. The questions themselves are not stored.",
+      "empty": "Nobody asked in the last 30 days.",
+      "who": "Who",
+      "client": "From",
+      "calls": "Questions",
+      "errors": "Errors",
+      "last": "Last used",
+      "unknownClient": "Unknown app",
+      "callsCount": "{count}×",
+      "errorsCount": "{count, plural, =0 {No errors} one {# error} other {# errors}}"
+    }
+  },
+  "overview": {
+    "title": "Overview",
+    "loading": "Loading the overview",
+    "error": {
+      "title": "The overview could not be loaded",
+      "description": "We do not know whether anything is waiting.",
+      "retry": "Try again"
+    },
+    "nothing": {
+      "title": "Nothing is waiting",
+      "checked": "Checked {at}"
+    },
+    "todo": {
+      "title": "Waiting for you",
+      "failedUploads": "{count, plural, one {An upload failed} other {# uploads failed}}",
+      "openUploads": "Open uploads",
+      "failedSync": "Catalog synchronization failed",
+      "lastSync": "Last succeeded {at}",
+      "neverSynced": "It has never succeeded",
+      "openCatalog": "Open catalog",
+      "readyTranscripts": "{count, plural, one {# transcript is waiting to be published} other {# transcripts are waiting to be published}}",
+      "more": "and {count} more",
+      "openTranscripts": "Show transcripts",
+      "unassignedRecordings": "{count, plural, one {# recording has no event} other {# recordings have no event}}",
+      "unassignedDetail": "Listeners cannot see them yet",
+      "assign": "Assign recordings",
+      "refusedSignIn": "Refused sign-in",
+      "addPerson": "Add person",
+      "peopleError": "The list of people could not be loaded.",
+      "retry": "Try again",
+      "appErrors": "{count, plural, one {An app error for # person} other {App errors for # people}}",
+      "openErrors": "Show errors"
+    },
+    "listeners": {
+      "title": "How many people listen",
+      "description": "People who opened or played a recording in that week",
+      "chart": "Number of people in the last 12 weeks. The numbers are also in the table.",
+      "weekFrom": "Week from",
+      "people": "People",
+      "running": "this week",
+      "runningNote": "The last bar is this week and still growing.",
+      "showTable": "Show as a table",
+      "showChart": "Show as a chart"
+    }
+  },
   "people": {
     "title": "People",
     "description": "Who has access to the catalog and what they can do in it.",
@@ -1891,6 +1558,9 @@
       "all": "Everyone ({count})",
       "role": "{role} ({count})",
       "waiting": "Not signed in yet ({count})",
+      "admins": "Besedy administrators ({count})",
+      "none": "No access ({count})",
+      "blocked": "Blocked ({count})",
       "removed": "Access removed ({count})"
     },
     "noMatch": "Nobody here.",
@@ -1898,15 +1568,19 @@
     "loadError": "The list of people could not be loaded.",
     "retry": "Try again",
     "state": {
+      "none": "No access",
       "waiting": "Not signed in yet",
       "removed": "Access removed",
+      "inactive": "Account not active",
       "blocked": "Account blocked"
     },
     "stateOf": {
+      "none": "Account without access to the catalog",
       "active": "Has access",
       "waiting": "Not signed in yet",
       "removed": "Access removed"
     },
+    "systemAdmin": "Besedy administrator",
     "extrasCount": "{count} extra",
     "noName": "No name",
     "role": "Role",
@@ -1919,21 +1593,67 @@
     "addedWhen": "Access given {when}.{by, select, none {} other { Last changed by {by}.}}",
     "removedWhen": "Access removed {when}{by, select, none {} other { by {by}}}.",
     "save": "Save",
+    "saveName": "Save name",
     "cancel": "Cancel",
     "close": "Close",
+    "give": "Give access",
     "restore": "Give access back",
     "remove": "Remove access",
     "removeTitle": "Remove access?",
     "removeActive": "{name} will no longer be able to open the catalog. You can give the access back at any time.",
     "removeActiveByHost": "{name} will no longer be able to open the catalog. Only an administrator can give the access back.",
     "removeWaiting": "{name} will no longer be able to sign in. You can add the same email again later.",
+    "removeWaitingByAdmin": "{name} will no longer be able to sign in. Only an administrator will be able to add the same email again.",
     "saved": "{name}: saved",
+    "given": "{name}: access given",
     "restored": "{name}: access given back",
     "removed": "{name}: access removed",
     "saveFailed": "This could not be saved. Please try again.",
     "readOnly": {
       "self": "You cannot change your own access.",
       "adminOnly": "Only an administrator can change this access."
+    },
+    "account": {
+      "title": "Account",
+      "isAdmin": "A Besedy administrator can open everything, even without a role in the catalog.",
+      "isSuperadmin": "The main Besedy administrator can open everything. This account cannot be blocked or deleted.",
+      "isInactive": "The account is not active yet, so nobody can sign in with it.",
+      "created": "Created {when}.",
+      "lastActivity": "Last activity: {when, select, none {none yet} other {{when}}}",
+      "lastPlayed": "Last opened a recording: {when, select, none {not yet} other {{when}}}",
+      "unblock": "Unblock account",
+      "activate": "Activate account",
+      "hasEvents": "This account cannot be deleted, because events in the catalog were created or edited with it. {blocked, select, yes {It stays blocked, so nobody can sign in with it.} other {You can block it instead, then nobody can sign in with it.}}",
+      "ask": {
+        "block": {
+          "title": "Block account?",
+          "text": "{name} will be signed out at once and can sign in again only after you unblock the account. The role in the catalog stays saved.",
+          "action": "Block account"
+        },
+        "makeAdmin": {
+          "title": "Make a Besedy administrator?",
+          "text": "{name} will see the whole administration and will be able to change access, upload recordings, and block or delete accounts.",
+          "action": "Make administrator"
+        },
+        "removeAdmin": {
+          "title": "Remove from administrators?",
+          "text": "{name} will lose the whole administration of Besedy. {hasRole, select, yes {Only the access given by the role in the catalog stays.} other {{name} will be able to open the catalog only after you give them a role in it.}}",
+          "action": "Remove from administrators"
+        },
+        "delete": {
+          "title": "Delete account?",
+          "text": "The account of {name} will be deleted for good, with its access, bookmarks and saved listening positions. This cannot be undone. The same email can be added again later. If the person should not come back, block the account instead.",
+          "action": "Delete account"
+        }
+      },
+      "done": {
+        "block": "{name}: account blocked",
+        "unblock": "{name}: account unblocked",
+        "activate": "{name}: account activated",
+        "makeAdmin": "{name}: now an administrator",
+        "removeAdmin": "{name}: no longer an administrator",
+        "delete": "{name}: account deleted"
+      }
     },
     "add": {
       "open": "Add person",
@@ -1946,12 +1666,13 @@
       "done": "{email} has access as {role}.",
       "openKnown": "Open",
       "known": {
+        "none": "{name} already has an account in Besedy, but no role in the catalog.",
         "active": "{name} already has access: {role}.",
         "waiting": "{name} was already added and has not signed in yet: {role}.",
         "removed": "{name} had access before, but it was removed."
       },
       "adminOnly": "Only an administrator can add this person.",
-      "conflict": "This email is or was already in Besedy. Ask an administrator to look at it."
+      "conflict": "Something about this email has just changed. Close this window and check whether it is already in the list."
     },
     "welcome": {
       "noEmail": "Besedy does not send any email. Please let the person know yourself:",

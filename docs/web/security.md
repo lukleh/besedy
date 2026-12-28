@@ -14,7 +14,17 @@ provider has verified, and an invitation to this deployment's catalog. The
 `superadmin_email` in the container's `besedy.toml` needs no invitation, so protect that
 mailbox and that file.
 
-Blocking a person keeps their grants, so unblocking restores what they had.
+Blocking a person keeps their grants, so unblocking restores what they had. Deleting an
+account does not keep the person out: whoever may add people can invite the address again.
+Block the account of somebody who must not come back.
+
+An invitation can be used once. It opens again only through a new invitation, and only when
+the account that used it no longer exists (`web/src/lib/admission/pending-admission-sync.ts`).
+
+Everything about accounts beyond access to the catalog comes from `/api/admin/users`, which
+answers only system administrators: people without access, last activity, blocking, deleting
+and the admin role. The people page asks for it only when its server part found that right.
+Do not add these fields to the catalog's access list, which hosts can read.
 
 ### Redirects are decided in one place
 
