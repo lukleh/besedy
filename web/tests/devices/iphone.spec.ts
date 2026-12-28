@@ -33,7 +33,12 @@ function findSimulator(): string {
   return phone.udid;
 }
 
-async function runOnPhone(name: string, address: string, screenPath: string) {
+async function runOnPhone(
+  name: string,
+  address: string,
+  screenPath: string,
+  variables: Record<string, string> = {}
+) {
   try {
     // Not the Sync variant: it would also stop the server that can be cut.
     await promisify(execFile)(
@@ -55,6 +60,7 @@ async function runOnPhone(name: string, address: string, screenPath: string) {
           ...process.env,
           TEST_RUNNER_SIGN_IN_URL: test.info().project.use.baseURL + URLS.signIn,
           TEST_RUNNER_PAGE_URL: address + screenPath,
+          ...variables,
         },
       }
     );
@@ -116,6 +122,33 @@ async function openServerShowingMute(serverUrl: string) {
   };
 }
 
+/**
+ * An address that ends the media process of the phone's Safari, as iOS does when
+ * it needs the memory. The simulator's programs are processes of this Mac, all
+ * started by the simulator's own launchd.
+ */
+async function openMediaProcessKiller() {
+  const find = (...args: string[]) =>
+    execFileSync("pgrep", args, { encoding: "utf-8" }).trim().split("\n");
+  const server = http.createServer((_request, response) => {
+    try {
+      const [launchd] = find("-f", `launchd_sim.*${simulator}`);
+      for (const pid of find("-P", launchd, "-f", "com.apple.WebKit.GPU")) {
+        process.kill(Number(pid), "SIGKILL");
+      }
+      response.end();
+    } catch (error) {
+      // pgrep fails when nothing matches; the phone test then fails as well.
+      response.writeHead(500).end(String(error));
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "localhost", resolve));
+  return {
+    url: `http://localhost:${(server.address() as AddressInfo).port}`,
+    close: () => server.close(),
+  };
+}
+
 test.beforeAll(() => {
   build = mkdtempSync(path.join(tmpdir(), "besedy-device-checks-"));
   execFileSync("bash", [path.join(__dirname, "iphone/build.sh"), build], { stdio: "pipe" });
@@ -139,6 +172,20 @@ test("mute silences the audio", async ({ baseURL }) => {
     await runOnPhone("testMute", server.url, URLS.recording(LONG_RECORDING.hash));
   } finally {
     server.close();
+  }
+});
+
+test("the player keeps its place when iOS ends the media process", async ({ baseURL }) => {
+  const killer = await openMediaProcessKiller();
+  try {
+    await runOnPhone(
+      "testMediaProcessLoss",
+      baseURL!,
+      `${URLS.recording(LONG_RECORDING.hash)}?seek=300`,
+      { TEST_RUNNER_KILL_URL: killer.url }
+    );
+  } finally {
+    killer.close();
   }
 });
 
