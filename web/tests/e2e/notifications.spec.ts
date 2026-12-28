@@ -131,7 +131,9 @@ test.describe("Notifications", () => {
   });
 
   test.describe("Notification Display - With Seeded Data", () => {
-    test.describe.configure({ mode: "serial" });
+    // A release in events.spec.ts or release-visibility.spec.ts would add to
+    // the unread count.
+    test.describe.configure({ mode: "serial", lock: "event-release" });
 
     /**
      * Tests using superadmin who has seeded notifications:
@@ -149,7 +151,7 @@ test.describe("Notifications", () => {
       const bellButton = getBellButton(page);
       await expect(bellButton).toBeVisible({ timeout: 10000 });
 
-      // The 2 seeded ones; a release in another test can add more.
+      // The 2 seeded ones; an earlier release in another test can add more.
       await expect
         .poll(() => getUnreadBadgeCount(page), { timeout: 5000 })
         .toBeGreaterThanOrEqual(2);

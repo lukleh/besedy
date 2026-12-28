@@ -17,7 +17,6 @@ export type RetryState =
       phase: 'scheduled';
       attempt: number;
       savedPosition: number;
-      wasPlaying: boolean;
       delayMs: number;
       /**
        * Identifies this schedule. A seek keeps it (the restore target moves,
@@ -31,7 +30,6 @@ export type RetryState =
       phase: 'reloading';
       attempt: number;
       savedPosition: number;
-      wasPlaying: boolean;
     }
   | {
       phase: 'exhausted';
@@ -41,8 +39,7 @@ export type RetryState =
 
 export type RetryAction =
   | { type: 'RESET' }
-  | { type: 'PLAY_INTENT_CHANGED'; playing: boolean }
-  | { type: 'ERROR_DETECTED'; savedPosition: number; wasPlaying: boolean; scheduleId: number }
+  | { type: 'ERROR_DETECTED'; savedPosition: number; scheduleId: number }
   | { type: 'TIMER_FIRED' }
   | { type: 'SEEK_REQUESTED'; time: number }
   | { type: 'RECOVERED' }
@@ -64,10 +61,6 @@ export function retryReducer(
   action: RetryAction,
 ): RetryState {
   switch (action.type) {
-    case 'PLAY_INTENT_CHANGED':
-      return state.phase === 'scheduled' || state.phase === 'reloading'
-        ? { ...state, wasPlaying: action.playing }
-        : state;
     case 'RESET':
       return INITIAL_RETRY_STATE;
 
@@ -79,7 +72,6 @@ export function retryReducer(
         phase: 'scheduled',
         attempt: 1,
         savedPosition: action.savedPosition,
-        wasPlaying: action.wasPlaying,
         delayMs: INITIAL_RETRY_DELAY_MS,
         scheduleId: action.scheduleId,
       };
@@ -90,7 +82,6 @@ export function retryReducer(
         phase: 'reloading',
         attempt: state.attempt,
         savedPosition: state.savedPosition,
-        wasPlaying: state.wasPlaying,
       };
 
     case 'SEEK_REQUESTED':
@@ -110,7 +101,6 @@ export function retryReducer(
         phase: 'scheduled',
         attempt: nextAttempt,
         savedPosition: state.savedPosition,
-        wasPlaying: state.wasPlaying,
         delayMs: Math.min(
           INITIAL_RETRY_DELAY_MS * Math.pow(2, nextAttempt - 1),
           MAX_RETRY_DELAY_MS,

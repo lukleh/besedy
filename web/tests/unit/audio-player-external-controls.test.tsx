@@ -63,10 +63,11 @@ function setup(props: Partial<AudioPlayerProps> = {}) {
     handle: () => ref.current!,
     metadata,
     fail: (code = 2) => {
+      // The order in Chromium, also on Android, when the connection drops.
       paused = true;
-      audio.dispatchEvent(new Event("pause"));
       setError({ code });
       audio.dispatchEvent(new Event("error"));
+      audio.dispatchEvent(new Event("pause"));
     },
     // The source fails before metadata, while a play waits for it.
     failFirstLoad: (browser: "Chromium" | "WebKit") => {
@@ -621,6 +622,279 @@ describe("AudioPlayer external controls", () => {
     // Queued for the reconnect rather than played on the failed element.
     expect(audio.play).toHaveBeenCalledTimes(playsBefore);
     expect(onPlayRequestChange).toHaveBeenLastCalledWith(true);
+  });
+
+  describe("after a pause from outside the page, such as a phone call", () => {
+    /** Playing at 47 s, then paused by something that is not the player. */
+    async function pausedFromOutside() {
+      const view = setup({ src: "https://example.com/a.mp3", recordingHash: "a".repeat(64) });
+      act(view.metadata);
+      await act(async () => view.handle().play());
+      view.audio.currentTime = 47;
+      act(() => fireEvent.timeUpdate(view.audio));
+      act(() => view.audio.pause());
+      return view;
+    }
+    const reset = (audio: HTMLAudioElement) =>
+      act(() => {
+        audio.load();
+        audio.dispatchEvent(new Event("emptied"));
+        audio.dispatchEvent(new Event("timeupdate"));
+      });
+
+    it("stays paused when the source changes", async () => {
+      const { audio, metadata, rerenderPlayer } = await pausedFromOutside();
+      await act(async () => rerenderPlayer({ src: "https://example.com/b.mp3" }));
+      await act(async () => metadata());
+      expect(audio.currentTime).toBe(47);
+      expect(audio.paused).toBe(true);
+    });
+
+    it("stays paused when the browser's reload fails and reconnects", async () => {
+      vi.useFakeTimers();
+      const { audio, metadata, fail } = await pausedFromOutside();
+      reset(audio);
+      act(() => fail());
+      act(() => vi.advanceTimersByTime(1_000));
+      await act(async () => {
+        metadata();
+        fireEvent.canPlay(audio);
+      });
+      expect(audio.currentTime).toBe(47);
+      expect(audio.paused).toBe(true);
+    });
+
+    it("stays paused when it came between Play and the metadata", async () => {
+      const { audio, handle, metadata } = await pausedFromOutside();
+      reset(audio);
+      await act(async () => handle().play());
+      act(() => audio.pause());
+      expect(handle().isPlayRequested()).toBe(false);
+      await act(async () => metadata());
+      expect(audio.currentTime).toBe(47);
+      expect(audio.paused).toBe(true);
+    });
+  });
+
+  describe("the wish to play has one place", () => {
+    async function listeningAt47(props: Partial<AudioPlayerProps> = {}) {
+      vi.useFakeTimers();
+      const view = setup({ src: "https://example.com/a.mp3", recordingHash: "a".repeat(64), ...props });
+      act(view.metadata);
+      view.audio.currentTime = 47;
+      act(() => fireEvent.timeUpdate(view.audio));
+      return view;
+    }
+    const browserReset = (audio: HTMLAudioElement) =>
+      act(() => {
+        audio.load();
+        audio.dispatchEvent(new Event("emptied"));
+        audio.dispatchEvent(new Event("timeupdate"));
+      });
+    const giveUp = (fail: () => void) => {
+      // The first error and one for each of the ten retries.
+      for (let error = 0; error < 11; error++) {
+        act(() => fail());
+        act(() => vi.advanceTimersByTime(60_000));
+      }
+    };
+
+    it("stays paused when the pause came between a reconnect's metadata and canplay", async () => {
+      const { audio, handle, metadata, fail } = await listeningAt47();
+      browserReset(audio);
+      await act(async () => handle().play());
+      act(() => fail());
+      act(() => vi.advanceTimersByTime(1_000));
+      await act(async () => metadata());
+      expect(audio.paused).toBe(false);
+      act(() => audio.pause());
+      expect(handle().isPlayRequested()).toBe(false);
+      await act(async () => {
+        fireEvent.canPlay(audio);
+      });
+      expect(audio.paused).toBe(true);
+      expect(audio.currentTime).toBe(47);
+    });
+
+    it("plays nothing when the source changes after the retries gave up, until Play", async () => {
+      const { audio, handle, metadata, fail, rerenderPlayer } = await listeningAt47();
+      await act(async () => handle().play());
+      giveUp(fail);
+      expect(handle().isPlayRequested()).toBe(false);
+      browserReset(audio);
+      await act(async () => rerenderPlayer({ src: "https://example.com/b.mp3" }));
+      await act(async () => metadata());
+      expect(audio.paused).toBe(true);
+      expect(audio.currentTime).toBe(47);
+      await act(async () => handle().play());
+      expect(audio.paused).toBe(false);
+    });
+
+    it("reconnects and plays when Play is pressed after the retries gave up", async () => {
+      const { audio, handle, metadata, fail } = await listeningAt47();
+      await act(async () => handle().play());
+      giveUp(fail);
+      await act(async () => handle().play());
+      expect(handle().isPlayRequested()).toBe(true);
+      act(() => vi.advanceTimersByTime(1_000));
+      await act(async () => {
+        metadata();
+        fireEvent.canPlay(audio);
+      });
+      expect(audio.paused).toBe(false);
+      expect(audio.currentTime).toBe(47);
+    });
+
+    it.each([0, 1])("drops a queued play for a newer seek that does not ask for it (readyState %s)", async (readyState) => {
+      const view = setup({ seekTo: 30, seekKey: 1, autoPlayOnSeek: true });
+      const { audio, handle, metadata, rerenderPlayer } = view;
+      Object.defineProperty(audio, "readyState", { configurable: true, value: readyState });
+      rerenderPlayer({ seekTo: 50, seekKey: 2, autoPlayOnSeek: false });
+      expect(handle().isPlayRequested()).toBe(false);
+      await act(async () => metadata());
+      expect(audio.currentTime).toBe(50);
+      browserReset(audio);
+      await act(async () => metadata());
+      expect(audio.currentTime).toBe(50);
+      expect(audio.play).not.toHaveBeenCalled();
+    });
+
+    it("keeps playing when a newer seek does not ask for it", async () => {
+      const { audio, handle, metadata, rerenderPlayer } = await listeningAt47();
+      await act(async () => handle().play());
+      rerenderPlayer({ seekTo: 50, seekKey: 2, autoPlayOnSeek: false });
+      browserReset(audio);
+      await act(async () => metadata());
+      expect(audio.paused).toBe(false);
+      expect(audio.currentTime).toBe(50);
+    });
+
+    it("keeps a Play that waits for the audio when a newer seek does not ask for it", async () => {
+      const { audio, handle, metadata, rerenderPlayer } = setup({ seekTo: 30, seekKey: 1 });
+      await act(async () => handle().play());
+      rerenderPlayer({ seekTo: 50, seekKey: 2 });
+      await act(async () => metadata());
+      browserReset(audio);
+      await act(async () => metadata());
+      expect(audio.paused).toBe(false);
+      expect(audio.currentTime).toBe(50);
+    });
+
+    it("resumes a reconnect at a newer seek that does not ask to play", async () => {
+      const { audio, handle, metadata, fail, rerenderPlayer } = await listeningAt47();
+      browserReset(audio);
+      await act(async () => handle().play());
+      act(() => fail());
+      act(() => vi.advanceTimersByTime(1_000));
+      rerenderPlayer({ seekTo: 50, seekKey: 2, autoPlayOnSeek: false });
+      await act(async () => {
+        metadata();
+        fireEvent.canPlay(audio);
+      });
+      expect(audio.paused).toBe(false);
+      expect(audio.currentTime).toBe(50);
+    });
+
+    it("obeys Pause on the lock screen once playback is back during a reconnect", async () => {
+      const { handlers, restore } = mockMediaSession();
+      try {
+        const { audio, handle, metadata, fail } = await listeningAt47();
+        browserReset(audio);
+        await act(async () => handle().play());
+        act(() => fail());
+        act(() => vi.advanceTimersByTime(1_000));
+        await act(async () => metadata());
+        expect(audio.paused).toBe(false);
+        act(() => handlers.get("pause")!());
+        await act(async () => {
+          fireEvent.canPlay(audio);
+        });
+        expect(audio.paused).toBe(true);
+      } finally {
+        restore();
+      }
+    });
+
+    it("goes on playing after a browser reset that stopped the element", async () => {
+      const { audio, handle, metadata } = await listeningAt47();
+      await act(async () => handle().play());
+      browserReset(audio);
+      expect(handle().isPlayRequested()).toBe(true);
+      await act(async () => metadata());
+      expect(audio.paused).toBe(false);
+      expect(audio.currentTime).toBe(47);
+    });
+  });
+
+  it("skips from the listener's place before the browser reports its reset", async () => {
+    const onSeek = vi.fn();
+    const { audio, handle, metadata, getByTestId } = setup({ onSeek });
+    act(metadata);
+    audio.currentTime = 47;
+    act(() => fireEvent.timeUpdate(audio));
+    act(() => audio.load());
+    expect(handle().getCurrentTime()).toBe(47);
+    act(() => {
+      fireEvent.click(getByTestId("audio-skip-forward"));
+    });
+    expect(onSeek).toHaveBeenLastCalledWith(57);
+    act(() => {
+      audio.dispatchEvent(new Event("emptied"));
+    });
+    await act(async () => metadata());
+    expect(audio.currentTime).toBe(57);
+  });
+
+  it("stops asking for playback once the retries gave up on a reset element", async () => {
+    vi.useFakeTimers();
+    const onPlayRequestChange = vi.fn();
+    const { audio, handle, metadata, fail } = setup({ onPlayRequestChange });
+    act(metadata);
+    await act(async () => handle().play());
+    audio.currentTime = 17.75;
+    act(() => {
+      fireEvent.timeUpdate(audio);
+      handle().pause();
+      audio.load();
+      audio.dispatchEvent(new Event("emptied"));
+      fail();
+    });
+    await act(async () => handle().play());
+    expect(onPlayRequestChange).toHaveBeenLastCalledWith(true);
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      act(() => vi.advanceTimersByTime(30_000));
+      act(() => fail(4));
+    }
+    expect(onPlayRequestChange).toHaveBeenLastCalledWith(false);
+    expect(handle().getCurrentTime()).toBe(17.75);
+  });
+
+  it("returns to the position when the browser resets the audio after the retries gave up", async () => {
+    vi.useFakeTimers();
+    const { audio, handle, metadata, fail } = setup();
+    act(metadata);
+    await act(async () => handle().play());
+    audio.currentTime = 17.75;
+    act(() => fireEvent.timeUpdate(audio));
+    act(() => fail());
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      act(() => vi.advanceTimersByTime(30_000));
+      act(() => fail(4));
+    }
+
+    act(() => {
+      audio.load();
+      audio.dispatchEvent(new Event("emptied"));
+    });
+    act(metadata);
+    expect(audio.currentTime).toBe(17.75);
+    expect(audio.paused).toBe(true);
+
+    await act(async () => handle().play());
+    audio.currentTime = 40;
+    act(() => fireEvent.timeUpdate(audio));
+    expect(handle().getCurrentTime()).toBe(40);
   });
 
   it.each(["scheduled", "reloading"])(
