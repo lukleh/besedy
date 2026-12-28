@@ -45,7 +45,7 @@ export interface PlaybackIntentRefs {
    * queued seek, a source switch and a reconnect all play by it once they can.
    * A failure also pauses the element, so `audio.paused` alone cannot tell an
    * interrupted play from a pause. Any pause without an error ends it, and so
-   * do the end of the audio, giving up on a reconnect and a refused play.
+   * do the end of the audio and giving up on a reconnect.
    */
   playIntentRef: RefObject<boolean>;
   /** Whether the listener has operated a control since the source was set. */
@@ -138,22 +138,6 @@ export function useAudioRecovery({
     playRequestedRef.current = requested;
     onPlayRequestChangeRef.current?.(requested);
   }, [isPlayRequested]);
-
-  const playAttemptRef = useRef(0);
-  /** Plays, and ends the wish to play when the browser refuses. */
-  const startPlayback = useCallback(
-    (audio: HTMLAudioElement, context: string) => {
-      const attempt = ++playAttemptRef.current;
-      void safePlay(audio, context, logDebugEvent).then((refused) => {
-        // The browser wants a click first. Without this, a later reload or
-        // source would play by surprise. A newer attempt speaks for itself.
-        if (!refused || attempt !== playAttemptRef.current) return;
-        playIntentRef.current = false;
-        syncPlayRequest();
-      });
-    },
-    [logDebugEvent, playIntentRef, syncPlayRequest],
-  );
 
   const dispatchRetry = useCallback(
     (action: UnstampedRetryAction) => {
@@ -423,11 +407,11 @@ export function useAudioRecovery({
       audio.currentTime = phase.savedPosition;
       setCurrentTime(phase.savedPosition);
     }
-    if (playIntentRef.current && audio.paused) startPlayback(audio, 'resume after reconnect');
+    if (playIntentRef.current && audio.paused) safePlay(audio, 'resume after reconnect', logDebugEvent);
 
     dispatchRetry({ type: 'RECOVERED' });
     setIsBuffering(false);
-  }, [audioRef, dispatchRetry, logDebugEvent, playIntentRef, setCurrentTime, setIsBuffering, startPlayback]);
+  }, [audioRef, dispatchRetry, logDebugEvent, playIntentRef, setCurrentTime, setIsBuffering]);
 
   /** `canplay` and `playing`: the element can play, so a shown error is over. */
   const handleCanPlay = useCallback(() => {
@@ -502,7 +486,6 @@ export function useAudioRecovery({
     clearMediaError,
     reloadFrom,
     isPlayRequested,
-    startPlayback,
     syncPlayRequest,
     relativeSeekBase,
   };

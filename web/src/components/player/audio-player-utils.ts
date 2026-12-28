@@ -34,15 +34,13 @@ export function safePlay(
   audio: HTMLAudioElement,
   context: string,
   logDebugEvent?: SafePlayLogger
-): Promise<boolean> {
-  return audio.play().then(() => false, (err: unknown) => {
+): Promise<void> {
+  return audio.play().catch((err: unknown) => {
     const error = err instanceof Error ? err : new Error(String(err));
-    if (error.name === "NotAllowedError") return true;
-    if (error.name === "AbortError") return false;
+    if (error.name === "AbortError" || error.name === "NotAllowedError") return;
     const details = `${error.name}: ${error.message || "none"}`;
     console.error(`[AudioPlayer] play() failed (${context}):`, details);
     logDebugEvent?.("error", `play failed: ${context}`, details);
-    return false;
   });
 }
 

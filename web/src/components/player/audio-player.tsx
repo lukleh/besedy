@@ -33,7 +33,7 @@ import { AudioPlayerDebugPanel } from './audio-player-debug-panel';
 import { createPlaybackClock } from '@/lib/playback-clock';
 import { isRetrying } from './audio-player-retry-state';
 import type { AudioPlayerProps, AudioPlayerControls } from './audio-player-types';
-import { extractRecordingHash } from './audio-player-utils';
+import { extractRecordingHash, safePlay } from './audio-player-utils';
 import { useAudioBufferDiagnostics } from './use-audio-buffer-diagnostics';
 import { useAudioRecovery, type PendingSeek } from './use-audio-recovery';
 import { useDebugEventLog } from './use-debug-event-log';
@@ -180,7 +180,6 @@ export function AudioPlayer({
     dispatchRetry,
     recordedErrorTakesOverPlay,
     isPlayRequested,
-    startPlayback,
     syncPlayRequest,
     relativeSeekBase,
     resetForSource,
@@ -373,7 +372,7 @@ export function AudioPlayer({
       );
       if (autoPlayOnSeek && !recordedErrorTakesOverPlay(audio)) {
         userInitiatedRef.current = true;
-        startPlayback(audio, 'auto-play after external seek');
+        safePlay(audio, 'auto-play after external seek', logDebugEvent);
       }
     } else {
       pendingSeekRef.current = { time: seekTo };
@@ -386,7 +385,7 @@ export function AudioPlayer({
       if (autoPlayOnSeek) recordedErrorTakesOverPlay(audio);
     }
     syncPlayRequest();
-  }, [src, hash, seekTo, seekKey, playbackEnd, onTimeUpdate, autoPlayOnSeek, logDebugEvent, dispatchRetry, recordedErrorTakesOverPlay, retryStateRef, setCurrentTime, startPlayback, syncPlayRequest]);
+  }, [src, hash, seekTo, seekKey, playbackEnd, onTimeUpdate, autoPlayOnSeek, logDebugEvent, dispatchRetry, recordedErrorTakesOverPlay, retryStateRef, setCurrentTime, syncPlayRequest]);
 
   // NOTE: PerformanceObserver was removed because it only fires when HTTP requests complete.
   // For streaming audio, the request stays open until the entire file downloads, so it's not
@@ -508,7 +507,7 @@ export function AudioPlayer({
 
         if (playIntentRef.current) {
           userInitiatedRef.current = true;
-          startPlayback(audio, 'play after pending seek');
+          safePlay(audio, 'play after pending seek', logDebugEvent);
         }
         syncPlayRequest();
       }
@@ -674,7 +673,6 @@ export function AudioPlayer({
     logDebugEvent,
     updateDebugInfo,
     setCurrentTime,
-    startPlayback,
     syncPlayRequest,
   ]);
 
@@ -713,10 +711,10 @@ export function AudioPlayer({
     if (rangeStart !== undefined) onTimeUpdate?.(time);
     if (audio.readyState >= 1 && pendingSeek && playIntentRef.current) {
       userInitiatedRef.current = true;
-      startPlayback(audio, 'play after control seek');
+      safePlay(audio, 'play after control seek', logDebugEvent);
     }
     syncPlayRequest();
-  }, [rangeStart, rangeEnd, onSeek, onTimeUpdate, dispatchRetry, setCurrentTime, startPlayback, syncPlayRequest]);
+  }, [rangeStart, rangeEnd, onSeek, onTimeUpdate, dispatchRetry, logDebugEvent, setCurrentTime, syncPlayRequest]);
 
   // Every play and pause control goes through these two.
   const play = useCallback((end?: number) => {
@@ -744,10 +742,10 @@ export function AudioPlayer({
     // refuse a play started later from loadedmetadata, and some only load
     // the media once play is called.
     if (!isRetrying(retryStateRef.current)) {
-      startPlayback(audio, 'playback requested');
+      safePlay(audio, 'playback requested', logDebugEvent);
     }
     syncPlayRequest();
-  }, [rangeStart, rangeEnd, retryStateRef, seekFromControls, recordedErrorTakesOverPlay, startPlayback, syncPlayRequest]);
+  }, [rangeStart, rangeEnd, retryStateRef, seekFromControls, recordedErrorTakesOverPlay, logDebugEvent, syncPlayRequest]);
 
   const pause = useCallback(() => {
     userInitiatedRef.current = true;

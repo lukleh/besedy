@@ -745,59 +745,6 @@ describe("AudioPlayer external controls", () => {
       expect(audio.currentTime).toBe(47);
     });
 
-    it("forgets a play that the browser refused", async () => {
-      const { audio, handle, metadata, rerenderPlayer } = await listeningAt47();
-      const play = audio.play;
-      const refusal = Object.assign(new Error("No gesture"), { name: "NotAllowedError" });
-      audio.play = vi.fn(() => Promise.reject(refusal));
-      await act(async () => rerenderPlayer({ seekTo: 60, seekKey: 1, autoPlayOnSeek: true }));
-      expect(audio.play).toHaveBeenCalled();
-      expect(handle().isPlayRequested()).toBe(false);
-      audio.play = play;
-      browserReset(audio);
-      await act(async () => metadata());
-      expect(audio.paused).toBe(true);
-      expect(audio.currentTime).toBe(60);
-    });
-
-    it("keeps a play that worked when an earlier one is refused late", async () => {
-      const { audio, handle, metadata, rerenderPlayer } = await listeningAt47();
-      const play = audio.play;
-      let refuse = () => {};
-      audio.play = vi.fn(() => new Promise<void>((_, reject) => {
-        refuse = () => reject(Object.assign(new Error("No gesture"), { name: "NotAllowedError" }));
-      }));
-      await act(async () => rerenderPlayer({ seekTo: 60, seekKey: 1, autoPlayOnSeek: true }));
-      audio.play = play;
-      await act(async () => handle().play());
-      await act(async () => refuse());
-      browserReset(audio);
-      await act(async () => metadata());
-      expect(audio.paused).toBe(false);
-      expect(audio.currentTime).toBe(60);
-    });
-
-    it("keeps a newer play through a lost connection when an earlier one is refused late", async () => {
-      const { audio, handle, metadata, fail, rerenderPlayer } = await listeningAt47();
-      const play = audio.play;
-      let refuse = () => {};
-      audio.play = vi.fn(() => new Promise<void>((_, reject) => {
-        refuse = () => reject(Object.assign(new Error("No gesture"), { name: "NotAllowedError" }));
-      }));
-      await act(async () => rerenderPlayer({ seekTo: 60, seekKey: 1, autoPlayOnSeek: true }));
-      audio.play = play;
-      await act(async () => handle().play());
-      act(() => fail());
-      await act(async () => refuse());
-      act(() => vi.advanceTimersByTime(1_000));
-      await act(async () => {
-        metadata();
-        fireEvent.canPlay(audio);
-      });
-      expect(audio.paused).toBe(false);
-      expect(audio.currentTime).toBe(60);
-    });
-
     it.each([0, 1])("drops a queued play for a newer seek that does not ask for it (readyState %s)", async (readyState) => {
       const view = setup({ seekTo: 30, seekKey: 1, autoPlayOnSeek: true });
       const { audio, handle, metadata, rerenderPlayer } = view;
