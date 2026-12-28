@@ -65,6 +65,7 @@ const nextConfig: NextConfig = {
       ["/admin/client-errors", "/admin/operations?tab=errors"],
       ["/admin/web-updates", "/admin/operations?tab=errors"],
       ["/admin/mcp", "/admin/operations?tab=ai"],
+      ["/admin/users/:id*", "/admin/people"],
     ].map(([source, destination]) => ({ source, destination, permanent: false }));
   },
   async headers() {

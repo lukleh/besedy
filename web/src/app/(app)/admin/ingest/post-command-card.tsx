@@ -4,8 +4,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
+import { FoldedSection } from "@/components/sprava/page-section";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -59,12 +59,9 @@ export function PostCommandCard() {
   const dirty = value.trim() !== saved;
 
   return (
-    <Card data-testid="ingest-post-command-card">
-      <CardHeader>
-        <CardTitle>{t("title")}</CardTitle>
-        <CardDescription>{t("description")}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
+    <div data-testid="ingest-post-command-card">
+      <FoldedSection title={t("title")}>
+        <p className="text-sm text-muted-foreground">{t("description")}</p>
         <div className="space-y-2">
           <Label htmlFor="ingest-post-command">{t("label")}</Label>
           {query.isLoading ? (
@@ -111,7 +108,7 @@ export function PostCommandCard() {
             {tCommon("cancel")}
           </Button>
         </div>
-      </CardContent>
-    </Card>
+      </FoldedSection>
+    </div>
   );
 }

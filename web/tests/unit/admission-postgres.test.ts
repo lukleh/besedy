@@ -471,6 +471,34 @@ describe.skipIf(!process.env.BESEDY_INVITATION_TEST_DATABASE_URL)(
       },
     );
 
+    test("an address is invited again only after its account was deleted", async () => {
+      const user = await seed();
+      const email = user.email!;
+      await claims.consumePortalAdmissionForUser(user);
+      const grant = { ...invitation(email), role: "listener" as const, extraPermissions: [] };
+      const inviteAgain = () =>
+        db.$transaction((tx) => lifecycle.syncPendingAdmissionState(grant, {}, tx));
+
+      await expect(inviteAgain()).rejects.toBeInstanceOf(
+        lifecycle.PendingAdmissionUnavailableError,
+      );
+      expect(
+        await db.portalAdmission.findUnique({ where: { email } }),
+      ).toMatchObject({ status: "CLAIMED", claimedById: user.id });
+
+      await db.user.delete({ where: { id: user.id } });
+      await inviteAgain();
+      expect(
+        await db.portalAdmission.findUnique({ where: { email } }),
+      ).toMatchObject({ status: "PENDING", claimedById: null, claimedAt: null });
+
+      const returned = await createSignupUser(email);
+      await userCreateHooks.after(returned);
+      expect(
+        await db.catalogAccess.findMany({ where: { userId: returned.id } }),
+      ).toMatchObject([{ role: "listener", extraPermissions: [], status: "ACTIVE" }]);
+    });
+
     test.each(["REVOKED", "CONSUMED"] as const)(
       "retired roleless invitations with a %s grant stay read-only and revocable",
       async (status) => {
@@ -722,6 +750,69 @@ describe.skipIf(!process.env.BESEDY_INVITATION_TEST_DATABASE_URL)(
           },
         }),
       ).toMatchObject({ role: "catalog_admin", status: "PENDING" });
+    });
+
+    test("only an administrator adds again somebody whom a system administrator removed", async () => {
+      const email = `removed-${randomUUID()}@example.com`;
+      emails.push(email);
+      const adminId = authHarness.actorId;
+      const [host, catalogAdmin] = await Promise.all(
+        (["host", "catalog_admin"] as const).map((role) =>
+          db.user.create({
+            data: {
+              email: `${role}-${randomUUID()}@example.com`,
+              status: "ACTIVE",
+              catalogAccess: { create: { catalogId: TEST_CATALOG_ID, role } },
+            },
+          }),
+        ),
+      );
+      userIds.push(host.id, catalogAdmin.id);
+      const { DELETE: removeByEmail } =
+        await import("../../src/app/api/catalogs/[id]/pending-catalog-grants/[email]/route");
+      const url = `http://localhost:3002/api/catalogs/${TEST_CATALOG_ID}/pending-catalog-grants`;
+      const add = async (actorId: string) => {
+        authHarness.actorId = actorId;
+        const request = new NextRequest(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email, role: "listener" }),
+        });
+        return (await inviteByEmail(request, { params: Promise.resolve({ id: TEST_CATALOG_ID }) }))
+          .status;
+      };
+      const remove = async (actorId: string) => {
+        authHarness.actorId = actorId;
+        const response = await removeByEmail(
+          new NextRequest(`${url}/${email}`, { method: "DELETE" }),
+          { params: Promise.resolve({ id: TEST_CATALOG_ID, email }) },
+        );
+        expect(response.status).toBe(200);
+        return db.portalAdmission.findUnique({ where: { email } });
+      };
+
+      try {
+        expect(await add(host.id)).toBe(200);
+        for (const actor of [host, catalogAdmin]) {
+          expect(await remove(actor.id)).toMatchObject({
+            status: "REVOKED",
+            revocationReason: "LAST_SPONSOR_REMOVED",
+          });
+          expect(await add(host.id)).toBe(200);
+        }
+
+        expect(await remove(adminId)).toMatchObject({
+          status: "REVOKED",
+          revocationReason: "ADMIN_DENIED",
+        });
+        expect(await add(host.id)).toBe(403);
+        expect(await add(adminId)).toBe(200);
+        expect(
+          await db.portalAdmission.findUnique({ where: { email } }),
+        ).toMatchObject({ status: "PENDING", revocationReason: null });
+      } finally {
+        authHarness.actorId = adminId;
+      }
     });
 
     test("reset reopens only bound consumed grant and preserves foreign consumption", async () => {

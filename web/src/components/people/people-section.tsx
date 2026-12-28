@@ -14,20 +14,46 @@ import {
   ResponsiveSelectValue,
 } from "@/components/ui/responsive-select";
 import type { CatalogRole } from "@/generated/prisma/enums";
+import { formatRelativeTime } from "@/lib/date-format";
 import { CATALOG_ROLES } from "@/lib/policy/catalog-permissions";
 import { getStableAccessData } from "@/lib/query/auth-sensitive";
 import { cn } from "@/lib/utils";
 import { AddPersonDialog } from "./add-person-dialog";
-import { usePeople, type PeoplePermissions, type Person } from "./people-data";
+import {
+  isSystemAdmin,
+  usePeople,
+  type PeoplePermissions,
+  type Person,
+  type Viewer,
+} from "./people-data";
 import { PersonDialog } from "./person-dialog";
 
-type Filter = "all" | CatalogRole | "waiting" | "removed";
+const GROUPS = {
+  all: (person: Person) => person.state !== "removed",
+  admins: isSystemAdmin,
+  waiting: (person: Person) => person.state === "waiting",
+  // A system administrator gets into the catalog without a role in it.
+  none: (person: Person) => person.state === "none" && !isSystemAdmin(person),
+  blocked: (person: Person) => person.isBlocked,
+  removed: (person: Person) => person.state === "removed",
+};
+type Group = keyof typeof GROUPS;
+type Filter = Group | CatalogRole;
+
+const isGroup = (filter: Filter): filter is Group => filter in GROUPS;
+
+function matchesFilter(person: Person, filter: Filter) {
+  return isGroup(filter)
+    ? GROUPS[filter](person)
+    : person.state !== "removed" && person.role === filter;
+}
 
 /** Longer lists start folded, so that what follows on the page stays in reach. */
 const FOLDED_LENGTH = 15;
 
 interface PeopleSectionProps {
   catalogId: string;
+  viewer: Viewer;
 }
 
 /**
@@ -36,9 +62,9 @@ interface PeopleSectionProps {
  * Loads its own data and takes what the viewer may change from the server's
  * answer, so a page only has to place it.
  */
-export function PeopleSection({ catalogId }: PeopleSectionProps) {
+export function PeopleSection({ catalogId, viewer }: PeopleSectionProps) {
   const t = useTranslations("people");
-  const query = usePeople(catalogId);
+  const query = usePeople(catalogId, viewer);
   // Kept when a refresh fails: an open form must not vanish with what was typed.
   const data = getStableAccessData(query);
 
@@ -57,7 +83,7 @@ export function PeopleSection({ catalogId }: PeopleSectionProps) {
       </div>
     );
   }
-  return <People catalogId={catalogId} query={query} {...data} />;
+  return <People catalogId={catalogId} viewer={viewer} query={query} {...data} />;
 }
 
 function LoadError({ query }: { query: ReturnType<typeof usePeople> }) {
@@ -82,6 +108,7 @@ const WAITS = "transition-opacity aria-disabled:opacity-50 aria-disabled:delay-5
 
 function People({
   catalogId,
+  viewer,
   query: peopleQuery,
   people,
   permissions,
@@ -127,17 +154,17 @@ function People({
     setIsPersonOpen(true);
   };
 
-  const matchesFilter = (person: Person, by: Filter) => {
-    if (by === "removed" || by === "waiting") return person.state === by;
-    return person.state !== "removed" && (by === "all" || person.role === by);
-  };
   const count = (by: Filter) => people.filter((person) => matchesFilter(person, by)).length;
 
-  const filters = (["all", ...CATALOG_ROLES, "waiting", "removed"] as Filter[]).filter(
+  // Blocking is up to system administrators, so only they look for the blocked.
+  const last: Filter[] = viewer.isAdmin
+    ? ["admins", "waiting", "none", "blocked", "removed"]
+    : ["waiting", "removed"];
+  const filters = (["all", ...CATALOG_ROLES, ...last] as Filter[]).filter(
     (option) => option === "all" || option === filter || count(option) > 0
   );
   const filterLabel = (option: Filter) =>
-    option === "all" || option === "waiting" || option === "removed"
+    isGroup(option)
       ? t(`filter.${option}`, { count: count(option) })
       : t("filter.role", { role: tRoles(option), count: count(option) });
 
@@ -167,7 +194,7 @@ function People({
             ref={addButton}
             // Not disabled, which would drop the focus that was just returned.
             aria-disabled={!isCurrent}
-            className={WAITS}
+            className={cn(WAITS, "max-sm:h-11")}
             onClick={(event) => {
               if (!isCurrent) return;
               opener.current = event.currentTarget;
@@ -252,18 +279,33 @@ function People({
                         {person.name && (
                           <span className="block text-sm text-muted-foreground">{person.email}</span>
                         )}
+                        {person.account && (
+                          <span className="block text-sm text-muted-foreground">
+                            {t("account.lastActivity", {
+                              when: person.account.lastActivityAt
+                                ? formatRelativeTime(person.account.lastActivityAt, locale)
+                                : "none",
+                            })}
+                          </span>
+                        )}
                       </span>
                       <span className="flex flex-wrap items-center gap-1.5">
-                        {person.state !== "active" && (
+                        {(person.state === "none" ? !isSystemAdmin(person) : person.state !== "active") && (
                           <Badge variant="outline">{t(`state.${person.state}`)}</Badge>
                         )}
                         {person.isBlocked && <Badge variant="outline">{t("state.blocked")}</Badge>}
+                        {person.account?.status === "PENDING" && (
+                          <Badge variant="outline">{t("state.inactive")}</Badge>
+                        )}
                         {person.extraPermissions.length > 0 && (
                           <Badge variant="outline">
                             {t("extrasCount", { count: person.extraPermissions.length })}
                           </Badge>
                         )}
-                        <Badge variant="secondary">{tRoles(person.role)}</Badge>
+                        {person.role && <Badge variant="secondary">{tRoles(person.role)}</Badge>}
+                        {isSystemAdmin(person) && (
+                          <Badge variant="secondary">{t("systemAdmin")}</Badge>
+                        )}
                       </span>
                     </span>
                     <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -310,6 +352,7 @@ function People({
       </div>
       <PersonDialog
         catalogId={catalogId}
+        viewer={viewer}
         person={person}
         open={isPersonOpen}
         permissions={permissions}

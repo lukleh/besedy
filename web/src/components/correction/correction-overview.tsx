@@ -36,6 +36,8 @@ import { PersonChip } from "./person-chip";
 
 interface CorrectionOverviewPageProps {
   catalogId: string;
+  /** The tab a link asked for. */
+  initialTab?: OverviewTab;
 }
 
 /**
@@ -326,9 +328,9 @@ const MAX_CONTRIBUTORS_SHOWN = 4;
 /** How often the overview looks again for who is where, while it is on screen. */
 const PRESENCE_REFRESH_MS = 60_000;
 
-export function CorrectionOverviewPage({ catalogId }: CorrectionOverviewPageProps) {
+export function CorrectionOverviewPage({ catalogId, initialTab }: CorrectionOverviewPageProps) {
   const t = useTranslations("correction.overview");
-  const [chosenTab, setChosenTab] = useState<OverviewTab | null>(null);
+  const [chosenTab, setChosenTab] = useState<OverviewTab | null>(initialTab ?? null);
 
   const query = useQuery<CorrectionOverview>({
     queryKey: ["correction-overview", catalogId],

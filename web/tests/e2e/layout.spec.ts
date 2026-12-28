@@ -8,7 +8,7 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { test, expect } from "./helpers/base-test";
-import { getUserIdByEmail, loginAs, pool, ROLE_EMAILS, type UserRole } from "./helpers/auth";
+import { loginAs, pool, type UserRole } from "./helpers/auth";
 import { acceptConsent, correctionPath, openWorkspace } from "./helpers/correction";
 import { FIRST_RECORDING, LONG_RECORDING, TEST_CATALOG_ID, TEST_EVENTS, URLS } from "./helpers/fixtures";
 import { findLayoutProblems } from "./helpers/layout";
@@ -56,11 +56,11 @@ const correction = async (page: Page) => {
 const PAGES: Record<string, Visit[] | string> = {
   "(app)": "redirects",
   "(app)/[...notFound]": [{ to: "/no-such-page" }],
-  "(app)/admin": [{ to: "/admin" }],
+  "(app)/admin": [{ to: "/admin" }, { to: "/admin", as: "curator" }],
   "(app)/admin/audit/[id]": [{ to: historyEntry }],
   "(app)/admin/catalog": [{ to: "/admin/catalog" }, { to: "/admin/catalog", as: "host" }],
   "(app)/admin/corrections": [{ to: "/admin/corrections" }],
-  "(app)/admin/ingest": [{ to: "/admin/ingest" }],
+  "(app)/admin/ingest": [{ to: "/admin/ingest" }, { to: "/admin/ingest", as: "curator" }],
   "(app)/admin/lookups": [{ to: "/admin/lookups" }],
   "(app)/admin/operations": [
     { to: "/admin/operations" },
@@ -68,8 +68,6 @@ const PAGES: Record<string, Visit[] | string> = {
     { to: "/admin/operations?tab=ai" },
   ],
   "(app)/admin/people": [{ to: "/admin/people" }, { to: "/admin/people", as: "host" }],
-  "(app)/admin/users": [{ to: "/admin/users" }],
-  "(app)/admin/users/[id]": [{ to: async () => `/admin/users/${await getUserIdByEmail(ROLE_EMAILS.superadmin)}` }],
   "(app)/auth/blocked": [{ to: "/auth/blocked", as: "blocked" }],
   "(app)/auth/complete": "passes on to the next page",
   "(app)/auth/mcp-consent": "MCP is off in the test stack",

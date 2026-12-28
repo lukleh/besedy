@@ -56,7 +56,7 @@ export const URLS = {
   oldCatalogSettings: `/catalog/${TEST_CATALOG_ID}/settings`,
   settings: "/settings",
   admin: "/admin",
-  adminUsers: "/admin/users",
-  adminPendingAdmissions: "/admin/users?status=PENDING", // Pending admissions are managed on the users page
+  /** Where accounts used to be; it leads to the people page. */
+  oldAdminUsers: "/admin/users",
   operations: "/admin/operations",
 } as const;

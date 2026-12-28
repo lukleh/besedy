@@ -55,27 +55,19 @@ describe("admin users route", () => {
         id: "user-1",
         name: "Listener",
         email: "listener@example.com",
-        image: null,
         status: "ACTIVE",
         isSuperadmin: false,
         isAdmin: false,
-        lastLoginAt: new Date("2026-05-01T08:00:00.000Z"),
         createdAt: new Date("2026-04-01T08:00:00.000Z"),
-        activatedAt: null,
-        catalogAccess: [],
       },
       {
         id: "user-2",
         name: "Idle",
         email: "idle@example.com",
-        image: null,
         status: "ACTIVE",
         isSuperadmin: false,
         isAdmin: false,
-        lastLoginAt: null,
         createdAt: new Date("2026-04-01T08:00:00.000Z"),
-        activatedAt: null,
-        catalogAccess: [],
       },
     ]);
     prisma.$queryRaw.mockResolvedValue([
@@ -117,14 +109,10 @@ describe("admin users route", () => {
         id: "user-1",
         name: "Listener",
         email: "listener@example.com",
-        image: null,
         status: "ACTIVE",
         isSuperadmin: false,
         isAdmin: false,
-        lastLoginAt: null,
         createdAt: new Date("2026-04-01T08:00:00.000Z"),
-        activatedAt: null,
-        catalogAccess: [],
       },
     ]);
 
@@ -145,14 +133,12 @@ describe("admin users route", () => {
     );
   });
 
-  it("skips the activity query when no users match", async () => {
+  it("skips the activity query when there is nobody", async () => {
     requireAuth.mockResolvedValue("admin-1");
     prisma.user.findMany.mockResolvedValue([]);
 
     const response = await getAdminUsers(
-      new NextRequest(
-        "http://localhost/api/admin/users?search=nobody&include=activity"
-      )
+      new NextRequest("http://localhost/api/admin/users?include=activity")
     );
 
     expect(response.status).toBe(200);
@@ -167,14 +153,10 @@ describe("admin users route", () => {
         id: "user-1",
         name: "Listener",
         email: "listener@example.com",
-        image: null,
         status: "ACTIVE",
         isSuperadmin: false,
         isAdmin: false,
-        lastLoginAt: null,
         createdAt: new Date("2026-04-01T08:00:00.000Z"),
-        activatedAt: null,
-        catalogAccess: [],
       },
     ]);
 
@@ -199,122 +181,16 @@ describe("admin users route", () => {
     expect(prisma.user.findMany).not.toHaveBeenCalled();
   });
 
-  it("returns unordered catalog roles and catalog names", async () => {
-    requireAuth.mockResolvedValue("admin-1");
-    prisma.user.findMany.mockResolvedValue([
-      {
-        id: "user-1",
-        name: "User One",
-        email: "user1@example.com",
-        image: null,
-        status: "ACTIVE",
-        isSuperadmin: false,
-        isAdmin: false,
-        lastLoginAt: null,
-        createdAt: new Date(),
-        activatedAt: new Date(),
-        catalogAccess: [
-          {
-            role: "reader",
-            catalog: { id: "cat-1", label: "Catalog A" },
-          },
-          { role: "host", catalog: { id: "cat-2", label: null } },
-        ],
-      },
-    ]);
+  it("refuses somebody who is not a system administrator before reading anything", async () => {
+    requireAuth.mockResolvedValue("catalog-admin-1");
+    getAdminCapability.mockResolvedValue({ canAccessAdmin: false });
 
-    const request = new NextRequest("http://localhost/api/admin/users");
-    const response = await getAdminUsers(request);
-
-    expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body).toHaveLength(1);
-    expect(body[0].catalogRoles).toEqual(["reader", "host"]);
-    expect(body[0].catalogNames).toEqual(["Catalog A", "cat-2"]);
-    expect(body[0].catalogAccess).toBeUndefined();
-    expect(prisma.user.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        select: expect.objectContaining({
-          catalogAccess: expect.objectContaining({
-            where: { status: "ACTIVE" },
-          }),
-        }),
-      })
+    const response = await getAdminUsers(
+      new NextRequest("http://localhost/api/admin/users?include=activity")
     );
-  });
 
-  it("filters real users by requested status, including PENDING", async () => {
-    requireAuth.mockResolvedValue("admin-1");
-    prisma.user.findMany.mockResolvedValue([
-      {
-        id: "user-2",
-        name: "Pending User",
-        email: "pending@example.com",
-        image: null,
-        status: "PENDING",
-        isSuperadmin: false,
-        isAdmin: false,
-        lastLoginAt: null,
-        createdAt: new Date("2026-03-10T10:00:00.000Z"),
-        activatedAt: null,
-        catalogAccess: [],
-      },
-    ]);
-
-    const request = new NextRequest(
-      "http://localhost/api/admin/users?status=PENDING&search=pending"
-    );
-    const response = await getAdminUsers(request);
-
-    expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body).toEqual([
-      {
-        id: "user-2",
-        name: "Pending User",
-        email: "pending@example.com",
-        image: null,
-        status: "PENDING",
-        isSuperadmin: false,
-        isAdmin: false,
-        lastLoginAt: null,
-        createdAt: "2026-03-10T10:00:00.000Z",
-        activatedAt: null,
-        type: "user",
-        catalogRoles: [],
-        catalogNames: [],
-      },
-    ]);
-    expect(prisma.user.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          status: "PENDING",
-          OR: [
-            { email: { contains: "pending", mode: "insensitive" } },
-            { name: { contains: "pending", mode: "insensitive" } },
-          ],
-        },
-      })
-    );
-  });
-
-  it("passes a PENDING status through to the user query when no search param is given", async () => {
-    requireAuth.mockResolvedValue("admin-1");
-    prisma.user.findMany.mockResolvedValue([]);
-
-    const request = new NextRequest(
-      "http://localhost/api/admin/users?status=PENDING"
-    );
-    const response = await getAdminUsers(request);
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual([]);
-    expect(prisma.user.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          status: "PENDING",
-        },
-      })
-    );
+    expect(response.status).toBe(403);
+    expect(prisma.user.findMany).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
   });
 });
