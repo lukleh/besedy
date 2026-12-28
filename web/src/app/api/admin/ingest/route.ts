@@ -5,6 +5,7 @@ import prisma from "@/lib/db";
 import { badRequest, handlePrismaError } from "@/lib/api";
 import { requireAdminCapability } from "@/lib/access/require-admin";
 import { findOpenFailureIds } from "@/lib/ingest/open-failures";
+import { ACTIVE_INTAKE_STATUSES } from "@/lib/ingest/types";
 import { TimestampIdSchema } from "@/lib/validation/schemas";
 import {
   INTAKE_INCLUDE,
@@ -22,7 +23,7 @@ const ListQuerySchema = z.object({
 
 /**
  * GET /api/admin/ingest?catalogId=&limit=
- * Lists the newest recording intakes, and every older failure that still waits, with live Prefect
+ * Lists the newest recording intakes, and every older one that is unfinished or failed and still waits, with live Prefect
  * state overlaid on queued/running rows.
  */
 export async function GET(request: NextRequest) {
@@ -44,17 +45,21 @@ export async function GET(request: NextRequest) {
       take: limit,
       include: INTAKE_INCLUDE,
     });
-    // The overview counts failures of any age and leads here, so none may be cut off.
-    const listed = new Set(newest.map((row) => row.id));
-    const cutOff = (await findOpenFailureIds(archive.id)).filter((id) => !listed.has(id));
-    const olderFailures = cutOff.length
-      ? await prisma.recordingIntake.findMany({
-          where: { id: { in: cutOff } },
-          orderBy: { createdAt: "desc" },
-          include: INTAKE_INCLUDE,
-        })
-      : [];
-    const rows = [...newest, ...olderFailures];
+    // The overview counts failures of any age and leads here, and an upload or a
+    // removal is followed only while it is listed, so none of them may be cut off.
+    const olderOpen = await prisma.recordingIntake.findMany({
+      where: {
+        workflowGroupId: archive.id,
+        id: { notIn: newest.map((row) => row.id) },
+        OR: [
+          { status: { in: ["UPLOADING", ...ACTIVE_INTAKE_STATUSES] } },
+          { id: { in: await findOpenFailureIds(archive.id) } },
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      include: INTAKE_INCLUDE,
+    });
+    const rows = [...newest, ...olderOpen];
 
     const reconciled = await reconcileActiveIntakes(rows);
     return NextResponse.json({
