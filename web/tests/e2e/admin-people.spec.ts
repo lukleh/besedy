@@ -138,6 +138,8 @@ test.describe("Accounts in the people list", () => {
       await row.click();
       await page.getByRole("dialog").getByRole("button", { name: "Activate account" }).click();
       await expect(row).not.toContainText("Account not active");
+      // An account that is not active is signed out, so the person signs in again.
+      await loginAsEmail(person, email);
       expect((await person.request.get("/api/archive")).status()).toBe(200);
     } finally {
       await personContext.close();
