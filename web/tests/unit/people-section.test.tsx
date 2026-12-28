@@ -248,15 +248,20 @@ describe("one person", () => {
     await waitFor(() => expect(row).toHaveFocus());
 
     fireEvent.click(row);
-    vi.mocked(fetchJson).mockImplementation(async (url) =>
-      String(url).endsWith("/access") ? { accessList: [grant("a")], ...HOST } : { pendingUsers: [] }
-    );
+    vi.mocked(fetchJson).mockImplementation(async (url, init) => {
+      if (init?.method) return {};
+      // The new list takes a moment, so the row is still there after the removal.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return String(url).endsWith("/access")
+        ? { accessList: [grant("a")], ...HOST }
+        : { pendingUsers: [] };
+    });
     fireEvent.click(button(t.remove));
     fireEvent.click(
       within(screen.getByRole("alertdialog")).getByRole("button", { name: t.remove })
     );
+    await waitFor(() => expect(row).not.toBeInTheDocument());
     await waitFor(() => expect(button(t.add.open)).toHaveFocus());
-    expect(row).not.toBeInTheDocument();
   });
 
   it("changes a person who has not signed in yet", async () => {
