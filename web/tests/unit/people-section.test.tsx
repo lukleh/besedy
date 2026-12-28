@@ -697,12 +697,13 @@ describe("accounts", () => {
     });
     const names = () =>
       within(screen.getByTestId("people-list"))
-        .getAllByRole("button")
+        .getAllByRole("button", { hidden: true })
         .map((item) => /Name (\w+?)(?=\1@)/.exec(item.textContent!)?.[1]);
     const pick = (label: string) => {
-      const trigger = screen.getByRole("combobox", { name: new RegExp(`^${t.filter.label}`) });
-      fireEvent.keyDown(trigger, { key: "Enter" });
-      fireEvent.click(screen.getByRole("option", { name: label }));
+      // jsdom matches no media query, which makes it a phone with a drawer.
+      const trigger = { name: new RegExp(`^${t.filter.label}`), hidden: true };
+      fireEvent.click(screen.getByRole("button", trigger));
+      fireEvent.click(screen.getByRole("button", { name: label }));
     };
     expect(names()).toEqual(["a", "bad", "boss", "me", "stranger"]);
     pick("Besedy administrators (2)");
