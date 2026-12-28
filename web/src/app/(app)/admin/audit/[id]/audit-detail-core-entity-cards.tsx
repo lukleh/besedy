@@ -107,7 +107,7 @@ export function UserEntityCard({ user }: { user: RelatedUser }) {
         )}
 
         <Link
-          href={`/admin/users/${user.id}`}
+          href="/admin/people"
           className="block text-sm text-primary hover:underline"
         >
           {t("audit.detail.viewUser")} →

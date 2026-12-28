@@ -3,6 +3,9 @@
 import { useNow, useTranslations } from "next-intl";
 import { isActiveIntakeStatus, type RecordingIntakeDto } from "@/lib/ingest/types";
 
+/** Somebody who only reads the results gets the status without the details of the run. */
+export type IntakeState = Pick<RecordingIntakeDto, "status"> & Partial<RecordingIntakeDto>;
+
 const CLOCK_UPDATE_INTERVAL_MS = 15_000;
 
 function elapsedMinutes(fromIso: string, to: Date): number {
@@ -22,7 +25,7 @@ function useFormatMinutes() {
  * Runs without progress reports (a worker that does not send them yet) fall
  * back to the Prefect state name; finished runs show their total duration.
  */
-export function IntakeProgress({ intake }: { intake: RecordingIntakeDto }) {
+export function IntakeProgress({ intake }: { intake: IntakeState }) {
   const t = useTranslations("admin.ingest.jobs.progress");
   const formatMinutes = useFormatMinutes();
 
@@ -62,7 +65,7 @@ function ActiveStep({
   label,
   stepStartedAt,
 }: {
-  intake: RecordingIntakeDto;
+  intake: IntakeState;
   label: string;
   stepStartedAt: string;
 }) {

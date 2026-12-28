@@ -24,8 +24,8 @@ export function CatalogName({ catalogId, name }: { catalogId: string; name: stri
         body: JSON.stringify({ label: value.trim() || null }),
       }),
     onSuccess: () => {
-      // The name also stands on other pages: the header, the list of users.
-      for (const queryKey of [["archive"], ["catalogs"], ["admin-users"]]) {
+      // The name also stands on other pages, for example in the header.
+      for (const queryKey of [["archive"], ["catalogs"]]) {
         queryClient.invalidateQueries({ queryKey, refetchType: "all" });
       }
       router.refresh();

@@ -181,3 +181,16 @@ export function formatLocalDate(
     locale: localeMap[locale] || enUS,
   });
 }
+
+/** "dnes 8:15", "včera 18:42", and the date with the time for anything older. */
+export function formatDayAndTime(date: Date, locale: string, now = new Date()): string {
+  const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(date);
+  const midnight = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate());
+  // Rounded, because a day is 23 or 25 hours long when the clocks change.
+  const days = Math.round((midnight(date).getTime() - midnight(now).getTime()) / 86_400_000);
+  const day =
+    days === 0 || days === -1
+      ? new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(days, "day")
+      : new Intl.DateTimeFormat(locale, { day: "numeric", month: "numeric", year: "numeric" }).format(date);
+  return `${day} ${time}`;
+}

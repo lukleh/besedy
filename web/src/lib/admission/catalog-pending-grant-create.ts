@@ -156,27 +156,19 @@ export async function createPendingCatalogGrant(
       });
     }
 
-    const [existingAdmission, existingPendingGrant] = await Promise.all([
-      prisma.portalAdmission.findUnique({
-        where: { email },
-        select: {
-          status: true,
+    const existingPendingGrant = await prisma.pendingCatalogGrant.findUnique({
+      where: {
+        email_catalogId: {
+          email,
+          catalogId,
         },
-      }),
-      prisma.pendingCatalogGrant.findUnique({
-        where: {
-          email_catalogId: {
-            email,
-            catalogId,
-          },
-        },
-        select: {
-          role: true,
-          extraPermissions: true,
-          status: true,
-        },
-      }),
-    ]);
+      },
+      select: {
+        role: true,
+        extraPermissions: true,
+        status: true,
+      },
+    });
 
     if (
       existingPendingGrant &&
@@ -186,10 +178,6 @@ export async function createPendingCatalogGrant(
       })
     ) {
       return forbidden("Only catalog administrators can modify this access");
-    }
-
-    if (existingAdmission?.status === "CLAIMED") {
-      return conflict("User has already claimed portal access");
     }
 
     const isUpdatedPendingGrant = Boolean(existingPendingGrant);

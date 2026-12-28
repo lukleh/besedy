@@ -5,15 +5,11 @@ import { getCatalogParts } from "@/lib/catalog/catalog-parts";
 export const SPRAVA_PAGES = [
   { id: "overview", href: "/admin", titleKey: "nav.dashboard" },
   { id: "people", href: "/admin/people", titleKey: "nav.people" },
-  { id: "users", href: "/admin/users", titleKey: "nav.users" },
   { id: "ingest", href: "/admin/ingest", titleKey: "nav.ingest" },
   { id: "corrections", href: "/admin/corrections", titleKey: "nav.corrections" },
   { id: "lookups", href: "/admin/lookups", titleKey: "nav.lookups" },
   { id: "catalog", href: "/admin/catalog", titleKey: "nav.catalog" },
-  { id: "audit", href: "/admin/audit", titleKey: "nav.auditLog" },
-  { id: "mcp", href: "/admin/mcp", titleKey: "nav.mcpUsage" },
-  { id: "clientErrors", href: "/admin/client-errors", titleKey: "nav.clientErrors" },
-  { id: "webUpdates", href: "/admin/web-updates", titleKey: "nav.webUpdates" },
+  { id: "operations", href: "/admin/operations", titleKey: "nav.operations" },
 ] as const;
 
 export type SpravaPage = (typeof SPRAVA_PAGES)[number];
@@ -25,7 +21,9 @@ export const ALL_SPRAVA_PAGE_IDS = SPRAVA_PAGES.map((page) => page.id);
 export function catalogSpravaPageIds(capability: CatalogCapability): SpravaPageId[] {
   const parts = getCatalogParts(capability);
   const open: SpravaPageId[] = [];
+  if (capability.canPublishTranscript) open.push("overview");
   if (capability.canManageAccess) open.push("people");
+  if (capability.canPublishTranscript) open.push("ingest");
   if (capability.canManageLookups) open.push("lookups");
   if (parts.name || parts.rules || parts.transcriptExport) open.push("catalog");
   return open;

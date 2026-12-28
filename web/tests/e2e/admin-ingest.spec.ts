@@ -1,5 +1,5 @@
 /**
- * Admin recording ingest: page visibility and API gating.
+ * Uploads: who finds what on the page, and API gating.
  *
  * Processing itself needs the host Prefect worker and GPU backends, so these
  * tests cover who can reach the page, the admin API surface and an upload up to
@@ -11,7 +11,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import { test, expect } from "./helpers/base-test";
-import { loginAs, pool } from "./helpers/auth";
+import { getUserIdByEmail, loginAs, pool, ROLE_EMAILS } from "./helpers/auth";
 import { waitForPageReady } from "./helpers/navigation";
 import { TEST_CATALOG_ID } from "./helpers/fixtures";
 import { execInWebContainer } from "./helpers/stack";
@@ -159,7 +159,60 @@ test.describe("Admin Ingest @smoke", () => {
     }
   });
 
-  test("catalog owners are redirected away from the ingest page", async ({ page }) => {
+  test("a curator reads the results on a phone and can change nothing", async ({ page }) => {
+    const id = randomUUID();
+    const filename = `a-long-name-of-a-recording-from-the-autumn-meeting-${id}.mp3`;
+    const secret = "/data/uploads/somewhere/source.mp3: Invalid data found";
+    await pool.query(
+      `INSERT INTO recording_intake (
+         id, workflow_group_id, requested_by_id, original_filename, stored_filename,
+         expected_size_bytes, status, error_code, error_message, updated_at
+       ) VALUES ($1, $2, $3, $4, 'source.mp3', 10, 'FAILED', 'undecodable_audio', $5, now())`,
+      [id, TEST_CATALOG_ID, await getUserIdByEmail(ROLE_EMAILS.admin), filename, secret]
+    );
+    try {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await loginAs(page, "curator");
+      const answer = page.waitForResponse((response) => response.url().endsWith(`/api/catalogs/${TEST_CATALOG_ID}/uploads`));
+      await page.goto("/admin/ingest");
+      const body = await (await answer).text();
+      await waitForPageReady(page);
+
+      await expect(page.getByRole("heading", { level: 1, name: "Uploads" })).toBeVisible();
+      const row = page.getByTestId("ingest-intake-row").filter({ hasText: filename });
+      for (const text of ["Failed", "ffmpeg could not decode the file"]) {
+        const box = await row.getByText(text, { exact: true }).boundingBox();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+      }
+      await expect(page.getByTestId("ingest-upload-card")).toHaveCount(0);
+      await expect(page.getByTestId("ingest-post-command-card")).toHaveCount(0);
+      await expect(page.getByTestId("ingest-remove-button")).toHaveCount(0);
+      for (const text of [body, await page.content()]) {
+        expect(text).not.toContain(secret);
+        expect(text).not.toContain(ROLE_EMAILS.admin);
+      }
+
+      const origin = { Origin: new URL(page.url()).origin };
+      expect((await page.request.get("/api/admin/ingest")).status()).toBe(403);
+      expect((await page.request.get("/api/admin/ingest/post-command")).status()).toBe(403);
+      const removal = await page.request.post(`/api/admin/ingest/${id}/remove`, { data: {}, headers: origin });
+      expect(removal.status()).toBe(403);
+    } finally {
+      await pool.query("DELETE FROM recording_intake WHERE id = $1", [id]);
+    }
+  });
+
+  test("the command after an upload is folded until it is opened", async ({ page }) => {
+    await loginAs(page, "admin");
+    await page.goto("/admin/ingest");
+    await waitForPageReady(page);
+    await expect(page.getByTestId("ingest-post-command-input")).toHaveCount(0);
+    await page.getByRole("button", { name: "Post-ingest command" }).click();
+    await expect(page.getByTestId("ingest-post-command-input")).toBeVisible();
+  });
+
+  test("hosts are redirected away from the ingest page", async ({ page }) => {
     await loginAs(page, "host");
     await page.goto("/admin/ingest");
     await waitForPageReady(page);
@@ -173,6 +226,8 @@ test.describe("Admin Ingest @smoke", () => {
 
     const list = await page.request.get("/api/admin/ingest");
     expect(list.status()).toBe(403);
+    const results = await page.request.get(`/api/catalogs/${TEST_CATALOG_ID}/uploads`);
+    expect(results.status()).toBe(403);
 
     const create = await page.request.post("/api/admin/ingest/uploads", {
       data: { catalogId: "20260101_000000", filename: "talk.mp3", sizeBytes: 10 },

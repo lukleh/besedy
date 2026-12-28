@@ -102,8 +102,11 @@ unreleased recordings stay hidden here even from a curator.
 
 ## Usage telemetry
 
-`/admin/mcp` shows who used which tool; `web/scripts/mcp-usage-retention.sh` deletes old
-rows. Deleting an account clears the link to the person but not the stored actor ID.
+The AI tab of the Operations page (`/admin/operations?tab=ai`) shows who asked from which
+client in the last 30 days and how often it failed. The weekly report
+(`web/scripts/weekly-report.sh`) counts the tools; `web/scripts/mcp-usage-retention.sh`
+deletes old rows. Deleting an account clears the link to the person but not the stored
+actor ID.
 
 **Never record** tokens, search queries, transcript text, complete arguments or
 response content, neither here nor in logs, metrics or errors. Denied requests also

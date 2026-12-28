@@ -107,4 +107,37 @@ describe("admin user delete route", () => {
     });
     expect(prisma.$transaction).toHaveBeenCalledOnce();
   });
+
+  const remove = () =>
+    deleteAdminUser(
+      new NextRequest(`http://localhost/api/admin/users/${USER_ID}`, { method: "DELETE" }),
+      { params: Promise.resolve({ id: USER_ID }) }
+    );
+
+  it("answers 409 when events still refer to the user, which the people list explains", async () => {
+    requireAuth.mockResolvedValue("admin-1");
+    prisma.user.findUnique.mockResolvedValue({
+      id: USER_ID,
+      isSuperadmin: false,
+      email: "target@example.com",
+    });
+    prisma.$transaction.mockRejectedValue(
+      Object.assign(new Error("Foreign key constraint violated"), {
+        code: "P2003",
+        name: "PrismaClientKnownRequestError",
+      })
+    );
+
+    expect((await remove()).status).toBe(409);
+    const { logUserLifecycleEvent } = await import("@/lib/audit/logger");
+    expect(logUserLifecycleEvent).not.toHaveBeenCalled();
+  });
+
+  it("refuses somebody who is not a system administrator", async () => {
+    requireAuth.mockResolvedValue("catalog-admin-1");
+    getAdminCapability.mockResolvedValue({ canAccessAdmin: false });
+
+    expect((await remove()).status).toBe(403);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
 });
