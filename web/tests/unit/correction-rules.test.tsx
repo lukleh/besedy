@@ -17,8 +17,8 @@ vi.mock("@/lib/browser-storage", () => ({
 
 const button = (name: string) => screen.getByRole("button", { name });
 
-async function open({ canEdit = true, userId = "u1", isDefault = false } = {}) {
-  let body = "Saved rules";
+async function open({ canEdit = true, userId = "u1", isDefault = false, text = "Saved rules" } = {}) {
+  let body = text;
   vi.mocked(fetchJson).mockImplementation(async (_url, init) => {
     if (init?.method === "PUT") body = JSON.parse(String(init.body)).body;
     return { guide: { body, isDefault } };
@@ -28,7 +28,7 @@ async function open({ canEdit = true, userId = "u1", isDefault = false } = {}) {
       <CorrectionRules catalogId="c1" userId={userId} canEdit={canEdit} />
     </QueryClientProvider>
   );
-  await screen.findAllByRole("button");
+  await screen.findByText(canEdit ? "edit" : "readOnly").catch(() => screen.findByRole("textbox"));
   return view;
 }
 
@@ -45,6 +45,18 @@ describe("transcript check rules", () => {
     expect(screen.getByText("readOnly")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "edit" })).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("shows long rules in part until all of them are asked for", async () => {
+    const first = await open({ text: "One\n\nTwo" });
+    expect(screen.queryByRole("button", { name: "showAll" })).not.toBeInTheDocument();
+    first.unmount();
+
+    await open({ text: "One\n\nTwo\n\nThree\n\nFour\n\nFive" });
+    expect(screen.getByText("Four")).toBeInTheDocument();
+    expect(screen.queryByText("Five")).not.toBeInTheDocument();
+    await userEvent.click(button("showAll"));
+    expect(screen.getByText("Five")).toBeInTheDocument();
   });
 
   it("keeps what was written when the page is left, for that person only", async () => {
