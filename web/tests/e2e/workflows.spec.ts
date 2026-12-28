@@ -506,6 +506,28 @@ test.describe("User Workflows", () => {
     expect(await offered("host")).toEqual(ordinary);
   });
 
+  test("whether a change was saved can be seen on a small screen", async ({ page }) => {
+    const email = await createUser("listener");
+    await page.setViewportSize({ width: 390, height: 600 });
+    await loginAs(page, "host");
+    await page.goto(URLS.catalogSettings);
+    await (await findPerson(page, email)).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Note").fill("From the choir");
+
+    await page.route(/\/access\/[^/]+$/, (route) => route.fulfill({ status: 500, json: {} }));
+    await dialog.getByRole("button", { name: "Save" }).click();
+    // The trial click fails when something lies over the message.
+    await dialog.getByRole("alert").click({ trial: true });
+
+    await page.unrouteAll();
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await expect(dialog).toBeHidden();
+    await page.getByRole("textbox", { name: "Search by name or email" }).clear();
+    await expect(page.getByText(/: saved$/)).toBeInViewport({ ratio: 1 });
+    await deleteUser(email);
+  });
+
   test("No-access user: redirected to no-access page", async ({ page }) => {
     await loginAs(page, "noaccess");
 
