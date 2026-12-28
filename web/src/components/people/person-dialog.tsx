@@ -40,6 +40,7 @@ interface PersonDialogProps {
   person: Person | null;
   permissions: PeoplePermissions;
   onClose: () => void;
+  onCloseAutoFocus: (event: Event) => void;
   /** Called with what was done once the server has confirmed it. */
   onDone: (message: string) => void;
 }
@@ -48,10 +49,10 @@ interface PersonDialogProps {
  * One person: everybody who may open the list sees the same facts, and the
  * parts the server lets the viewer change are fields instead of text.
  */
-export function PersonDialog({ person, onClose, ...props }: PersonDialogProps) {
+export function PersonDialog({ person, onClose, onCloseAutoFocus, ...props }: PersonDialogProps) {
   return (
     <Dialog open={person !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         {person && <PersonDetail key={person.key} person={person} onClose={onClose} {...props} />}
       </DialogContent>
     </Dialog>
@@ -64,7 +65,7 @@ function PersonDetail({
   permissions,
   onClose,
   onDone,
-}: PersonDialogProps & { person: Person }) {
+}: Omit<PersonDialogProps, "onCloseAutoFocus"> & { person: Person }) {
   const t = useTranslations("people");
   const tRoles = useTranslations("catalogSettings.catalogRoles");
   const tExtras = useTranslations("catalogSettings.extraPermissions");
@@ -87,8 +88,9 @@ function PersonDetail({
     nameChanged ||
     [...extras].sort().join() !== [...person.extraPermissions].sort().join();
 
-  const finish = (message: string) => {
-    queryClient.invalidateQueries({ queryKey: peopleKey(catalogId) });
+  const finish = async (message: string) => {
+    // The list first, so that the focus does not return to a row about to go.
+    await queryClient.invalidateQueries({ queryKey: peopleKey(catalogId) });
     onDone(message);
   };
 
@@ -310,7 +312,7 @@ function PersonDetail({
             <AlertDialogDescription className="[overflow-wrap:anywhere]">
               {person.pendingId !== null
                 ? t("removeWaiting", { name: displayName })
-                : t("removeActive", { name: displayName })}
+                : t(person.canManage ? "removeActive" : "removeActiveByHost", { name: displayName })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

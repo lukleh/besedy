@@ -1933,6 +1933,7 @@
     "remove": "Remove access",
     "removeTitle": "Remove access?",
     "removeActive": "{name} will no longer be able to open the catalog. You can give the access back at any time.",
+    "removeActiveByHost": "{name} will no longer be able to open the catalog. Only an administrator can give the access back.",
     "removeWaiting": "{name} will no longer be able to sign in. You can add the same email again later.",
     "saved": "{name}: saved",
     "restored": "{name}: access given back",

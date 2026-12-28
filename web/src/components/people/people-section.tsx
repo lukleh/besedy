@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Check, ChevronRight, Loader2, Plus, Search, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -83,6 +83,14 @@ function People({
   const [openPerson, setOpenPerson] = useState<Person | null>(null);
   const [result, setResult] = useState<string | null>(null);
 
+  // What opened a dialog gets the focus back; the button when its row is gone.
+  const opener = useRef<HTMLElement | null>(null);
+  const addButton = useRef<HTMLButtonElement | null>(null);
+  const returnFocus = (event: Event) => {
+    event.preventDefault();
+    (opener.current?.isConnected ? opener.current : addButton.current)?.focus();
+  };
+
   const open = (person: Person) => {
     setResult(null);
     setOpenPerson(person);
@@ -125,7 +133,9 @@ function People({
         </div>
         {permissions.manageableRoles.length > 0 && (
           <Button
-            onClick={() => {
+            ref={addButton}
+            onClick={(event) => {
+              opener.current = event.currentTarget;
               setResult(null);
               setIsAdding(true);
             }}
@@ -186,7 +196,10 @@ function People({
             <li key={person.key}>
               <button
                 type="button"
-                onClick={() => open(person)}
+                onClick={(event) => {
+                  opener.current = event.currentTarget;
+                  open(person);
+                }}
                 className="flex min-h-14 w-full items-center gap-3 px-3 py-2 text-left hover:bg-accent focus-visible:bg-accent"
               >
                 <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
@@ -227,6 +240,7 @@ function People({
         permissions={permissions}
         open={isAdding}
         onOpenChange={setIsAdding}
+        onCloseAutoFocus={returnFocus}
         onOpenPerson={(person) => {
           setIsAdding(false);
           open(person);
@@ -247,6 +261,7 @@ function People({
         person={openPerson}
         permissions={permissions}
         onClose={() => setOpenPerson(null)}
+        onCloseAutoFocus={returnFocus}
         onDone={(message) => {
           setOpenPerson(null);
           setResult(message);

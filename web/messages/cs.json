@@ -1933,6 +1933,7 @@
     "remove": "Odebrat přístup",
     "removeTitle": "Odebrat přístup?",
     "removeActive": "{name} se do katalogu už nedostane. Přístup můžete kdykoli vrátit.",
+    "removeActiveByHost": "{name} se do katalogu už nedostane. Přístup může vrátit jen správce.",
     "removeWaiting": "{name} se už nebude moci přihlásit. Později můžete stejný e-mail přidat znovu.",
     "saved": "{name}: uloženo",
     "restored": "{name}: přístup vrácen",

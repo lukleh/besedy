@@ -193,6 +193,7 @@ describe("one person", () => {
 
     // Cutting off a person with extras is allowed even where editing is not.
     fireEvent.click(dialog.getByRole("button", { name: t.remove }));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("Only an administrator can give");
     fireEvent.click(
       within(screen.getByRole("alertdialog")).getByRole("button", { name: t.remove })
     );
@@ -237,6 +238,25 @@ describe("one person", () => {
         },
       })
     );
+  });
+
+  it("returns the focus to the person's row, or to a button once the row is gone", async () => {
+    const list = await show([grant("a"), grant("b")]);
+    const row = list.getByRole("button", { name: /Name b/ });
+    fireEvent.click(row);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(row).toHaveFocus());
+
+    fireEvent.click(row);
+    vi.mocked(fetchJson).mockImplementation(async (url) =>
+      String(url).endsWith("/access") ? { accessList: [grant("a")], ...HOST } : { pendingUsers: [] }
+    );
+    fireEvent.click(button(t.remove));
+    fireEvent.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", { name: t.remove })
+    );
+    await waitFor(() => expect(button(t.add.open)).toHaveFocus());
+    expect(row).not.toBeInTheDocument();
   });
 
   it("changes a person who has not signed in yet", async () => {
@@ -284,6 +304,25 @@ describe("adding", () => {
     expect(button(t.add.submit)).toBeDisabled();
     fireEvent.click(button(t.add.openKnown));
     expect(await screen.findByRole("button", { name: t.restore })).toBeInTheDocument();
+  });
+
+  it("recognises another spelling of a Gmail address", async () => {
+    await show([], HOST, { pendingUsers: [{ ...waiting, email: "evanova@gmail.com" }] });
+    typeEmail("Eva.Nova+work@googlemail.com");
+    expect(button(t.add.openKnown)).toBeInTheDocument();
+    expect(button(t.add.submit)).toBeDisabled();
+  });
+
+  it("does not let the form change while the person is being added", async () => {
+    await show([grant("a")]);
+    let answer = () => {};
+    vi.mocked(fetchJson).mockReturnValueOnce(new Promise((resolve) => (answer = () => resolve({}))));
+    typeEmail("eva@example.com");
+    fireEvent.click(button(t.add.submit));
+    await waitFor(() => expect(screen.getByLabelText(t.email)).toBeDisabled());
+    expect(screen.getByRole("radio", { name: new RegExp(`^${roles.reader}`) })).toBeDisabled();
+    answer();
+    expect(await screen.findByText(t.add.doneTitle)).toBeInTheDocument();
   });
 
   it.each([
