@@ -86,7 +86,7 @@ describe("administration pages", () => {
 
   it.each(["host", "curator", "catalog_admin"] as const)("does not open operations to a %s", async (role) => {
     signIn(role);
-    await expect(requireSpravaPage("operations")).rejects.toThrow("NEXT_REDIRECT:/admin/");
+    await expect(requireSpravaPage("operations")).rejects.toThrow("NEXT_REDIRECT:/admin");
     mocks.admin.mockResolvedValue({ canAccessAdmin: true });
     await expect(requireSpravaPage("operations")).resolves.toMatchObject({ userId: "u1" });
   });
