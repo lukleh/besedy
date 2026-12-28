@@ -17,8 +17,10 @@ import { TEST_USERS } from "../../prisma/test-data";
 test.describe("transcript correction", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
   // The tests work in the one workspace of this recording; side by side, each
-  // would see the others' presence and decisions.
-  test.describe.configure({ mode: "serial" });
+  // would see the others' presence and decisions. The correction page in
+  // layout.spec.ts opens it too, and correction-publication.spec.ts saves the
+  // same guide and gives consent for the same people.
+  test.describe.configure({ mode: "serial", lock: "correction" });
 
   test("a corrector consents, starts and works through spans @smoke", async ({ page, browser, baseURL }, testInfo) => {
     test.skip(testInfo.project.name !== "Desktop Chrome", "The correction page needs a large landscape screen");

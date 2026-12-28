@@ -28,6 +28,9 @@ const formatDate = (year: number, month: number, day: number) =>
   );
 
 test.describe("Event release @smoke", () => {
+  // Shared with events.spec.ts and notifications.spec.ts.
+  test.describe.configure({ lock: "event-release" });
+
   test("listener gets an event when a curator releases it and loses it when unreleased", async ({
     page,
     browser,
