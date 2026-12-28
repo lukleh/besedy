@@ -61,7 +61,7 @@ const PAGES: Record<string, Visit[] | string> = {
   "(app)/admin": [{ to: "/admin" }, { to: "/admin", as: "curator" }],
   "(app)/admin/audit/[id]": [{ to: historyEntry }],
   "(app)/admin/catalog": [{ to: "/admin/catalog" }, { to: "/admin/catalog", as: "host" }],
-  "(app)/admin/corrections": [{ to: "/admin/corrections" }],
+  "(app)/admin/corrections": [{ to: "/admin/corrections" }, { to: "/admin/corrections", as: "host" }],
   "(app)/admin/ingest": [{ to: "/admin/ingest" }, { to: "/admin/ingest", as: "curator" }],
   "(app)/admin/lookups": [{ to: "/admin/lookups" }],
   "(app)/admin/operations": [

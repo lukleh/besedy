@@ -340,68 +340,6 @@
       "not_reviewed": "Nezkontrolováno",
       "no_text": "Bez přepisu"
     },
-    "admin": {
-      "title": "Kontrola přepisů: kdo na čem pracuje",
-      "description": "Všechny nahrávky, jejichž přepis se kontroluje, lidé, kteří na nich pracují, a co na někoho čeká.",
-      "loadFailed": "Přehled se nepodařilo načíst.",
-      "correctorOverview": "Otevřít přehled pro kontrolory přepisů",
-      "summary": {
-        "done": "Hotovo",
-        "doneOf": "z {total}",
-        "secondPass": "Čeká na druhé čtení",
-        "attention": "Vyžaduje pozornost",
-        "attentionCount": "{count, plural, one {# segment} few {# segmenty} other {# segmentů}}",
-        "active": "Aktivní tento týden",
-        "activePeople": "{count, plural, one {# člověk} few {# lidé} other {# lidí}}",
-        "activeApproved": "schváleno {hours}"
-      },
-      "legend": {
-        "done": "Hotovo",
-        "needs_second_approval": "Čeká na druhé čtení",
-        "needs_attention": "Vyžaduje pozornost",
-        "not_reviewed": "Nezkontrolováno"
-      },
-      "events": {
-        "title": "Události",
-        "event": "Událost",
-        "progress": "Postup",
-        "left": "Zbývá",
-        "who": "Kdo, poslední aktivita",
-        "expand": "Zobrazit nahrávky",
-        "collapse": "Skrýt nahrávky",
-        "notStartedYet": "Nezačato",
-        "soleCorrector": "Jen jeden kontrolor přepisu",
-        "empty": "Zatím se žádný přepis nekontroluje.",
-        "notStarted": "{count, plural, one {Další # nahrávka} few {Další # nahrávky} other {Dalších # nahrávek}} ({hours}) zatím bez kontroly přepisu."
-      },
-      "people": {
-        "title": "Lidé",
-        "person": "Kontrolor přepisu",
-        "workingOn": "Naposledy pracoval(a) na",
-        "days7": "7 dní",
-        "days30": "30 dní",
-        "waiting": "Čeká",
-        "disputed": "Sporné",
-        "hint": "7 a 30 dní: schválený nebo upravený zvuk. Čeká: zvuk, který zatím schválil jen tento člověk. Sporné: segmenty, které tento člověk schválil a někdo k nim má námitku.",
-        "empty": "Zatím nikdo žádný přepis nezkontroloval."
-      },
-      "action": {
-        "title": "Vyžaduje zásah",
-        "secondPass": "Druhé čtení",
-        "secondPassHint": "Nejvíc čekajícího zvuku nahoře",
-        "firstPassBy": "první čtení: {names}",
-        "soleCorrector": "{count, plural, one {# nahrávka má} few {# nahrávky mají} other {# nahrávek má}} jen jednoho kontrolora přepisu",
-        "disputes": "Spory",
-        "disputesHint": "Nejstarší nahoře",
-        "objectedBy": "námitka: {names}",
-        "more": "a dalších {count}",
-        "status": "Stojí a připraveno",
-        "ready": "Připraveno ke zveřejnění",
-        "stale": "Změněno od zveřejnění",
-        "stalled": "Bez aktivity {days} dní a déle",
-        "none": "Nic."
-      }
-    },
     "overview": {
       "title": "Kontrola přepisů",
       "description": "Které přepisy se právě kontrolují, co čeká na vás a co lze zveřejnit.",
@@ -600,7 +538,7 @@
       "dashboard": "Přehled",
       "people": "Lidé",
       "ingest": "Nahrávání",
-      "corrections": "Kontrola přepisů",
+      "corrections": "Průběh kontrol",
       "lookups": "Místa, zvukaři, alba",
       "catalog": "Katalog",
       "operations": "Provoz",
@@ -1379,6 +1317,61 @@
       "duplicates": "CSV duplikátů",
       "SUCCESS": "Synchronizováno",
       "ERROR": "Synchronizace selhala"
+    }
+  },
+  "checkProgress": {
+    "title": "Průběh kontrol",
+    "description": "Kolik přepisů je zkontrolovaných a kde práce stojí",
+    "loadError": "Průběh kontrol se nepodařilo načíst.",
+    "retry": "Zkusit znovu",
+    "empty": "Zatím tu není žádná nahrávka.",
+    "share": "{share, select, none {Zatím není hotovo nic.} start {Hotovo je méně než 1 %.} quarter {Hotová je čtvrtina.} third {Hotová je třetina.} half {Hotová je polovina.} twoThirds {Hotové jsou dvě třetiny.} threeQuarters {Hotové jsou tři čtvrtiny.} all {Hotovo je všechno.} other {Hotovo je {percent} %.}}",
+    "checkedHours": "{done} z {total, plural, one {# hodiny} other {# hodin}} nahrávek {done, plural, few {mají} other {má}} zkontrolovaný přepis.",
+    "checked": "{done} z {total} nahrávek má zkontrolovaný přepis.",
+    "barLabel": "Hotovo {done}, čeká na druhé čtení {second}, sporné {disputed}, nezkontrolováno {left}",
+    "states": {
+      "done": "Hotovo",
+      "needs_second_approval": "Čeká na druhé čtení",
+      "needs_attention": "Sporná místa",
+      "not_reviewed": "Nezkontrolováno"
+    },
+    "waiting": {
+      "title": "Čeká na někoho",
+      "none": "Nic na nikoho nečeká.",
+      "show": "Zobrazit",
+      "hide": "Skrýt",
+      "open": "Otevřít",
+      "second": "Druhé čtení: {time}",
+      "hours": "{count, plural, one {# hodina} few {# hodiny} other {# hodin}}",
+      "secondMost": "Nejvíc {title}, první čtení: {names}",
+      "firstPass": "{time}, první čtení: {names}",
+      "disputes": "{count, plural, one {# sporné místo} few {# sporná místa} other {# sporných míst}}",
+      "disputesOldest": "Nejstarší {when}, {title}",
+      "objection": "Námitka: {names}, {when}",
+      "more": "{count, plural, one {a # další} few {a # další} other {a # dalších}}",
+      "stalledOne": "{title} stojí {days} dní",
+      "stalled": "{count, plural, few {# nahrávky stojí} other {# nahrávek stojí}} aspoň {days} dní",
+      "stalledLongest": "Nejdéle {title}, {days} dní",
+      "days": "Stojí {days} dní",
+      "lastWork": "Poslední práce: {name}"
+    },
+    "events": {
+      "title": "Rozpracované události",
+      "event": "Událost",
+      "progress": "Postup",
+      "left": "Zbývá",
+      "leftTime": "zbývá {time}",
+      "who": "Kdo a kdy naposledy",
+      "none": "Právě se nekontroluje žádná událost.",
+      "notStarted": "{count, plural, one {Další # událost} few {Další # události} other {Dalších # událostí}} zatím nikdo nezačal."
+    },
+    "people": {
+      "title": "Kdo kontroluje",
+      "description": "Zkontrolovaný zvuk za posledních 30 dní",
+      "person": "Kdo",
+      "last": "Naposledy",
+      "days30": "Za 30 dní",
+      "none": "Zatím nikdo žádný přepis nezkontroloval."
     }
   },
   "operations": {

@@ -340,68 +340,6 @@
       "not_reviewed": "Not reviewed",
       "no_text": "No text"
     },
-    "admin": {
-      "title": "Transcript checks: who is doing what",
-      "description": "Every recording whose transcript is being checked, the people working on it and what is waiting for somebody.",
-      "loadFailed": "The overview could not be loaded.",
-      "correctorOverview": "Open the transcript checkers' overview",
-      "summary": {
-        "done": "Done",
-        "doneOf": "of {total}",
-        "secondPass": "Needs second pass",
-        "attention": "Needs attention",
-        "attentionCount": "{count, plural, one {# segment} other {# segments}}",
-        "active": "Active this week",
-        "activePeople": "{count, plural, one {# person} other {# people}}",
-        "activeApproved": "{hours} approved"
-      },
-      "legend": {
-        "done": "Done",
-        "needs_second_approval": "Needs second pass",
-        "needs_attention": "Needs attention",
-        "not_reviewed": "Not reviewed"
-      },
-      "events": {
-        "title": "Events",
-        "event": "Event",
-        "progress": "Progress",
-        "left": "Left",
-        "who": "Who, last activity",
-        "expand": "Show recordings",
-        "collapse": "Hide recordings",
-        "notStartedYet": "Not started",
-        "soleCorrector": "One transcript checker only",
-        "empty": "No transcript is being checked yet.",
-        "notStarted": "{count, plural, one {# more recording} other {# more recordings}} ({hours}) not started."
-      },
-      "people": {
-        "title": "People",
-        "person": "Transcript checker",
-        "workingOn": "Last worked on",
-        "days7": "7 days",
-        "days30": "30 days",
-        "waiting": "Waiting",
-        "disputed": "Disputed",
-        "hint": "7 and 30 days: audio approved or edited. Waiting: audio only this person has approved so far. Disputed: segments this person approved that somebody objects to.",
-        "empty": "Nobody has checked a transcript yet."
-      },
-      "action": {
-        "title": "Needs action",
-        "secondPass": "Second pass",
-        "secondPassHint": "Most audio waiting first",
-        "firstPassBy": "first pass: {names}",
-        "soleCorrector": "{count, plural, one {# recording has} other {# recordings have}} only one transcript checker",
-        "disputes": "Disputes",
-        "disputesHint": "Oldest first",
-        "objectedBy": "{names} objected",
-        "more": "{count} more",
-        "status": "Stalled and ready",
-        "ready": "Ready to publish",
-        "stale": "Changed since publishing",
-        "stalled": "Untouched for {days}+ days",
-        "none": "Nothing here."
-      }
-    },
     "overview": {
       "title": "Transcript checks",
       "description": "Which transcripts are being checked, what is waiting for you and what can be published.",
@@ -600,7 +538,7 @@
       "dashboard": "Dashboard",
       "people": "People",
       "ingest": "Uploads",
-      "corrections": "Transcript checks",
+      "corrections": "Check progress",
       "lookups": "Locations, recorders, albums",
       "catalog": "Catalog",
       "operations": "Operations",
@@ -1379,6 +1317,61 @@
       "duplicates": "Duplicates CSV",
       "SUCCESS": "Sync succeeded",
       "ERROR": "Sync failed"
+    }
+  },
+  "checkProgress": {
+    "title": "Check progress",
+    "description": "How many transcripts are checked and where the work is stuck",
+    "loadError": "The progress could not be loaded.",
+    "retry": "Try again",
+    "empty": "There are no recordings yet.",
+    "share": "{share, select, none {Nothing is done yet.} start {Less than 1% is done.} quarter {A quarter is done.} third {A third is done.} half {Half is done.} twoThirds {Two thirds are done.} threeQuarters {Three quarters are done.} all {Everything is done.} other {{percent}% is done.}}",
+    "checkedHours": "{done} of {total, plural, one {# hour} other {# hours}} of recordings {done, plural, one {has} other {have}} a checked transcript.",
+    "checked": "{done} of {total} of recordings has a checked transcript.",
+    "barLabel": "Done {done}, waiting for a second reading {second}, disputed {disputed}, not checked {left}",
+    "states": {
+      "done": "Done",
+      "needs_second_approval": "Waiting for a second reading",
+      "needs_attention": "Disputed",
+      "not_reviewed": "Not checked"
+    },
+    "waiting": {
+      "title": "Waiting for somebody",
+      "none": "Nothing is waiting for anybody.",
+      "show": "Show",
+      "hide": "Hide",
+      "open": "Open",
+      "second": "Second reading: {time}",
+      "hours": "{count, plural, one {# hour} other {# hours}}",
+      "secondMost": "Most in {title}, first reading: {names}",
+      "firstPass": "{time}, first reading: {names}",
+      "disputes": "{count, plural, one {# disputed place} other {# disputed places}}",
+      "disputesOldest": "Oldest: {when}, {title}",
+      "objection": "Objection: {names}, {when}",
+      "more": "and {count} more",
+      "stalledOne": "{title} untouched for {days} days",
+      "stalled": "{count, plural, other {# recordings}} untouched for at least {days} days",
+      "stalledLongest": "Longest: {title}, {days} days",
+      "days": "Untouched for {days} days",
+      "lastWork": "Last work: {name}"
+    },
+    "events": {
+      "title": "Events in progress",
+      "event": "Event",
+      "progress": "Progress",
+      "left": "Left",
+      "leftTime": "{time} left",
+      "who": "Who and when last",
+      "none": "No event is being checked right now.",
+      "notStarted": "Nobody has started {count, plural, one {# more event} other {# more events}} yet."
+    },
+    "people": {
+      "title": "Who is checking",
+      "description": "Audio checked in the last 30 days",
+      "person": "Who",
+      "last": "Last",
+      "days30": "In 30 days",
+      "none": "Nobody has checked a transcript yet."
     }
   },
   "operations": {

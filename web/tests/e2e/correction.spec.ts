@@ -348,20 +348,23 @@ test.describe("transcript correction", () => {
     });
     expect(body.playback.heardFraction).toBeGreaterThanOrEqual(0.9);
 
-    // An administrator sees who did that and what now waits for a second
-    // person; who may open the page is covered in admin-corrections.spec.ts.
-    const adminOverviewUrl = "/api/admin/corrections";
+    // The progress page shows who did that and what now waits for a second
+    // person; who may open it is covered in admin-corrections.spec.ts.
     await loginAs(page, "superadmin");
     await page.goto("/admin/corrections");
-    await expect(page.getByTestId("correction-admin-summary")).toBeVisible({ timeout: 20000 });
-    await expect(page.getByTestId("correction-admin-person").first()).toBeVisible();
-    await expect(
-      page.getByTestId("correction-admin-recording").locator(`a[href="${correctionPath}"]`)
-    ).toBeVisible();
-    const overview = await (await page.request.get(adminOverviewUrl)).json() as {
-      people: Array<{ approvedSeconds7d: number; waitingSeconds: number }>;
+    await expect(page.getByTestId("check-progress-summary")).toBeVisible({ timeout: 20000 });
+    await expect(page.getByTestId("check-progress-person").first()).toBeVisible();
+    const second = page.getByTestId("check-progress-waiting").filter({ hasText: /Second reading|Druhé čtení/ });
+    await second.getByRole("button", { name: /^(Show|Zobrazit)$/ }).click();
+    await expect(second.locator(`a[href="${correctionPath}"]`)).toBeVisible();
+    const progress = await (
+      await page.request.get(`/api/catalogs/${TEST_CATALOG_ID}/correction/progress`)
+    ).json() as {
+      people: Array<{ approvedSeconds30d: number }>;
+      contributors: Record<string, Array<{ waitingSeconds: number }>>;
     };
-    expect(overview.people.some((person) => person.approvedSeconds7d > 0 && person.waitingSeconds > 0)).toBe(true);
+    expect(progress.people.some((person) => person.approvedSeconds30d > 0)).toBe(true);
+    expect(Object.values(progress.contributors).flat().some((person) => person.waitingSeconds > 0)).toBe(true);
   });
 
   test("two correctors see where each other is", async ({ page, browser, baseURL }, testInfo) => {

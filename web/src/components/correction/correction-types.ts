@@ -299,7 +299,10 @@ export const correctionOverviewSchema = z.object({
 
 export type CorrectionOverview = z.infer<typeof correctionOverviewSchema>;
 
-export const correctionAdminOverviewSchema = correctionOverviewSchema.omit({ canPublish: true }).extend({
+export const correctionAdminOverviewSchema = z.object({
+  catalogId: z.string(),
+  workspaces: z.array(overviewItemSchema),
+  notStarted: z.array(overviewItemSchema),
   people: z.array(
     z.object({
       name: z.string().nullable(),
@@ -307,8 +310,6 @@ export const correctionAdminOverviewSchema = correctionOverviewSchema.omit({ can
       lastAudioHash: z.string(),
       approvedSeconds7d: z.number(),
       approvedSeconds30d: z.number(),
-      waitingSeconds: z.number(),
-      disputedCount: z.number(),
     })
   ),
   contributors: z.record(

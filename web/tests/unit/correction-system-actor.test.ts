@@ -101,8 +101,6 @@ describe("work in an archived check", () => {
         lastAudioHash: "hash-old",
         approvedSeconds7d: 60,
         approvedSeconds30d: 90,
-        waitingSeconds: 0,
-        disputedCount: 0,
       },
       expect.objectContaining({ name: "Petr", lastAudioHash: "hash-live" }),
     ]);
