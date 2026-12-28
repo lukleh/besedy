@@ -30,7 +30,9 @@ interface AddPersonDialogProps {
   permissions: PeoplePermissions;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCloseAutoFocus: (event: Event) => void;
+  onCloseAutoFocus?: (event: Event) => void;
+  /** An address already known when the dialog opens. */
+  initialEmail?: string;
   /** Leads from an address that is already in the list to that person. */
   onOpenPerson: (person: Person) => void;
 }
@@ -39,6 +41,7 @@ export function AddPersonDialog({
   open,
   onOpenChange,
   onCloseAutoFocus,
+  initialEmail,
   ...props
 }: AddPersonDialogProps) {
   // How many people were added in a row; a new number starts an empty form.
@@ -50,6 +53,7 @@ export function AddPersonDialog({
         <AddPersonForm
           key={round}
           {...props}
+          initialEmail={round === 0 ? initialEmail : undefined}
           onAddAnother={() => setRound(round + 1)}
           onClose={() => onOpenChange(false)}
         />
@@ -63,6 +67,7 @@ function AddPersonForm({
   people,
   isCurrent,
   permissions,
+  initialEmail = "",
   onOpenPerson,
   onAddAnother,
   onClose,
@@ -72,7 +77,7 @@ function AddPersonForm({
 }) {
   const t = useTranslations("people");
   const tRoles = useTranslations("catalogSettings.catalogRoles");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(initialEmail);
   const [role, setRole] = useState<CatalogRole>(permissions.manageableRoles[0]);
   const [note, setNote] = useState("");
 

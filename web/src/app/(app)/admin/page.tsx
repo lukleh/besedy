@@ -1,8 +1,9 @@
 import { requireSpravaPage } from "@/lib/access/require-sprava-page";
-import DashboardContent from "./dashboard-content";
+import { requireArchive } from "@/lib/archive";
+import { OverviewContent } from "./overview-content";
 
-export default async function AdminDashboard() {
+export default async function OverviewPage() {
   await requireSpravaPage("overview");
-
-  return <DashboardContent />;
+  const archive = await requireArchive();
+  return <OverviewContent catalogId={archive.id} />;
 }

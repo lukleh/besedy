@@ -49,7 +49,7 @@ const correction = async (page: Page) => {
 const PAGES: Record<string, Visit[] | string> = {
   "(app)": "redirects",
   "(app)/[...notFound]": [{ to: "/no-such-page" }],
-  "(app)/admin": [{ to: "/admin" }],
+  "(app)/admin": [{ to: "/admin" }, { to: "/admin", as: "curator" }],
   "(app)/admin/audit": [{ to: audit(false) }],
   "(app)/admin/audit/[id]": [{ to: audit(true) }],
   "(app)/admin/catalog": [{ to: "/admin/catalog" }, { to: "/admin/catalog", as: "host" }],
