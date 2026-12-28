@@ -4,6 +4,7 @@ import { z } from "zod";
 import prisma from "@/lib/db";
 import { badRequest, handlePrismaError } from "@/lib/api";
 import { requireAdminCapability } from "@/lib/access/require-admin";
+import { findOpenFailureIds } from "@/lib/ingest/open-failures";
 import { TimestampIdSchema } from "@/lib/validation/schemas";
 import {
   INTAKE_INCLUDE,
@@ -21,7 +22,7 @@ const ListQuerySchema = z.object({
 
 /**
  * GET /api/admin/ingest?catalogId=&limit=
- * Lists recording intakes across catalogs (newest first) with live Prefect
+ * Lists the newest recording intakes, and every older failure that still waits, with live Prefect
  * state overlaid on queued/running rows.
  */
 export async function GET(request: NextRequest) {
@@ -37,12 +38,23 @@ export async function GET(request: NextRequest) {
     const { catalogId, limit } = parsed.data;
     const archive = await requireArchive();
     if (catalogId) await assertArchiveCatalogId(catalogId);
-    const rows = await prisma.recordingIntake.findMany({
+    const newest = await prisma.recordingIntake.findMany({
       where: { workflowGroupId: archive.id },
       orderBy: { createdAt: "desc" },
       take: limit,
       include: INTAKE_INCLUDE,
     });
+    // The overview counts failures of any age and leads here, so none may be cut off.
+    const listed = new Set(newest.map((row) => row.id));
+    const cutOff = (await findOpenFailureIds(archive.id)).filter((id) => !listed.has(id));
+    const olderFailures = cutOff.length
+      ? await prisma.recordingIntake.findMany({
+          where: { id: { in: cutOff } },
+          orderBy: { createdAt: "desc" },
+          include: INTAKE_INCLUDE,
+        })
+      : [];
+    const rows = [...newest, ...olderFailures];
 
     const reconciled = await reconcileActiveIntakes(rows);
     return NextResponse.json({

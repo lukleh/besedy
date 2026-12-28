@@ -1,8 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OverviewContent } from "@/app/(app)/admin/overview-content";
 import { fetchJson } from "@/lib/api/fetch-json";
 import { formatDayAndTime } from "@/lib/date-format";
@@ -38,6 +38,7 @@ function show(answer: SpravaOverview | Error) {
 
 describe("overview", () => {
   beforeEach(() => vi.clearAllMocks());
+  afterEach(() => onlineManager.setOnline(true));
 
   it("says that nothing waits only after an answer that says so", async () => {
     show({ todo: [], listeners });
@@ -61,6 +62,31 @@ describe("overview", () => {
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.queryByText("Nic nečeká")).not.toBeInTheDocument();
   });
+
+  it("drops an older answer offline too, and says so when it opens offline", async () => {
+    const { client, unmount } = show({ todo: [], listeners });
+    await screen.findByText("Nic nečeká");
+    act(() => onlineManager.setOnline(false));
+    act(() => void client.invalidateQueries());
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("Nic nečeká")).not.toBeInTheDocument();
+    unmount();
+
+    show({ todo: [], listeners });
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+  });
+
+  it("can try again when the people for a refused sign-in do not load", async () => {
+    const at = new Date().toISOString();
+    show({ todo: [{ kind: "refusedSignIn", email: "jana@example.com", at }], listeners });
+    const add = await screen.findByRole("button", { name: "Přidat člověka" });
+    vi.mocked(fetchJson).mockRejectedValue(new Error("down"));
+    await userEvent.click(add);
+    const retry = await screen.findByRole("button", { name: "Zkusit znovu" }, { timeout: 10_000 });
+    const calls = vi.mocked(fetchJson).mock.calls.length;
+    await userEvent.click(retry);
+    expect(vi.mocked(fetchJson).mock.calls.length).toBeGreaterThan(calls);
+  }, 15_000);
 
   it("names what waits and leads to where it is done", async () => {
     const brno = { locationName: "Brno", dateYear: 2026, dateMonth: 11, dateDay: 3 };

@@ -12,10 +12,11 @@ const mocks = vi.hoisted(() => ({
   health: vi.fn(),
   sync: vi.fn(),
   sql: vi.fn(),
+  intake: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({
-  default: { $queryRaw: mocks.sql, catalogSyncState: { findFirst: mocks.sync } },
+  default: { $queryRaw: mocks.sql, catalogSyncState: { findFirst: mocks.sync }, recordingIntake: { findFirst: mocks.intake } },
 }));
 vi.mock("@/lib/auth/permissions", async (original) => ({
   ...(await original<typeof import("@/lib/auth/permissions")>()),
@@ -52,6 +53,7 @@ describe("overview route", () => {
     vi.clearAllMocks();
     mocks.sync.mockResolvedValue({ lastSuccessfulAt: at });
     mocks.health.mockResolvedValue({ unassignedRecordings: 6 });
+    mocks.intake.mockResolvedValue({ originalFilename: "a.wav", updatedAt: at });
     mocks.correction.mockResolvedValue({
       workspaces: [
         { work: "done", reader: "unpublished", recording },
@@ -63,7 +65,7 @@ describe("overview route", () => {
     mocks.sql.mockImplementation(async (strings: TemplateStringsArray) => {
       const sql = strings.join("?");
       if (sql.includes("generate_series")) return [{ week: "2026-12-21", people: 4 }];
-      if (sql.includes("recording_intake")) return [{ filename: "a.wav", at, count: 1, ...recording }];
+      if (sql.includes("recording_intake")) return [{ id: "i1" }];
       if (sql.includes("LOGIN_FAILED")) return [{ email: "jana@example.com", at }];
       if (sql.includes("client_error_report")) return [{ people: 2, message: "x is undefined", at }];
       throw new Error(`Unexpected query: ${sql}`);

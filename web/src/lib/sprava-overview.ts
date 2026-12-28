@@ -3,6 +3,7 @@ import { getEventCatalogHealth } from "@/lib/catalog-events/health";
 import { loadCorrectionOverview } from "@/lib/correction/overview";
 import { isReadyToPublish } from "@/lib/correction/overview-status";
 import prisma from "@/lib/db";
+import { findOpenFailureIds } from "@/lib/ingest/open-failures";
 import { canEditCatalogEvents } from "@/lib/policy/event";
 import type { SpravaOverview, Todo } from "@/lib/sprava-overview-types";
 
@@ -39,43 +40,34 @@ export async function loadSpravaOverview(input: OverviewInput): Promise<SpravaOv
 }
 
 async function loadFailedUploads(catalogId: string): Promise<Todo[]> {
-  // The same file uploaded again with success settles an earlier failure;
-  // anything else stays until somebody retries or removes it.
-  const rows = await prisma.$queryRaw<
-    Array<{
-      filename: string;
-      at: Date;
-      locationName: string | null;
-      dateYear: number | null;
-      dateMonth: number | null;
-      dateDay: number | null;
-      count: number;
-    }>
-  >`
-    SELECT i.original_filename AS filename,
-           COALESCE(i.finished_at, i.updated_at) AS at,
-           l.name AS "locationName",
-           i.date_year AS "dateYear", i.date_month AS "dateMonth", i.date_day AS "dateDay",
-           (COUNT(*) OVER ())::int AS count
-    FROM recording_intake i
-    LEFT JOIN locations l ON l.id = i.location_id
-    WHERE i.workflow_group_id = ${catalogId}
-      AND i.status IN ('FAILED', 'REJECTED')
-      AND NOT EXISTS (
-        SELECT 1 FROM recording_intake later
-        WHERE later.workflow_group_id = i.workflow_group_id
-          AND later.original_filename = i.original_filename
-          AND later.status = 'SUCCEEDED'
-          AND later.created_at > i.created_at
-      )
-    ORDER BY 2 DESC
-    LIMIT 1
-  `;
-  return rows.map(({ count, at, ...newest }) => ({
-    kind: "failedUploads",
-    count,
-    newest: { ...newest, at: at.toISOString() },
-  }));
+  const ids = await findOpenFailureIds(catalogId);
+  const newest = await prisma.recordingIntake.findFirst({
+    where: { id: { in: ids.slice(0, 1) } },
+    select: {
+      originalFilename: true,
+      finishedAt: true,
+      updatedAt: true,
+      dateYear: true,
+      dateMonth: true,
+      dateDay: true,
+      location: { select: { name: true } },
+    },
+  });
+  if (!newest) return [];
+  return [
+    {
+      kind: "failedUploads",
+      count: ids.length,
+      newest: {
+        filename: newest.originalFilename,
+        at: (newest.finishedAt ?? newest.updatedAt).toISOString(),
+        locationName: newest.location?.name ?? null,
+        dateYear: newest.dateYear,
+        dateMonth: newest.dateMonth,
+        dateDay: newest.dateDay,
+      },
+    },
+  ];
 }
 
 async function loadFailedSync(catalogId: string): Promise<Todo[]> {
@@ -144,7 +136,8 @@ async function loadAppErrors(): Promise<Todo[]> {
   return rows.map(({ people, message, at }) => ({
     kind: "appErrors",
     people,
-    message: message.slice(0, 200),
+    // One line for the row. The page behind it has the whole message.
+    message: message.trim().split("\n")[0].slice(0, 200),
     at: at.toISOString(),
   }));
 }
