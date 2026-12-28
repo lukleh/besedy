@@ -3,7 +3,7 @@
  */
 import { loginAs } from "./helpers/auth";
 import { expect, test } from "./helpers/base-test";
-import { TEST_CATALOG_ID, URLS } from "./helpers/fixtures";
+import { TEST_AUDIO_FILES, TEST_CATALOG_ID, URLS } from "./helpers/fixtures";
 import { waitForPageReady } from "./helpers/navigation";
 
 test.describe("Operations", () => {
@@ -51,6 +51,30 @@ test.describe("Operations", () => {
     await expect(page.locator('aside a[aria-current="page"]')).toHaveAttribute("href", "/admin/operations");
     await page.getByRole("link", { name: "Back to the history of changes" }).click();
     await expect(page).toHaveURL(/\/admin\/operations$/);
+  });
+
+  test("played recordings are shown on their own", async ({ page }) => {
+    await loginAs(page, "superadmin");
+    const { hash } = TEST_AUDIO_FILES[0];
+    const audio = await page.request.get(`/api/catalogs/${TEST_CATALOG_ID}/recordings/${hash}/audio`, {
+      headers: { Range: "bytes=0-1" },
+    });
+    expect(audio.ok()).toBe(true);
+    await page.goto(URLS.operations);
+    await waitForPageReady(page);
+    const played = page.getByRole("link", { name: /played/i });
+    await expect(played).toHaveCount(0);
+    await page
+      .getByRole("combobox", { name: /What to show/ })
+      .or(page.getByRole("button", { name: /What to show/ }))
+      .filter({ visible: true })
+      .click();
+    await page
+      .getByRole("option", { name: "Played recordings" })
+      .or(page.getByRole("button", { name: "Played recordings" }))
+      .filter({ visible: true })
+      .click();
+    await expect(played.first()).toBeVisible();
   });
 
   test("the old addresses lead to their tabs", async ({ page }) => {

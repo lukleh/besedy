@@ -180,6 +180,12 @@ describe('admin ingest routes', () => {
     $transaction: ReturnType<typeof vi.fn>;
   };
 
+  /** The newest uploads; no older one is unfinished. */
+  const listNewest = (rows: unknown[]) =>
+    prisma.recordingIntake.findMany.mockImplementation(async ({ where }: { where: object }) =>
+      'OR' in where ? [] : rows,
+    );
+
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.stubEnv('BESEDY_ARCHIVE_ID', CATALOG_ID);
@@ -785,7 +791,7 @@ describe('admin ingest routes', () => {
       jobId: JOB_ID,
       receivedBytes: BigInt(10),
     });
-    prisma.recordingIntake.findMany.mockResolvedValue([running]);
+    listNewest([running]);
     prisma.recordingIntake.updateMany.mockResolvedValue({ count: 1 });
     prisma.recordingIntake.findUnique.mockResolvedValue({
       ...running,
@@ -839,6 +845,24 @@ describe('admin ingest routes', () => {
     );
   });
 
+  it('adds older uploads that are unfinished or still wait', async () => {
+    const newest = baseRow({ status: 'SUCCEEDED' });
+    const removing = baseRow({ id: 'cmf9olderremoving0000000', status: 'REMOVING' });
+    prisma.recordingIntake.findMany.mockResolvedValueOnce([newest]).mockResolvedValueOnce([removing]);
+
+    const response = await listIntakes(new NextRequest('http://localhost/api/admin/ingest?limit=1'));
+    expect((await response.json()).intakes).toMatchObject([{ status: 'SUCCEEDED' }, { status: 'REMOVING' }]);
+    expect(prisma.recordingIntake.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          workflowGroupId: CATALOG_ID,
+          id: { notIn: [newest.id] },
+          OR: [{ status: { in: ['UPLOADING', 'QUEUED', 'RUNNING', 'REMOVING'] } }, { id: { in: [] } }],
+        },
+      }),
+    );
+  });
+
   it('keeps an unreachable job active and flags its state as unchecked', async () => {
     const running = baseRow({
       status: 'RUNNING',
@@ -846,7 +870,7 @@ describe('admin ingest routes', () => {
       receivedBytes: BigInt(10),
     });
     const finished = baseRow({ id: 'cmf9finishedintake0000000', status: 'SUCCEEDED' });
-    prisma.recordingIntake.findMany.mockResolvedValue([running, finished]);
+    listNewest([running, finished]);
     const { JobsApiError } = await import('@/lib/jobs-api/server');
     fetchJobsApi.mockRejectedValue(new JobsApiError('jobs api down', 503, null));
 
@@ -869,7 +893,7 @@ describe('admin ingest routes', () => {
       jobId: JOB_ID,
       receivedBytes: BigInt(10),
     });
-    prisma.recordingIntake.findMany.mockResolvedValue([running]);
+    listNewest([running]);
     prisma.recordingIntake.updateMany.mockResolvedValue({ count: 1 });
     prisma.recordingIntake.findUnique.mockResolvedValue({
       ...running,
@@ -929,7 +953,7 @@ describe('admin ingest routes', () => {
     'rejects a result from a different catalog or intake: %s',
     async (scope) => {
       const running = baseRow({ status: 'RUNNING', jobId: JOB_ID });
-      prisma.recordingIntake.findMany.mockResolvedValue([running]);
+      listNewest([running]);
       prisma.recordingIntake.updateMany.mockResolvedValue({ count: 1 });
       prisma.recordingIntake.findUnique.mockResolvedValue({
         ...running,
@@ -978,7 +1002,7 @@ describe('admin ingest routes', () => {
       jobId: JOB_ID,
       receivedBytes: BigInt(10),
     });
-    prisma.recordingIntake.findMany.mockResolvedValue([queued]);
+    listNewest([queued]);
     prisma.recordingIntake.updateMany.mockResolvedValue({ count: 1 });
     prisma.recordingIntake.findUnique.mockResolvedValue({
       ...queued,

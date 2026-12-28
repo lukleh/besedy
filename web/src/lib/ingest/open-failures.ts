@@ -1,10 +1,10 @@
 import prisma from "@/lib/db";
 
 /**
- * Failed uploads that still wait for somebody, newest first. A later success of
- * the same recording settles a failure: the same decoded audio or, when the run
- * failed before the audio was known, a file of the same name and size. A name
- * alone says little, because recorders number their files from the start again.
+ * Failed uploads that still wait for somebody, newest first. Only a later
+ * success of the same decoded audio settles a failure. Nothing records that a
+ * file was uploaded again, and names and sizes repeat between recordings, so a
+ * run that failed before its audio was known waits until somebody removes it.
  * Rejected uploads do not wait: their recording is already in the catalog.
  */
 export async function findOpenFailureIds(catalogId: string): Promise<string[]> {
@@ -18,14 +18,7 @@ export async function findOpenFailureIds(catalogId: string): Promise<string[]> {
         WHERE later.workflow_group_id = i.workflow_group_id
           AND later.status = 'SUCCEEDED'
           AND later.created_at > i.created_at
-          AND (
-            later.audio_hash = i.audio_hash
-            OR (
-              i.audio_hash IS NULL
-              AND later.original_filename = i.original_filename
-              AND later.expected_size_bytes = i.expected_size_bytes
-            )
-          )
+          AND later.audio_hash = i.audio_hash
       )
     ORDER BY i.created_at DESC
   `;

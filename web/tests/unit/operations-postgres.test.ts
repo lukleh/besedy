@@ -183,6 +183,28 @@ describe.skipIf(!connection)("what the Operations page reads from PostgreSQL", (
     expect([...first.logs, ...rest.logs].map(({ id }) => id)).toEqual(all);
   });
 
+  it("never shows an ID in place of words", async () => {
+    const gone = await db.user.create({ data: { name: `Gone ${run}`, email: `gone-${run}@example.com` } });
+    const untitled = "c".repeat(56) + run;
+    await log.logAccessDenied(users.jana, "catalog", catalogId);
+    await log.logAccessDenied(users.jana, "event_artwork", String(eventId));
+    await log.logAccessDenied(users.jana, "audio", untitled);
+    await log.logSuperadminAccess(users.jana, "catalog", catalogId);
+    // An entry without an address, about somebody who is no longer here.
+    await log.logUserEvent("USER_UNBLOCKED", users.jana, gone.id);
+    await db.user.delete({ where: { id: gone.id } });
+
+    const { logs } = await find(`jd-${run}`, { all: true, limit: 5 });
+    const said = logs.map(({ action, resource, subject }) => `${action} ${resource} ${JSON.stringify(subject)}`);
+    expect(said.sort()).toEqual([
+      "ACCESS_DENIED audio {}",
+      "ACCESS_DENIED catalog {}",
+      `ACCESS_DENIED event_artwork ${JSON.stringify({ place: { name: place, year: 2026, month: 12, day: 14 } })}`,
+      "SUPERADMIN_ACCESS catalog {}",
+      'USER_UNBLOCKED user {"isDeletedPerson":true}',
+    ]);
+  });
+
   it("answers for one action since a given time", async () => {
     const only = { actions: ["AUDIO_STREAMED"] as AuditAction[] };
     expect(actions((await find("", { ...only, from: minutesAgo(5) })).logs)).toContain("AUDIO_STREAMED");
@@ -206,7 +228,7 @@ describe.skipIf(!connection)("what the Operations page reads from PostgreSQL", (
           context: { webVersion: VERSION },
           createdAt: newest,
         },
-        { message, createdAt: minutesAgo(3) },
+        { message, url: "/catalog?q=secret", createdAt: minutesAgo(3) },
         { message, digest: "another", createdAt: minutesAgo(2) },
         { message: `Long ago ${run}`, createdAt: minutesAgo(31 * 24 * 60) },
       ],

@@ -62,7 +62,7 @@ export async function getClientErrors() {
 
 /** Without the query, where people's searches are. Anybody can send a report, so the address can be anything. */
 function pathOf(url: string): string {
-  return URL.canParse(url) ? new URL(url).pathname : url;
+  return URL.canParse(url, "http://localhost") ? new URL(url, "http://localhost").pathname : url;
 }
 
 export type ClientErrors = Awaited<ReturnType<typeof getClientErrors>>;
