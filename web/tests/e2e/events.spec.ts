@@ -57,7 +57,9 @@ async function getEventIdByTitle(
 }
 
 test.describe("Event Catalog", () => {
-  test.describe.configure({ mode: "serial" });
+  // A release notifies every member, which notifications.spec.ts counts, and one
+  // test fills the list that release-visibility.spec.ts picks a recording from.
+  test.describe.configure({ mode: "serial", lock: "event-release" });
 
   test("admin can switch catalog tabs while viewer stays on events", async ({
     page,
@@ -217,6 +219,9 @@ test.describe("Event Catalog", () => {
       "aria-selected",
       "true"
     );
+    // The tab is selected before the address changes. Reloading in between cuts
+    // off the router's response, an uncaught page error in WebKit.
+    await expect(page).toHaveURL(/[?&]tab=events/);
 
     await page.reload();
     await waitForPageReady(page);

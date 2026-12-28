@@ -52,9 +52,10 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
-  /* Limit parallelism to reduce DB mutation races in E2E */
-  /* CI: 1 worker (sequential), Local: 4 workers max */
-  workers: process.env.CI ? 1 : 4,
+  /* The tests share one database. Tests that would disturb each other declare
+   * the same `lock`, which keeps them apart whatever the number of workers.
+   * CI runners have 4 CPUs, which the stack and WebKit need as well. */
+  workers: process.env.CI ? 3 : 4,
   /* Output directories - all under timestamped folder */
   outputDir: `${testOutputDir}/artifacts`,
   /* Reporter to use */
