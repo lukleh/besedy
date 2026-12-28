@@ -148,11 +148,6 @@ async function createAcceptedDir(
   return acceptedDir;
 }
 
-/** The newest uploads; no older one is unfinished. */
-function listNewest(rows: unknown[]) {
-  prisma.recordingIntake.findMany.mockImplementation(async ({ where }) => ('OR' in where ? [] : rows));
-}
-
 describe('admin ingest removal', () => {
   let fetchJobsApi: ReturnType<typeof vi.fn>;
   let removeRecordingWebState: ReturnType<typeof vi.fn>;
@@ -168,6 +163,12 @@ describe('admin ingest removal', () => {
       updateMany: ReturnType<typeof vi.fn>;
     };
   };
+
+  /** The newest uploads; no older one is unfinished. */
+  const listNewest = (rows: unknown[]) =>
+    prisma.recordingIntake.findMany.mockImplementation(async ({ where }: { where: object }) =>
+      'OR' in where ? [] : rows,
+    );
 
   beforeEach(async () => {
     vi.clearAllMocks();
