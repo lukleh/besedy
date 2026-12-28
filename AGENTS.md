@@ -146,9 +146,9 @@ of this file; see `docs/web/security.md`, `docs/web/architecture.md`, or the
 route code.
 
 **Product terminology:** Use **catalog** (Czech **katalog**) for the shared body
-of events, recordings and transcripts. Its management page is **Manage catalog**
-(**Správa katalogu**); access is managed on **People** (**Lidé**, `/admin/people`)
-in the administration (**Správa**). Personal preferences remain **Settings**
+of events, recordings and transcripts. It is managed in the administration
+(**Správa**, English **Admin**): access on **People** (**Lidé**, `/admin/people`), its
+name, check rules and exports on **Catalog** (**Katalog**, `/admin/catalog`). Personal preferences remain **Settings**
 (**Nastavení**).
 Keep this distinct from pipeline archived audio, backup archives and archived
 correction workspaces.

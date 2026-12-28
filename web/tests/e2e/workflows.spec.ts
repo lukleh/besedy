@@ -478,7 +478,7 @@ test.describe("User Workflows", () => {
       ["recorders", TEST_RECORDERS[1]],
       ["locations", TEST_LOCATIONS[0]],
     ] as const) {
-      await page.goto(`${URLS.catalogSettings}/metadata/${list}`);
+      await page.goto(`/admin/lookups?list=${list}`);
       await waitForPageReady(page);
       await page.getByRole("button", { name }).first().click();
       await expect(page).toHaveURL(/tab=recordings/);

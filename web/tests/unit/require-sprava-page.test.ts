@@ -49,12 +49,19 @@ describe("administration pages", () => {
     ["listener", []],
     ["reader", []],
     ["corrector", []],
-    ["host", ["people"]],
-    ["curator", ["catalog"]],
-    ["catalog_admin", ["people", "catalog"]],
+    ["host", ["people", "catalog"]],
+    ["curator", ["lookups", "catalog"]],
+    ["catalog_admin", ["people", "lookups", "catalog"]],
   ] as const)("a %s opens %j", async (role, pages) => {
     signIn(role);
     expect(await getSpravaPageIds("u1")).toEqual(pages);
+  });
+
+  it("opens the transcript download to a reader who was given it", async () => {
+    signIn("reader", ["bulk_export_transcripts"]);
+    const pages = await getSpravaPageIds("u1");
+    expect(pages).toEqual(["catalog"]);
+    expect(spravaEntry(pages)).toEqual({ href: "/admin/catalog", titleKey: "nav.transcriptExport" });
   });
 
   it("opens nothing to a host who may not enter the site", async () => {
@@ -72,7 +79,7 @@ describe("administration pages", () => {
     signIn("host");
     await expect(requireSpravaPage("people")).resolves.toMatchObject({ userId: "u1" });
     await expect(requireSpravaPage("overview")).rejects.toThrow("NEXT_REDIRECT:/admin/people");
-    await expect(requireSpravaPage("catalog")).rejects.toThrow("NEXT_REDIRECT:/admin/people");
+    await expect(requireSpravaPage("lookups")).rejects.toThrow("NEXT_REDIRECT:/admin/people");
     await expect(requireSpravaPage("users")).rejects.toThrow("NEXT_REDIRECT:/admin/people");
   });
 

@@ -90,8 +90,6 @@ function resolveParent(
       return id === "unassigned" && segments.length === 4
         ? { url: eventsUrl, label: "backToCatalog" }
         : null;
-    case "settings":
-      return segments.length === 3 ? { url: catalogUrl, label: "backToCatalog" } : null;
     default:
       return null;
   }

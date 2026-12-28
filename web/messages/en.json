@@ -72,12 +72,10 @@
     "loadingCatalogName": "Loading {name}...",
     "errorTitle": "Unable to load catalog",
     "errorDescription": "Check the catalog configuration and try again.",
-    "configurationHelp": "Check the catalog configuration in",
     "invalidTitle": "Catalog not found",
     "invalidDescription": "The catalog \"{id}\" doesn't exist or is inactive.",
     "emptyTitle": "No recordings found",
-    "emptyDescription": "The catalog has no recordings yet. Check its sources in",
-    "configureGroups": "Manage catalog",
+    "emptyDescription": "The catalog has no recordings yet.",
     "manageAccess": "Manage Access",
     "status": {
       "placeholder": "Status",
@@ -285,12 +283,6 @@
     "unknownActor": "Unknown account",
     "guide": "Guide",
     "guideDialogDescription": "How transcripts are written in this catalog.",
-    "guideTitle": "Transcript check guide",
-    "guideDescription": "The convention transcript checkers follow. Editing it takes effect at once and invalidates nobody's decision.",
-    "guideIsDefault": "This catalog has no guide of its own yet, so the built-in text is shown. Saving makes it the catalog's first revision.",
-    "guideSave": "Save guide",
-    "guidePreview": "Preview",
-    "guideSaved": "Transcript check guide saved",
     "shortcutHint": "Ctrl+Enter or Cmd+Enter does the same as the button. Alt+P plays the span, Alt+R repeats a part, Alt+← and Alt+→ go to the previous and next part (on a Mac only outside text fields), Alt+B goes back 3 s, Alt+S changes the speed.",
     "unsavedDraft": "Unsaved",
     "heard": "Heard {percent} %",
@@ -606,10 +598,11 @@
       "dashboard": "Dashboard",
       "people": "People",
       "users": "Users",
-      "catalogs": "Manage catalog",
       "ingest": "Ingest",
       "corrections": "Transcript checks",
-      "transcripts": "Transcript Order",
+      "lookups": "Locations, recorders, albums",
+      "catalog": "Catalog",
+      "transcriptExport": "Download transcripts",
       "addUsers": "Add Users",
       "auditLog": "Audit Log",
       "mcpUsage": "MCP Usage",
@@ -708,7 +701,7 @@
         "completion_missing": "Worker finished but its report never arrived; catalog re-synced",
         "remove_failed": "Removal failed - the recording may be partially removed; check the worker log",
         "derived_refresh_failed": "Removed, but the RAG/speaker refresh failed - run catalog run-pipeline",
-        "sync_failed": "Processed, but catalog sync failed - run Sync catalog",
+        "sync_failed": "Processed, but catalog sync failed - use Sync catalog on the Catalog page in Admin",
         "event_exists": "Processed; an event already covers this place and date - assign it on the recording page",
         "event_not_created": "Processed, but the event could not be created",
         "metadata_not_saved": "Processed, but the recorder could not be saved"
@@ -863,27 +856,6 @@
         "registration_failed": "Registration failed"
       }
     },
-    "transcripts": {
-      "title": "Transcript Ordering",
-      "description": "Set the default order for transcript sources.",
-      "hint": "Higher numbers appear first in the recording transcript selector.",
-      "save": "Save changes",
-      "saving": "Saving...",
-      "reset": "Reset",
-      "empty": "No transcript backends found on disk.",
-      "table": {
-        "backend": "Backend",
-        "priority": "Priority",
-        "status": "Status",
-        "unset": "Unset",
-        "discovered": "Discovered",
-        "missing": "Missing"
-      },
-      "toasts": {
-        "saved": "Transcript ordering saved",
-        "invalidPriority": "Invalid priority for {backend}"
-      }
-    },
     "dashboard": {
       "title": "Admin Dashboard",
       "description": "Manage users and the catalog",
@@ -910,8 +882,8 @@
         "addUserDesc": "Invite a new user to the platform",
         "manageUsers": "Manage Users",
         "manageUsersDesc": "View and manage all users",
-        "catalogSettings": "Manage catalog",
-        "catalogSettingsDesc": "Manage catalog access, metadata, and configuration"
+        "catalogSettings": "Catalog",
+        "catalogSettingsDesc": "Name, check rules and transcript downloads"
       },
       "recentActivity": {
         "title": "Recent Activity",
@@ -1322,7 +1294,7 @@
     }
   },
   "enums": {
-    "title": "Enums",
+    "title": "Locations, recorders, albums",
     "recorders": "Recorders",
     "locations": "Locations",
     "albums": "Albums",
@@ -1799,53 +1771,6 @@
     }
   },
   "catalogSettings": {
-    "titleDefault": "Manage catalog",
-    "description": "The catalog's lists, rules and configuration",
-    "lookups": {
-      "title": "Catalog lookups",
-      "description": "Recorders, locations and albums that this catalog's metadata picks from."
-    },
-    "notFound": {
-      "title": "Catalog not found",
-      "description": "The catalog {catalogId} does not exist or is inactive.",
-      "goToCatalogs": "Go to catalog"
-    },
-    "configuration": {
-      "title": "Source configuration",
-      "description": "Source paths and synchronization status for the catalog.",
-      "loadError": "Failed to load catalog configuration.",
-      "catalogId": "Catalog ID",
-      "label": "Label",
-      "archivedPath": "Archived catalog path *",
-      "metadataPath": "Metadata catalog path *",
-      "duplicatesPath": "Duplicates catalog path",
-      "transcriptsPath": "Transcripts path",
-      "active": "Active",
-      "defaultCatalog": "Default catalog",
-      "pathsAndFlagsAdminOnly": "Only system administrators can change source paths."
-    },
-    "syncStatus": {
-      "title": "CSV synchronization",
-      "loading": "Loading sync status…",
-      "loadError": "Could not load sync status.",
-      "notRun": "No synchronization recorded yet.",
-      "lastSuccess": "Last successful sync",
-      "unknown": "Not recorded",
-      "metadata": "Metadata CSV",
-      "archived": "Archived audio CSV",
-      "duplicates": "Duplicates CSV",
-      "SUCCESS": "Sync succeeded",
-      "ERROR": "Sync failed"
-    },
-    "transcriptExports": {
-      "title": "Transcript exports",
-      "description": "Download TXT transcripts using the same backend as catalog search."
-    },
-    "buttons": {
-      "syncCatalog": "Sync Catalog",
-      "downloadTxtZip": "Download TXT as ZIP",
-      "downloadTxtMerged": "Download TXT as one file"
-    },
     "catalogRoles": {
       "listener": "Listener",
       "listenerDesc": "Listen to released audio",
@@ -1875,17 +1800,90 @@
       "manage_event_artworkDesc": "Create, preview, and remove unpublished artwork candidates",
       "publish_event_artwork": "Publish event artwork",
       "publish_event_artworkDesc": "Select, replace, or unpublish an event artwork"
+    }
+  },
+  "catalogPage": {
+    "title": "Catalog",
+    "name": {
+      "title": "Name",
+      "description": "What others see the catalog called",
+      "save": "Save",
+      "saved": "Name saved",
+      "error": "The name could not be saved"
     },
-    "toasts": {
-      "settingsUpdated": "Catalog settings updated",
-      "settingsUpdatedDesc": "The catalog configuration has been saved.",
-      "catalogSynced": "Catalog synced",
-      "catalogSyncedDesc": "Catalog data was refreshed from CSV sources.",
-      "catalogSyncSkipped": "Catalog already up to date",
-      "catalogSyncSkippedDesc": "No CSV changes were detected.",
-      "validationError": "Missing required fields",
-      "validationErrorDesc": "Archived and metadata catalog paths are required.",
-      "error": "Error"
+    "rules": {
+      "title": "Transcript check rules",
+      "description": "What transcript checkers follow",
+      "loadError": "The rules could not be loaded.",
+      "retry": "Try again",
+      "showAll": "Show all rules",
+      "showLess": "Show less",
+      "readOnly": "A catalog administrator changes the rules.",
+      "default": "The catalog has no rules of its own yet. This is the built-in text.",
+      "edit": "Edit",
+      "editHint": "A saved change applies to everyone at once. It does not change finished checks.",
+      "unsaved": "Unsaved changes. They stay in this browser until you save or discard them.",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Rules saved",
+      "error": "The rules could not be saved",
+      "discardTitle": "Discard unsaved changes?",
+      "discardDescription": "The rules stay as they were last saved.",
+      "keepWriting": "Keep editing",
+      "discard": "Discard"
+    },
+    "export": {
+      "title": "Download transcripts",
+      "description": "Transcripts of all events as text",
+      "zip": "One file per event",
+      "txt": "Everything in one file"
+    },
+    "files": {
+      "title": "Server files and synchronization",
+      "description": "Which files the catalog is loaded from",
+      "id": "Catalog ID",
+      "archived": "Archived recordings",
+      "metadata": "Metadata",
+      "duplicates": "Duplicate recordings",
+      "transcripts": "Transcripts folder",
+      "none": "Not set",
+      "readOnly": "The paths are changed on the server.",
+      "sync": "Sync catalog",
+      "synced": "The catalog was loaded again",
+      "upToDate": "No file has changed, the catalog is up to date",
+      "syncError": "Synchronization failed"
+    },
+    "order": {
+      "title": "Transcript order",
+      "description": "Which transcript is shown when a recording lacks the default one",
+      "empty": "There are no transcripts on the server.",
+      "table": {
+        "backend": "Transcript source",
+        "priority": "Order",
+        "unset": "Not set",
+        "missing": "Not on the server"
+      },
+      "hint": "Higher numbers appear first in the recording transcript selector.",
+      "save": "Save changes",
+      "saving": "Saving...",
+      "reset": "Reset",
+      "toasts": {
+        "saved": "Transcript ordering saved",
+        "invalidPriority": "Invalid priority for {backend}"
+      }
+    },
+    "syncStatus": {
+      "title": "CSV synchronization",
+      "loading": "Loading sync status…",
+      "loadError": "Could not load sync status.",
+      "notRun": "No synchronization recorded yet.",
+      "lastSuccess": "Last successful sync",
+      "unknown": "Not recorded",
+      "metadata": "Metadata CSV",
+      "archived": "Archived audio CSV",
+      "duplicates": "Duplicates CSV",
+      "SUCCESS": "Sync succeeded",
+      "ERROR": "Sync failed"
     }
   },
   "people": {

@@ -239,13 +239,9 @@ rest are small and best fixed when the next change touches the same code.
 
 - **"Skrýt" is an unclear opposite of publishing and is cut off in the recordings table.** Not confirmed as one problem: events are "Vydáno", recordings "Publikováno", and artwork and transcripts "Zveřejněno". Releasing an event and publishing a recording are separate steps, so different words may be right. What is clear is that "Skrýt" reads like hiding a row and shows only as "Skr" at the default column width. Widen the "Stav" column and use "Zrušit publikování" for recordings and "Zrušit zveřejnění" for artwork; the owner should decide whether to use one word everywhere. (`web/messages/cs.json`, `web/src/components/catalog/catalog-list/components/desktop-catalog-table-row.tsx`)
 
-### Manage catalog and lookups
+### Catalog lists
 
 - **[medium]** **Deleting a place gives a wrong count and a false promise, then fails.** The usage number on "Místa" counts only recordings, so a place used only by events shows 0 and gets no warning. For a place used by recordings the dialog says "Odkazy budou odstraněny." In both cases the server refuses to delete a place that is in use by an event, with an English message. Count events too, and when a place is in use by one, say in Czech that it cannot be deleted and offer only to close the dialog. (`web/src/components/settings/enum-crud-page.tsx`, `web/src/lib/api/crud-factory.ts`, `web/messages/cs.json`)
-
-- **Lookup forms accept 255 characters, but the server allows only 100.** A location, album or recorder name of 101 to 255 characters can be typed, and the save then fails with a general error that does not mention the length. Lower the limit in the form to 100. (`web/src/components/settings/enum-crud-page.tsx`, `web/src/lib/validation/schemas.ts`)
-
-- **"Správa katalogu" has a status card in English that only shows numbers.** Monitoring belongs under administration. Remove the "Event Catalog Health" card, or move it there and translate it. (`web/src/app/(app)/catalog/[catalogId]/settings/catalog-settings-event-health-card.tsx`)
 
 ### Users and access
 

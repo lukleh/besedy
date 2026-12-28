@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Mic } from "lucide-react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EnumCrudPage } from "@/components/settings/enum-crud-page";
@@ -30,17 +29,7 @@ const item = {
 };
 
 function Page({ catalogId }: { catalogId: string }) {
-  return (
-    <EnumCrudPage
-      catalogId={catalogId}
-      config={{
-        entityName: "recorder",
-        resource: "recorders",
-        icon: Mic,
-        queryKey: ["metadata", "recorders"],
-      }}
-    />
-  );
+  return <EnumCrudPage catalogId={catalogId} resource="recorders" />;
 }
 
 function renderPage(catalogId = "catalog-a") {
@@ -84,6 +73,18 @@ describe("EnumCrudPage catalog scoping", () => {
         "/api/catalogs/catalog-b/metadata/recorders"
       )
     );
+  });
+
+  it("does not show rows that a picker cached without their counts", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(["metadata", "recorders", "catalog-a"], [{ id: 1, name: "From a picker" }]);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <Page catalogId="catalog-a" />
+      </QueryClientProvider>
+    );
+    expect(await screen.findByText("Recorder One")).toBeInTheDocument();
+    expect(screen.queryByText("From a picker")).not.toBeInTheDocument();
   });
 
   it("opens the filtered recordings whatever tab was used last", async () => {

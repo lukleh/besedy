@@ -8,15 +8,13 @@ import {
 } from "@/lib/access/sprava-pages";
 import { requireArchive } from "@/lib/archive";
 import { getSession } from "@/lib/auth/session";
-import { getCatalogSettingsCards } from "@/lib/catalog/settings-cards";
 
 /** The administration pages a person may open. Each page still checks for itself. */
 export async function getSpravaPageIds(userId: string): Promise<SpravaPageId[]> {
   if ((await getAdminCapability(userId)).canAccessAdmin) return ALL_SPRAVA_PAGE_IDS;
 
   const archive = await requireArchive();
-  const capability = await getCatalogCapability(archive.id, userId);
-  return catalogSpravaPageIds(getCatalogSettingsCards(capability, true));
+  return catalogSpravaPageIds(await getCatalogCapability(archive.id, userId));
 }
 
 /** For the layout: anybody with at least one page. */

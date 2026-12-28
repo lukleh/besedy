@@ -17,7 +17,7 @@ the database, and nothing else in the web app parses them.
   removed from its event, which can unrelease the event.
 - Invalid input changes nothing: the last good data stays live, because an outdated
   catalog is better than an empty one.
-- Start one with **Sync Catalog** in catalog management or `npm run catalog:sync` in
+- Start one with **Sync catalog** on the Catalog page in the administration or `npm run catalog:sync` in
   `web/` (`--group <id>`, `--force`).
 
 ### Contracts shared with Python

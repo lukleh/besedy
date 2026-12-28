@@ -96,7 +96,8 @@ it knowingly.
   step output and does not fail the upload; fix it or remove it with `catalog remove`.
 - `event_exists` means that events already cover that place and date and nobody chose
   one. Attach the recording, or confirm a separate event, on the recording page.
-- `sync_failed` means the ingest worked: click **Sync Catalog**.
+- `sync_failed` means the ingest worked: click **Sync catalog** on the Catalog
+  page in the administration.
 - `derived_refresh_failed` after a removal means the recording is gone but the search
   index is not up to date: run `run-pipeline` by hand.
 - `removal_owner_mismatch` means that another upload owns the recording. Keep the failed

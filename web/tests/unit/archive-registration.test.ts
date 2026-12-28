@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@/lib/db";
-import { registerArchiveSource } from "@/lib/archive-registration";
+import { registerArchiveSource, updateArchivePaths } from "@/lib/archive-registration";
 
-vi.mock("@/lib/db", () => ({ default: { workflowGroup: { create: vi.fn() } } }));
+vi.mock("@/lib/db", () => ({ default: { workflowGroup: { create: vi.fn(), update: vi.fn() } } }));
 
 const ID = "20251225_120000";
 const paths = { archivedCatalogPath: "/data/archive.csv", metadataCatalogPath: "/data/metadata.csv" };
@@ -48,4 +48,23 @@ describe("explicit source bootstrap", () => {
     await expect(registerArchiveSource(paths)).rejects.toBe(duplicate);
     expect(prisma.workflowGroup.create).toHaveBeenCalledTimes(1);
   });
+});
+
+describe("changing the paths of the source", () => {
+  it("writes only the paths that were named", async () => {
+    await updateArchivePaths({ metadataCatalogPath: "/data/new.csv", archivedCatalogPath: undefined });
+    expect(prisma.workflowGroup.update).toHaveBeenCalledWith({
+      where: { id: ID },
+      data: { metadataCatalogPath: "/data/new.csv" },
+    });
+    expect(prisma.workflowGroup.create).not.toHaveBeenCalled();
+  });
+
+  it.each([{}, { label: "Renamed" }, { ...paths, label: "" }, { archivedCatalogPath: "" }, { id: ID, ...paths }])(
+    "refuses %j before writing",
+    async (input) => {
+      await expect(updateArchivePaths(input)).rejects.toThrow();
+      expect(prisma.workflowGroup.update).not.toHaveBeenCalled();
+    }
+  );
 });

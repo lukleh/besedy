@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { AlertCircle, FileAudio, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -17,12 +16,6 @@ export function CatalogNotFoundState({ catalogId }: CatalogNotFoundStateProps) {
       <h2 className="text-lg font-semibold">{t("invalidTitle")}</h2>
       <p className="text-sm text-muted-foreground mt-2">
         {t("invalidDescription", { id: catalogId ?? "" })}
-      </p>
-      <p className="text-sm text-muted-foreground mt-1">
-        {t("configurationHelp")}{" "}
-        <Link href="/admin/catalogs" className="text-primary underline hover:text-primary/80">
-          {t("configureGroups")}
-        </Link>.
       </p>
     </div>
   );
@@ -41,12 +34,6 @@ export function CatalogErrorState({ error }: CatalogErrorStateProps) {
       <p className="text-sm text-muted-foreground mt-2">
         {error instanceof Error ? error.message : t("noResultsDescription")}
       </p>
-      <p className="text-sm text-muted-foreground mt-1">
-        {t("configurationHelp")}{" "}
-        <Link href="/admin/catalogs" className="text-primary underline hover:text-primary/80">
-          {t("configureGroups")}
-        </Link>.
-      </p>
     </div>
   );
 }
@@ -58,10 +45,7 @@ export function CatalogEmptyState() {
       <FileAudio className="h-12 w-12 text-muted-foreground mb-4" />
       <h2 className="text-lg font-semibold">{t("emptyTitle")}</h2>
       <p className="text-sm text-muted-foreground mt-2">
-        {t("emptyDescription")}{" "}
-        <Link href="/admin/catalogs" className="text-primary underline hover:text-primary/80">
-          {t("configureGroups")}
-        </Link>.
+        {t("emptyDescription")}
       </p>
     </div>
   );

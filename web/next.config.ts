@@ -51,6 +51,17 @@ const nextConfig: NextConfig = {
       fallback: [],
     };
   },
+  // Where Manage catalog and its lists used to be. Not permanent: a browser
+  // would keep that forever. The installed app can reopen an old page for 90 days.
+  async redirects() {
+    return [
+      ["/catalog/:id/settings/metadata/:list(recorders|locations|albums)", "/admin/lookups?list=:list"],
+      ["/catalog/:id/settings/metadata", "/admin/lookups"],
+      ["/catalog/:id/settings", "/admin"],
+      ["/admin/catalogs", "/admin/catalog"],
+      ["/admin/transcript-order", "/admin/catalog"],
+    ].map(([source, destination]) => ({ source, destination, permanent: false }));
+  },
   async headers() {
     return [
       {

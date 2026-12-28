@@ -2,8 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { CatalogSettingsConfigCard } from '@/app/(app)/catalog/[catalogId]/settings/catalog-settings-config-card';
-import CatalogSettingsContent from '@/app/(app)/catalog/[catalogId]/settings/catalog-settings-content';
+import { SyncCatalog } from '@/app/(app)/admin/catalog/sync-catalog';
 import { ApiError, fetchJson } from '@/lib/api/fetch-json';
 
 const mocks = vi.hoisted(() => ({ toast: vi.fn() }));
@@ -11,15 +10,8 @@ vi.mock('next-intl', () => ({
   useLocale: () => 'en',
   useTranslations: () => (key: string) => key,
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/hooks/use-toast', () => ({
   useToast: () => ({ toast: mocks.toast }),
-}));
-vi.mock('@/hooks/use-catalog-context', () => ({
-  useCatalogContext: () => ({
-    catalogNotFound: false,
-    catalogValidationLoading: false,
-  }),
 }));
 vi.mock('@/lib/api/fetch-json', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/fetch-json')>()),
@@ -39,40 +31,18 @@ const source = {
 function client() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
 }
-function renderCard(canEditPathsAndFlags = true, queryClient = client()) {
+function renderCard(queryClient = client()) {
   return render(
     <QueryClientProvider client={queryClient}>
-      <CatalogSettingsConfigCard
-        catalogId={groupId}
-        canEditPathsAndFlags={canEditPathsAndFlags}
-        configDraft={null}
-        configError={null}
-        isEditing={false}
-        isLoading={false}
-        isSyncPending={false}
-        isUpdatePending={false}
-        onCancelEditing={vi.fn()}
-        onDraftChange={vi.fn()}
-        onSave={vi.fn()}
-        onStartEditing={vi.fn()}
-        onSync={vi.fn()}
-      />
+      <SyncCatalog catalogId={groupId} />
     </QueryClientProvider>,
   );
 }
 
-describe('catalog settings sync status', () => {
+describe('catalog synchronization', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(fetchJson).mockResolvedValue({ groupId, sources: [source] });
-  });
-
-  it('hides sync controls and never requests operator errors for a catalog administrator', () => {
-    renderCard(false);
-    expect(
-      screen.queryByRole('button', { name: 'buttons.syncCatalog' }),
-    ).not.toBeInTheDocument();
-    expect(fetchJson).not.toHaveBeenCalled();
   });
 
   it('shows the last successful timestamp and failed source cause to a system administrator', async () => {
@@ -84,7 +54,7 @@ describe('catalog settings sync status', () => {
       successAt,
     );
     expect(
-      screen.getByRole('button', { name: 'buttons.syncCatalog' }),
+      screen.getByRole('button', { name: 'sync' }),
     ).toBeInTheDocument();
   });
 
@@ -108,7 +78,7 @@ describe('catalog settings sync status', () => {
       sources: [source],
     });
     vi.mocked(fetchJson).mockRejectedValue(new ApiError('Unauthorized', 403));
-    renderCard(true, queryClient);
+    renderCard(queryClient);
     expect(await screen.findByRole('alert')).toHaveTextContent('loadError');
     expect(screen.queryByText(source.lastError)).not.toBeInTheDocument();
   });
@@ -127,25 +97,10 @@ describe('catalog settings sync status', () => {
         return { groupId, sources: failed ? [source] : [] };
       throw new Error(`Unexpected request ${input}`);
     });
-    render(
-      <QueryClientProvider client={client()}>
-        <CatalogSettingsContent
-          catalogId={groupId}
-          canEditPathsAndFlags
-          cards={{
-            configuration: true,
-            access: false,
-            correctionGuide: false,
-            eventHealth: false,
-            lookups: false,
-            transcriptExports: false,
-          }}
-        />
-      </QueryClientProvider>,
-    );
+    renderCard();
     await screen.findByText('notRun');
     await userEvent.click(
-      screen.getByRole('button', { name: 'buttons.syncCatalog' }),
+      screen.getByRole('button', { name: 'sync' }),
     );
     expect(await screen.findByText(source.lastError)).toBeInTheDocument();
     await waitFor(() =>
