@@ -33,6 +33,11 @@ export interface AudioPlayerProps {
   progressOwnerId?: string | null;
   catalogId?: string;
   downloadEventId?: number;
+  /**
+   * The recording's length in seconds, when the page knows it. The progress bar
+   * uses it until the audio reports its own, which is slow on a poor connection.
+   */
+  knownDuration?: number;
   onTimeUpdate?: (time: number) => void;
   onDurationChange?: (duration: number) => void;
   onPlayingChange?: (isPlaying: boolean) => void;

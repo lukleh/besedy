@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { fetchJson } from "@/lib/api/fetch-json";
 import { buildAudioSourcesUrl } from "@/lib/api/recording-urls";
@@ -33,15 +34,19 @@ const audioSourcesResponseSchema = z.object({
 /** The audio sources request, shared by the recording page and by neighbor
  * preloading. */
 export function audioSourcesQueryOptions(catalogId: string, hash: string) {
+  const queryKey = ["audio-variants", hash, catalogId] as const;
   return {
-    queryKey: ["audio-variants", hash, catalogId] as const,
-    queryFn: async (): Promise<AudioSourcesResponse> => {
+    queryKey,
+    queryFn: async ({ client }: { client: QueryClient }): Promise<AudioSourcesResponse> => {
       try {
         return await fetchJson<AudioSourcesResponse>(buildAudioSourcesUrl(catalogId, hash), {
           schema: audioSourcesResponseSchema,
         });
       } catch {
-        return { hash, sources: [], defaultSource: "archived" };
+        // Keep the formats already known: without them an iPhone that has just
+        // reconnected would leave the AAC copy for the WebM it cannot stream.
+        const known = client.getQueryData<AudioSourcesResponse>(queryKey);
+        return known ?? { hash, sources: [], defaultSource: "archived" };
       }
     },
   };

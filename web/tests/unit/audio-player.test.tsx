@@ -52,6 +52,7 @@ interface RenderPlayerOptions {
   seekKey?: number;
   playbackEnd?: number;
   autoPlayOnSeek?: boolean;
+  knownDuration?: number;
   onTimeUpdate?: (time: number) => void;
   onSeek?: (time: number) => void;
   onBookmark?: () => void;
@@ -66,6 +67,7 @@ function playerElement(options: RenderPlayerOptions = {}) {
     seekKey,
     playbackEnd,
     autoPlayOnSeek,
+    knownDuration,
     onTimeUpdate,
     onSeek,
     onBookmark,
@@ -80,6 +82,7 @@ function playerElement(options: RenderPlayerOptions = {}) {
         seekKey={seekKey}
         playbackEnd={playbackEnd}
         autoPlayOnSeek={autoPlayOnSeek}
+        knownDuration={knownDuration}
         onTimeUpdate={onTimeUpdate}
         onSeek={onSeek}
         onBookmark={onBookmark}
@@ -558,13 +561,17 @@ describe("AudioPlayer retry logic", () => {
   ])("retains a later seek to $target during $phase recovery (external $external)", async ({ phase, external, target }) => {
     vi.useFakeTimers();
     const { audio, container, rerender } = renderPlayer();
-    audio.play = vi.fn().mockResolvedValue(undefined);
+    let paused = true;
+    Object.defineProperty(audio, "paused", { configurable: true, get: () => paused });
+    audio.play = vi.fn(async () => { paused = false; });
     await loadMetadata(audio);
     await act(async () => {
       fireEvent.click(container.querySelector('button[aria-label="Play"]')!);
       audio.dispatchEvent(new Event("play"));
     });
     audio.currentTime = 40;
+    // A failed element is paused, and so is one that loads again.
+    paused = true;
     setAudioError(audio, 2);
     await act(async () => { audio.dispatchEvent(new Event("error")); });
 
@@ -597,6 +604,7 @@ describe("AudioPlayer retry logic", () => {
     }
     await act(async () => { audio.dispatchEvent(new Event("canplay")); });
     expect(audio.currentTime).toBe(target);
+    expect(audio.paused).toBe(false);
     expect(audio.play).toHaveBeenCalledTimes(2);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -1621,6 +1629,37 @@ describe("AudioPlayer external seek", () => {
     expect(audio.currentTime).toBe(50);
   });
 
+  it("keeps playing across a transport switch whose reset arrives before the player handles it", async () => {
+    const hash = "a".repeat(64);
+    const src = `/api/catalogs/cat/recordings/${hash}/audio`;
+    const { audio, getByTestId, rerender } = renderPlayer({ src, recordingHash: hash });
+    audio.play = vi.fn().mockResolvedValue(undefined);
+    audio.pause = vi.fn();
+    await loadMetadata(audio);
+    audio.currentTime = 50;
+    await act(async () => {
+      audio.dispatchEvent(new Event("timeupdate"));
+      fireEvent.click(getByTestId("audio-play-button"));
+    });
+
+    const setAttribute = audio.setAttribute.bind(audio);
+    audio.setAttribute = (name, value) => {
+      setAttribute(name, value);
+      if (name !== "src") return;
+      mockReadyState(audio, 0);
+      audio.currentTime = 0;
+      audio.dispatchEvent(new Event("emptied"));
+      audio.dispatchEvent(new Event("timeupdate"));
+    };
+    await act(async () => {
+      rerender(playerElement({ src: `${src}?local=1`, recordingHash: hash }));
+    });
+    await loadMetadata(audio);
+
+    expect(audio.currentTime).toBe(50);
+    expect(audio.play).toHaveBeenCalledTimes(2);
+  });
+
   it("restores the current position instead of replaying a consumed request on source switch", async () => {
     const hash = "a".repeat(64);
     const src = `/api/catalogs/cat/recordings/${hash}/audio`;
@@ -1944,6 +1983,288 @@ describe("AudioPlayer lifecycle resume", () => {
     expect(audio.currentTime).toBe(10);
   });
 
+  describe("when iOS restarts Safari's media process and WebKit reloads the audio", () => {
+    const hash = "d".repeat(64);
+    const src = `/api/catalogs/20250101_120000/recordings/${hash}/audio?format=aac`;
+
+    /** Listen up to `position` and pause there. */
+    async function listenTo(audio: HTMLAudioElement, position: number) {
+      mockReadyState(audio, 4);
+      mockPaused(audio, true);
+      Object.defineProperty(audio, "duration", { value: 100, configurable: true });
+      audio.currentTime = position;
+      await act(async () => {
+        audio.dispatchEvent(new Event("loadedmetadata"));
+        audio.dispatchEvent(new Event("timeupdate"));
+      });
+    }
+
+    // The events Safari on iOS 27.3 sent when its media process was ended. The
+    // page stays loaded and visible throughout, so no pageshow or
+    // visibilitychange follows.
+    async function emptyAudio(audio: HTMLAudioElement) {
+      mockReadyState(audio, 0);
+      audio.currentTime = 0;
+      await act(async () => {
+        for (const type of ["abort", "emptied", "timeupdate", "loadstart"]) {
+          audio.dispatchEvent(new Event(type));
+        }
+      });
+    }
+
+    async function reloadAudio(audio: HTMLAudioElement) {
+      mockReadyState(audio, 1);
+      await act(async () => {
+        audio.dispatchEvent(new Event("durationchange"));
+        audio.dispatchEvent(new Event("loadedmetadata"));
+      });
+    }
+
+    it("returns to where the listener was, without playing", async () => {
+      const onTimeUpdate = vi.fn();
+      const { audio, container } = renderPlayer({ src, onTimeUpdate });
+      const play = vi.spyOn(audio, "play").mockResolvedValue(undefined);
+      await listenTo(audio, 47.5);
+
+      await emptyAudio(audio);
+      expect(container.textContent).toContain("0:47");
+
+      await reloadAudio(audio);
+      expect(audio.currentTime).toBe(47.5);
+      expect(container.textContent).toContain("0:47");
+      expect(onTimeUpdate).not.toHaveBeenCalledWith(0);
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it("skips from where the listener was while the audio is still reloading", async () => {
+      const { audio, getByTestId } = renderPlayer({ src });
+      await listenTo(audio, 47.5);
+      await emptyAudio(audio);
+
+      await act(async () => {
+        fireEvent.click(getByTestId("audio-skip-forward"));
+      });
+      await reloadAudio(audio);
+
+      expect(audio.currentTime).toBe(57.5);
+    });
+
+    it("does not play again after a phone call paused it", async () => {
+      const { audio, getByTestId } = renderPlayer({ src });
+      const play = vi.spyOn(audio, "play").mockResolvedValue(undefined);
+      await listenTo(audio, 47.5);
+      await act(async () => {
+        fireEvent.click(getByTestId("audio-play-button"));
+        audio.dispatchEvent(new Event("play"));
+        audio.dispatchEvent(new Event("pause"));
+      });
+
+      await emptyAudio(audio);
+      await reloadAudio(audio);
+
+      expect(audio.currentTime).toBe(47.5);
+      expect(play).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves a reconnect to restore its own position", async () => {
+      vi.useFakeTimers();
+      try {
+        const { audio, getByTestId } = renderPlayer({ src });
+        vi.spyOn(audio, "play").mockResolvedValue(undefined);
+        await listenTo(audio, 47.5);
+        await act(async () => {
+          fireEvent.click(getByTestId("audio-play-button"));
+          setAudioError(audio, 2);
+          audio.dispatchEvent(new Event("error"));
+        });
+        await act(async () => {
+          vi.advanceTimersByTime(1000);
+        });
+        clearAudioError(audio);
+
+        await emptyAudio(audio);
+        await reloadAudio(audio);
+        expect(audio.currentTime).toBe(0);
+
+        await act(async () => {
+          audio.dispatchEvent(new Event("canplay"));
+        });
+        expect(audio.currentTime).toBe(47.5);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps the position when the source changes during a reconnect", async () => {
+      vi.useFakeTimers();
+      try {
+        const { audio, getByTestId, rerender } = renderPlayer({ src });
+        vi.spyOn(audio, "play").mockResolvedValue(undefined);
+        await listenTo(audio, 47.5);
+        await act(async () => {
+          fireEvent.click(getByTestId("audio-play-button"));
+          setAudioError(audio, 2);
+          audio.dispatchEvent(new Event("error"));
+        });
+        await act(async () => {
+          vi.advanceTimersByTime(1000);
+        });
+        clearAudioError(audio);
+        await emptyAudio(audio);
+
+        await act(async () => {
+          rerender(playerElement({ src: `${src}&local=1` }));
+        });
+        await reloadAudio(audio);
+        expect(audio.currentTime).toBe(47.5);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps playing when the source changes after WebKit resumed by itself", async () => {
+      const { audio, rerender } = renderPlayer({ src });
+      const play = vi.spyOn(audio, "play").mockResolvedValue(undefined);
+      await listenTo(audio, 47.5);
+      await emptyAudio(audio);
+      await act(async () => {
+        audio.dispatchEvent(new Event("play"));
+      });
+
+      await act(async () => {
+        rerender(playerElement({ src: `${src}&local=1` }));
+      });
+      await reloadAudio(audio);
+
+      expect(audio.currentTime).toBe(47.5);
+      expect(play).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps playing when the source changes while the reload itself reconnects", async () => {
+      vi.useFakeTimers();
+      try {
+        const { audio, getByTestId, rerender } = renderPlayer({ src });
+        const play = vi.spyOn(audio, "play").mockResolvedValue(undefined);
+        await listenTo(audio, 47.5);
+        await act(async () => {
+          fireEvent.click(getByTestId("audio-play-button"));
+        });
+        await emptyAudio(audio);
+        await act(async () => {
+          audio.dispatchEvent(new Event("play"));
+          setAudioError(audio, 2);
+          audio.dispatchEvent(new Event("error"));
+        });
+        play.mockClear();
+
+        await act(async () => {
+          rerender(playerElement({ src: `${src}&local=1` }));
+        });
+        clearAudioError(audio);
+        await reloadAudio(audio);
+        expect(audio.currentTime).toBe(47.5);
+        expect(play).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("stays paused when something else pauses it before the metadata", async () => {
+      const { audio, rerender } = renderPlayer({ src });
+      const play = vi.spyOn(audio, "play").mockResolvedValue(undefined);
+      await listenTo(audio, 47.5);
+      await emptyAudio(audio);
+      await act(async () => {
+        audio.dispatchEvent(new Event("play"));
+        audio.dispatchEvent(new Event("pause"));
+      });
+      await reloadAudio(audio);
+      expect(audio.currentTime).toBe(47.5);
+      expect(play).not.toHaveBeenCalled();
+
+      await emptyAudio(audio);
+      await act(async () => {
+        rerender(playerElement({ src: `${src}&local=1` }));
+      });
+      await reloadAudio(audio);
+      expect(audio.currentTime).toBe(47.5);
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it("stays paused when the source changes right after the listener paused", async () => {
+      const { audio, getByTestId, rerender } = renderPlayer({ src });
+      const play = vi.spyOn(audio, "play").mockResolvedValue(undefined);
+      vi.spyOn(audio, "pause").mockImplementation(() => {});
+      await listenTo(audio, 47.5);
+      await emptyAudio(audio);
+      await act(async () => {
+        audio.dispatchEvent(new Event("play"));
+      });
+      // The browser delivers the pause event only later.
+      await act(async () => {
+        fireEvent.click(getByTestId("audio-play-button"));
+      });
+
+      await act(async () => {
+        rerender(playerElement({ src: `${src}&local=1` }));
+      });
+      await reloadAudio(audio);
+      expect(play).not.toHaveBeenCalled();
+    });
+
+    it("keeps a passage that still waits for metadata", async () => {
+      const { audio, rerender } = renderPlayer({ src });
+      const play = vi.spyOn(audio, "play").mockResolvedValue(undefined);
+      await listenTo(audio, 47.5);
+      await emptyAudio(audio);
+      await act(async () => {
+        rerender(playerElement({ src, seekTo: 80, autoPlayOnSeek: true }));
+      });
+
+      await emptyAudio(audio);
+      await reloadAudio(audio);
+
+      expect(audio.currentTime).toBe(80);
+      expect(play).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not queue the start over a saved position", async () => {
+      const { audio } = renderPlayer({ src });
+      await listenTo(audio, 0);
+      localStorage.setItem(`besedy-playback-position:u1:${hash}`, "47");
+
+      await emptyAudio(audio);
+      await act(async () => {
+        window.dispatchEvent(new Event("pageshow"));
+      });
+      await reloadAudio(audio);
+
+      expect(audio.currentTime).toBe(47);
+    });
+
+    it("leaves another recording at its start", async () => {
+      const { audio, rerender } = renderPlayer({ src });
+      await listenTo(audio, 47.5);
+
+      // The browser empties the element before the player handles the new source.
+      const setAttribute = audio.setAttribute.bind(audio);
+      audio.setAttribute = (name, value) => {
+        setAttribute(name, value);
+        if (name !== "src") return;
+        mockReadyState(audio, 0);
+        audio.currentTime = 0;
+        audio.dispatchEvent(new Event("emptied"));
+        audio.dispatchEvent(new Event("timeupdate"));
+      };
+      await act(async () => {
+        rerender(playerElement({ src: src.replace(hash, "e".repeat(64)) }));
+      });
+      await reloadAudio(audio);
+
+      expect(audio.currentTime).toBe(0);
+    });
+  });
+
   it("does not re-seek on resume when the audio element already kept its exact position", async () => {
     const hash = "b".repeat(64);
     const onTimeUpdate = vi.fn();
@@ -2174,5 +2495,70 @@ describe("AudioPlayer sleep timer", () => {
 
     expect(audio.pause).not.toHaveBeenCalled();
     expect(audio.volume).toBeCloseTo(0.9);
+  });
+});
+
+describe("AudioPlayer progress bar before the audio has loaded", () => {
+  const bar = (container: HTMLElement) => {
+    const thumb = container.querySelector('[data-slot="slider"] [role="slider"]')!;
+    return [thumb.getAttribute("aria-valuenow"), thumb.getAttribute("aria-valuemax")];
+  };
+
+  it("shows a restored position in the length the page knows, then the audio's own length", async () => {
+    const onTimeUpdate = vi.fn();
+    const options = { knownDuration: 600, onTimeUpdate };
+    const { audio, container, rerender } = renderPlayer(options);
+    await act(async () => {});
+    await act(async () => rerender(playerElement({ ...options, seekTo: 150, seekKey: 1 })));
+    expect(bar(container)).toEqual(["150", "600"]);
+    expect(container.textContent).toContain("2:30");
+    expect(container.textContent).toContain("10:00");
+    // Nothing has been listened to yet.
+    expect(onTimeUpdate).not.toHaveBeenCalled();
+
+    await loadMetadata(audio, 625);
+    expect(audio.currentTime).toBe(150);
+    expect(bar(container)).toEqual(["150", "625"]);
+  });
+
+  it("shows a position that is there from the first render", async () => {
+    const { container } = renderPlayer({ knownDuration: 600, seekTo: 150, seekKey: 1 });
+    await act(async () => {});
+    expect(bar(container)).toEqual(["150", "600"]);
+  });
+
+  it("goes back to the start for another recording", async () => {
+    const { container, rerender } = renderPlayer({ knownDuration: 600, seekTo: 150, seekKey: 1 });
+    await act(async () => {});
+    await act(async () =>
+      rerender(playerElement({ src: "https://example.com/other.mp3", knownDuration: 300 }))
+    );
+    expect(bar(container)).toEqual(["0", "300"]);
+  });
+
+  it.each([
+    { control: "the forward button", known: 600, target: 600 },
+    { control: "the right arrow key", known: 600, target: 600 },
+    { control: "the forward button", known: undefined, target: 607 },
+    { control: "the right arrow key", known: undefined, target: 602 },
+  ])("goes to $target with $control when the page knows $known", async ({ control, known, target }) => {
+    const { audio, container } = renderPlayer({ knownDuration: known, seekTo: 597, seekKey: 1 });
+    await act(async () => {});
+    await act(async () => {
+      if (control === "the forward button") {
+        fireEvent.click(container.querySelector('[data-testid="audio-skip-forward"]')!);
+      } else {
+        fireEvent.keyDown(document.body, { code: "ArrowRight" });
+      }
+    });
+    await loadMetadata(audio, 625);
+    expect(audio.currentTime).toBe(target);
+  });
+
+  it("shows the position in the time label when the length is unknown", async () => {
+    const { container } = renderPlayer({ seekTo: 150, seekKey: 1 });
+    await act(async () => {});
+    expect(bar(container)[0]).toBe("0");
+    expect(container.textContent).toContain("2:30");
   });
 });

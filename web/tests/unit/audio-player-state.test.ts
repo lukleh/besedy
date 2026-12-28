@@ -24,7 +24,7 @@ function timeRanges(ranges: Array<[number, number]>): TimeRanges {
 describe('audio retry state', () => {
   it('keeps a user seek through reload failures, including a seek to zero', () => {
     let state = retryReducer(INITIAL_RETRY_STATE, {
-      type: 'ERROR_DETECTED', savedPosition: 42, wasPlaying: true,
+      type: 'ERROR_DETECTED', savedPosition: 42,
       scheduleId: 1,
     });
     state = retryReducer(state, { type: 'SEEK_REQUESTED', time: 10 });
@@ -32,7 +32,7 @@ describe('audio retry state', () => {
     state = retryReducer(state, { type: 'SEEK_REQUESTED', time: 0 });
     state = retryReducer(state, { type: 'RELOAD_FAILED', scheduleId: 2 });
     expect(state).toMatchObject({
-      phase: 'scheduled', savedPosition: 0, wasPlaying: true, attempt: 2,
+      phase: 'scheduled', savedPosition: 0, attempt: 2,
     });
     expect(retryReducer(INITIAL_RETRY_STATE, { type: 'SEEK_REQUESTED', time: 5 })).toBe(INITIAL_RETRY_STATE);
   });
@@ -41,7 +41,6 @@ describe('audio retry state', () => {
     let state = retryReducer(INITIAL_RETRY_STATE, {
       type: 'ERROR_DETECTED',
       savedPosition: 42,
-      wasPlaying: true,
       scheduleId: 1,
     });
     state = retryReducer(state, { type: 'SEEK_REQUESTED', time: 100 });
@@ -56,7 +55,6 @@ describe('audio retry state', () => {
     let state = retryReducer(INITIAL_RETRY_STATE, {
       type: 'ERROR_DETECTED',
       savedPosition: 42,
-      wasPlaying: true,
       scheduleId: 7,
     });
 
@@ -64,7 +62,6 @@ describe('audio retry state', () => {
       phase: 'scheduled',
       attempt: 1,
       savedPosition: 42,
-      wasPlaying: true,
       delayMs: INITIAL_RETRY_DELAY_MS,
       scheduleId: 7,
     });
@@ -77,7 +74,6 @@ describe('audio retry state', () => {
         phase: 'scheduled',
         attempt: attempt + 1,
         savedPosition: 42,
-        wasPlaying: true,
         delayMs: Math.min(
           INITIAL_RETRY_DELAY_MS * 2 ** attempt,
           MAX_RETRY_DELAY_MS,
@@ -99,7 +95,6 @@ describe('audio retry state', () => {
     const scheduled = retryReducer(INITIAL_RETRY_STATE, {
       type: 'ERROR_DETECTED',
       savedPosition: 3,
-      wasPlaying: false,
       scheduleId: 1,
     });
 
@@ -107,7 +102,6 @@ describe('audio retry state', () => {
       retryReducer(scheduled, {
         type: 'ERROR_DETECTED',
         savedPosition: 99,
-        wasPlaying: true,
       scheduleId: 1,
     }),
     ).toBe(scheduled);

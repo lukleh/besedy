@@ -126,7 +126,9 @@ test.describe("User Workflows", () => {
     await expect(editLink).toBeHidden({ timeout: 3000 });
   });
 
-  test("READER: playback position survives navigation", async ({
+  // The server keeps one position for this reader and recording, and the next
+  // test plays it too.
+  test("READER: playback position survives navigation", { lock: "reader-position" }, async ({
     page,
   }, testInfo) => {
     // Localhost only — needs a consistent storage domain and no cross-origin
@@ -205,7 +207,7 @@ test.describe("User Workflows", () => {
       .toBeGreaterThanOrEqual(storedSeconds - 0.5);
   });
 
-  test("READER: playback continues when the tab is hidden", async ({
+  test("READER: playback continues when the tab is hidden", { lock: "reader-position" }, async ({
     page,
   }, testInfo) => {
     test.skip(
@@ -355,7 +357,8 @@ test.describe("User Workflows", () => {
     await expect(page).toHaveURL(/\/edit$/, { timeout: 10000 });
   });
 
-  test("CURATOR: can save metadata changes", async ({ page }, testInfo) => {
+  // Shared with metadata-audit.spec.ts, which edits the same recording.
+  test("CURATOR: can save metadata changes", { lock: "first-recording-metadata" }, async ({ page }, testInfo) => {
     // Skip on non-primary projects to avoid DB race when saving to same recording
     test.skip(
       testInfo.project.name !== "Desktop Chrome",
