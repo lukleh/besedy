@@ -26,6 +26,8 @@ describe("AdminLayout", () => {
       "/admin/people",
       "/admin/catalog",
     ]);
+    // Nothing else on the page leads elsewhere either, such as the path above it.
+    expect(screen.getAllByRole("link")).toHaveLength(2);
   });
 
   it("lists everything to a system administrator", async () => {

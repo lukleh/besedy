@@ -20,7 +20,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { fetchJson } from "@/lib/api/fetch-json";
 import { readStoredString, removeStoredValue, writeStoredString } from "@/lib/browser-storage";
-import { cn } from "@/lib/utils";
+
+/** Paragraphs and lists shown before the rest is asked for. */
+const FIRST_BLOCKS = 4;
 
 interface Guide {
   body: string;
@@ -138,21 +140,24 @@ function Rules({ catalogId, userId, canEdit, guide }: CorrectionRulesProps & { g
     );
   }
 
+  const blocks = guide.body.split(/\n\s*\n/);
   return (
     <>
       {canEdit && guide.isDefault && <p className="text-sm text-muted-foreground">{t("default")}</p>}
-      <div id={textId} className={cn("text-sm leading-7", !showsAll && "max-h-52 overflow-hidden")}>
-        <MarkdownContent markdown={guide.body} />
+      <div id={textId} className="text-sm leading-7">
+        <MarkdownContent markdown={showsAll ? guide.body : blocks.slice(0, FIRST_BLOCKS).join("\n\n")} />
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button
-          variant="outline"
-          aria-expanded={showsAll}
-          aria-controls={textId}
-          onClick={() => setShowsAll(!showsAll)}
-        >
-          {showsAll ? t("showLess") : t("showAll")}
-        </Button>
+        {blocks.length > FIRST_BLOCKS && (
+          <Button
+            variant="outline"
+            aria-expanded={showsAll}
+            aria-controls={textId}
+            onClick={() => setShowsAll(!showsAll)}
+          >
+            {showsAll ? t("showLess") : t("showAll")}
+          </Button>
+        )}
         {canEdit && (
           <Button variant="outline" onClick={() => setDraft(guide.body)}>
             {t("edit")}
