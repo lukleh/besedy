@@ -2547,6 +2547,33 @@ async function main() {
       { contributors: withArchived.contributors, row: rowOf(withArchived) }
     );
 
+    // The recording is published, but its event is not released. Whoever may
+    // not see the event learns nothing from it, not even a person's hours.
+    const reloadAsHost = () =>
+      loadCorrectionAdminOverview({ catalogId: CATALOG_ID, actorKey: alice.id, canSeeUnreleased: false });
+    const hidden = await reloadAsHost();
+    check(
+      "an unreleased event gives nothing away to someone who may not see it",
+      hidden.workspaces.length === 0 &&
+        hidden.notStarted.length === 0 &&
+        hidden.people.length === 0 &&
+        hidden.disputes.total === 0 &&
+        Object.keys(hidden.contributors).length === 0,
+      hidden
+    );
+    await prisma.catalogEvent.update({ where: { id: event.id }, data: { released: true } });
+    const visible = await reloadAsHost();
+    check(
+      "a released event counts for everyone, its archived check included",
+      visible.workspaces.some((item) => item.workspaceId === restarted.id) &&
+        visible.notStarted.length === 0 &&
+        ginaIn(visible)?.lastAudioHash === AUDIO_HASH &&
+        visible.disputes.total === 2 &&
+        visible.disputes.items.every((item) => item.audioHash === AUDIO_HASH),
+      visible
+    );
+    await prisma.catalogEvent.update({ where: { id: event.id }, data: { released: false } });
+
     // The rebuild copied that approval into the new check: the same listening.
     await approveAs(renewed, CARRIED_APPROVE_COMMAND);
     const withCarried = await reload();

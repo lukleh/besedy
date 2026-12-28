@@ -1,44 +1,79 @@
 /**
- * The admin corrections overview: who can reach the page and its API.
+ * The progress of transcript checks: who can open the page and its API, and
+ * that nobody learns there about recordings they may not see.
  *
- * The page names people and what each has done, so it is for administrators.
- * Administering the catalog does not open it. What the page shows once
- * correction is under way is covered in correction.spec.ts.
+ * Checking transcripts does not open it. What the page shows once a check is
+ * under way is covered in correction.spec.ts.
  *
  * @tags @smoke
  */
 
 import { test, expect } from "./helpers/base-test";
-import { loginAs } from "./helpers/auth";
+import {
+  addArchivedCheck,
+  addUnpublishedRecording,
+  loginAs,
+  purgeArchivedCheck,
+  purgeRecording,
+  ROLE_EMAILS,
+} from "./helpers/auth";
+import { TEST_AUDIO_FILES, TEST_CATALOG_ID, TEST_USERS } from "./helpers/fixtures";
 import { waitForPageReady } from "./helpers/navigation";
 
-test.describe("Admin Corrections @smoke", () => {
-  test("admin can open the corrections overview from the admin area", async ({ page }) => {
-    await loginAs(page, "admin");
-    await page.goto("/admin/corrections");
-    await waitForPageReady(page);
+const PAGE = "/admin/corrections";
+const API = `/api/catalogs/${TEST_CATALOG_ID}/correction/progress`;
 
-    await expect(page).toHaveURL(/\/admin\/corrections/);
-    await expect(page.getByTestId("correction-admin-summary")).toBeVisible({ timeout: 20000 });
-    await expect(page.locator('a[href="/admin/corrections"]').first()).toBeAttached();
-  });
+test.describe("Check progress @smoke", () => {
+  for (const role of ["host", "curator", "catalog_admin", "admin"] as const) {
+    test(`a ${role} opens the page`, async ({ page }) => {
+      await loginAs(page, role);
+      await page.goto(PAGE);
+      await waitForPageReady(page);
 
-  test("a catalog admin is redirected away from the corrections overview", async ({ page }) => {
-    await loginAs(page, "catalog_admin");
-    await page.goto("/admin/corrections");
-    await waitForPageReady(page);
+      await expect(page).toHaveURL(new RegExp(`${PAGE}$`));
+      await expect(page.getByRole("heading", { level: 1, name: "Check progress" })).toBeVisible();
+      await expect(page.getByTestId("check-progress-summary")).toBeVisible({ timeout: 20000 });
+      await expect(page.locator(`a[href="${PAGE}"]`).first()).toBeAttached();
+    });
+  }
 
-    await expect(page).not.toHaveURL(/\/admin\/corrections/);
-    await expect(page.getByTestId("correction-admin-summary")).toHaveCount(0);
-  });
+  for (const role of ["corrector", "reader"] as const) {
+    test(`a ${role} does not`, async ({ page }) => {
+      await loginAs(page, role);
+      expect((await page.request.get(API)).status()).toBe(403);
+      await page.goto(PAGE);
+      await waitForPageReady(page);
+      await expect(page).not.toHaveURL(new RegExp(PAGE));
+    });
+  }
 
-  test("corrections overview API is admin-only", async ({ page }) => {
-    await loginAs(page, "catalog_admin");
-    expect((await page.request.get("/api/admin/corrections")).status()).toBe(403);
+  test("a host does not learn who worked on a recording they may not see", async ({ page }) => {
+    // The main recording of a released event, and one that is not published.
+    const seen = TEST_AUDIO_FILES[4].hash;
+    const hidden = await addUnpublishedRecording(TEST_AUDIO_FILES[1].hash);
+    const checks = [
+      await addArchivedCheck(seen, ROLE_EMAILS.downloader),
+      await addArchivedCheck(hidden, ROLE_EMAILS.noaccess),
+    ];
+    try {
+      await loginAs(page, "curator");
+      const everything = await (await page.request.get(API)).text();
+      expect(everything).toContain(hidden);
+      expect(everything).toContain(TEST_USERS.noaccess.name);
 
-    await loginAs(page, "admin");
-    const response = await page.request.get("/api/admin/corrections");
-    expect(response.ok()).toBe(true);
-    expect(Array.isArray((await response.json()).people)).toBe(true);
+      await loginAs(page, "host");
+      const allowed = await (await page.request.get(API)).text();
+      expect(allowed).toContain(TEST_USERS.downloader.name);
+      expect(allowed).not.toContain(hidden);
+      expect(allowed).not.toContain(TEST_USERS.noaccess.name);
+
+      await page.goto(PAGE);
+      const people = page.getByTestId("check-progress-person");
+      await expect(people.filter({ hasText: TEST_USERS.downloader.name })).toBeVisible();
+      await expect(people.filter({ hasText: TEST_USERS.noaccess.name })).toHaveCount(0);
+    } finally {
+      for (const id of checks) await purgeArchivedCheck(id);
+      await purgeRecording(hidden);
+    }
   });
 });

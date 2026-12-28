@@ -304,6 +304,7 @@ describe("CheckProgress", () => {
       check("read", { done: HOUR, needs_second_approval: HOUR }),
       check("ready", { done: HOUR }, { recording: PLZEN, work: "done" }),
     ];
+    data.disputes = { total: 0, items: [] };
     await open(data);
 
     const [read, ready] = screen.getAllByTestId("check-progress-event");

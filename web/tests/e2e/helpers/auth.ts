@@ -201,6 +201,42 @@ export async function addUnpublishedRecording(seededHash: string): Promise<strin
   return hash;
 }
 
+/**
+ * Add an archived transcript check, whose only trace is that this person
+ * started it. Remove it with purgeArchivedCheck.
+ */
+export async function addArchivedCheck(hash: string, email: string): Promise<string> {
+  const id = randomUUID();
+  await pool.query(
+    `INSERT INTO transcript_workspace (
+       id, workflow_group_id, audio_hash, source_backend, source_fingerprint, status, started_by,
+       archived_at, updated_at, segmentation_version, segmentation_params, source_chunk_count,
+       staged_audio_path, staged_audio_size, staged_audio_sha256
+     )
+     VALUES ($1, $2, $3, 'e2e/none', $4, 'ARCHIVED', $5, NOW(), NOW(), 'chunks-v1', $6, 1, 'none.wav', 1, $4)`,
+    [
+      id,
+      TEST_CATALOG_ID,
+      hash,
+      "0".repeat(64),
+      await getUserIdByEmail(email),
+      // The database accepts only the current parameters.
+      JSON.stringify({
+        sampleRate: 16000,
+        maxChunkSpeechSamples: 480000,
+        splitGapSamples: 16000,
+        maxSpanSamples: 480000,
+        mergeBelowSamples: 32000,
+      }),
+    ]
+  );
+  return id;
+}
+
+export async function purgeArchivedCheck(id: string): Promise<void> {
+  await pool.query("DELETE FROM transcript_workspace WHERE id = $1", [id]);
+}
+
 export async function purgeRecording(hash: string): Promise<void> {
   await pool.query("DELETE FROM recording_playback_progress WHERE audio_hash = $1", [hash]);
   await pool.query("DELETE FROM catalog_entry WHERE audio_hash = $1", [hash]);

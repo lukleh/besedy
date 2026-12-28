@@ -52,7 +52,7 @@ const PAGES: Record<string, Visit[] | string> = {
   "(app)/admin/audit/[id]": [{ to: audit(true) }],
   "(app)/admin/catalog": [{ to: "/admin/catalog" }, { to: "/admin/catalog", as: "host" }],
   "(app)/admin/client-errors": [{ to: "/admin/client-errors" }],
-  "(app)/admin/corrections": [{ to: "/admin/corrections" }],
+  "(app)/admin/corrections": [{ to: "/admin/corrections" }, { to: "/admin/corrections", as: "host" }],
   "(app)/admin/ingest": [{ to: "/admin/ingest" }],
   "(app)/admin/lookups": [{ to: "/admin/lookups" }],
   "(app)/admin/mcp": [{ to: "/admin/mcp" }],

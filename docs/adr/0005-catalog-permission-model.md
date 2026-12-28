@@ -396,6 +396,12 @@ Catalog page, where each part checks its own permission; without the right to
 edit the check rules a person reads them. `web/src/lib/access/sprava-pages.ts`
 is the list.
 
+`manage_access` or `publish_transcript` opens Check progress, which names the
+people who check transcripts and how much each did in the last 30 days.
+`correct_transcripts` alone does not. Without `see_unreleased` the page and its
+data leave out every recording without a released event the person can open,
+also from the totals and from what people did, archived checks included.
+
 Catalog paths and flags were first listed under `manage_catalog_config` and
 were moved here on 2026-10-20. A path decides which CSV files and transcript
 tree a catalog imports and therefore which audio it serves, and nothing ties a
