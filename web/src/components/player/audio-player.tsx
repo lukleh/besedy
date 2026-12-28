@@ -80,6 +80,7 @@ export function AudioPlayer({
   seekKey,
   playbackEnd,
   autoPlayOnSeek,
+  knownDuration = 0,
   playbackRate,
   sleepTimerEnabled = true,
   mediaMetadata,
@@ -323,7 +324,8 @@ export function AudioPlayer({
     queueMicrotask(() => {
       setIsBuffering(false);
       clearMediaError();
-      setCurrentTime(restoreAfterSourceSwitch?.time ?? 0);
+      // A seek requested in the same render is queued by now; show it.
+      setCurrentTime(pendingSeekRef.current?.time ?? 0);
       setDuration(0);
       setIsPlaying(false);
       resetBufferDiagnostics();
@@ -375,6 +377,8 @@ export function AudioPlayer({
       }
     } else {
       pendingSeekRef.current = { time: seekTo, autoPlay: !!autoPlayOnSeek };
+      // Show it now: on a slow connection the metadata takes a while.
+      setCurrentTime(seekTo);
       logDebugEvent(
         'seek',
         'External seek queued',
@@ -925,7 +929,7 @@ export function AudioPlayer({
         catalogId={catalogId}
         clock={timeClock}
         downloadEventId={downloadEventId}
-        duration={duration}
+        duration={duration || knownDuration}
         hash={hash}
         isBuffering={isBuffering}
         isDownloaded={cacheStatus === 'complete'}
