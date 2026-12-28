@@ -594,6 +594,8 @@
   },
   "admin": {
     "title": "Admin",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu",
     "nav": {
       "dashboard": "Dashboard",
       "people": "People",

@@ -44,7 +44,11 @@ export function CorrectionRules(props: CorrectionRulesProps) {
       fetchJson<{ guide: Guide }>(`/api/catalogs/${props.catalogId}/correction-guide`),
   });
 
-  if (query.data) return <Rules {...props} guide={query.data.guide} />;
+  if (query.data) {
+    // An open draft belongs to one person who may edit: it ends when either changes.
+    const key = `${props.catalogId}:${props.userId}:${props.canEdit}`;
+    return <Rules key={key} {...props} guide={query.data.guide} />;
+  }
   if (query.isPending) return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />;
   return (
     <>
@@ -69,14 +73,18 @@ function Rules({ catalogId, userId, canEdit, guide }: CorrectionRulesProps & { g
   const draftKey = `besedy-correction-rules-draft:${catalogId}:${userId}`;
   const [draft, setDraft] = useState(() => (canEdit ? readStoredString(draftKey) : null));
   const isChanged = draft !== null && draft !== guide.body;
+  // Another tab may have stored something newer, which is not this one's to remove.
+  const forget = () => {
+    if (readStoredString(draftKey) === draft) removeStoredValue(draftKey);
+  };
   const write = (text: string) => {
     setDraft(text);
-    if (text === guide.body) removeStoredValue(draftKey);
+    if (text === guide.body) forget();
     else writeStoredString(draftKey, text);
   };
   const close = () => {
     setDraft(null);
-    removeStoredValue(draftKey);
+    forget();
   };
 
   const save = useMutation({
