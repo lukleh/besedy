@@ -112,7 +112,7 @@ database. Later recordings can arrive through `/admin/ingest`.
 | Ingest worker | `systemctl --user is-active besedy-ingest-worker` | `active`, and an online worker on `besedy-ingest-prod` |
 | Egress | `just egress-check` | `Egress check: OK` |
 | Pipeline | `just catalog run-pipeline` | `All steps completed successfully!` |
-| Upload | a short recording on `/admin/ingest` | `SUCCEEDED` with a hash link |
+| Upload | a short recording on `/admin/ingest` | **Done** with a link to the recording |
 | Duplicate | the same file again | `REJECTED` (`duplicate`) |
 | Search | a phrase from the new recording's transcript | the recording among the top results |
 | Reboot | reboot the host, then repeat the web, ColBERT, worker, and egress checks | all pass without manual steps |

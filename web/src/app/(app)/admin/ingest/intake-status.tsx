@@ -5,10 +5,9 @@ import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import {
   isActiveIntakeStatus,
-  type RecordingIntakeDto,
   type RecordingIntakeStatus,
 } from "@/lib/ingest/types";
-import { IntakeProgress } from "./intake-progress";
+import { IntakeProgress, type IntakeState } from "./intake-progress";
 
 const ICON_CLASS = "h-4 w-4 shrink-0";
 
@@ -41,7 +40,7 @@ export function IntakeStatus({
   intake,
   connectionLost,
 }: {
-  intake: RecordingIntakeDto;
+  intake: IntakeState;
   connectionLost: boolean;
 }) {
   const t = useTranslations("admin.ingest");

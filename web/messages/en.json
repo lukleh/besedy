@@ -598,7 +598,7 @@
       "dashboard": "Dashboard",
       "people": "People",
       "users": "Users",
-      "ingest": "Ingest",
+      "ingest": "Uploads",
       "corrections": "Transcript checks",
       "lookups": "Locations, recorders, albums",
       "catalog": "Catalog",
@@ -610,7 +610,7 @@
       "webUpdates": "Web Updates"
     },
     "ingest": {
-      "title": "Recording Ingest",
+      "title": "Uploads",
       "description": "Upload recordings and let the host worker process them into the catalog.",
       "upload": {
         "title": "Upload recordings",
@@ -643,27 +643,20 @@
         "eventChoiceHint": "Events already cover this place and date. Choose the one these recordings belong to, or a separate new event. Adding to a released event publishes the recordings right away."
       },
       "jobs": {
-        "title": "Ingest jobs",
-        "description": "Recent uploads across all catalogs. Active rows refresh automatically.",
+        "title": "Uploaded files",
+        "description": "The last 50 uploads. Those still running refresh by themselves.",
         "refresh": "Refresh",
         "empty": "No recordings have been uploaded yet.",
         "retrySubmit": "Retry submit",
-        "event": "Event #{id}",
+        "openRecording": "Open recording",
+        "openEvent": "Open event",
         "recordedBy": "Recorded by {name}",
+        "uploadedBy": "Uploaded by {name}",
         "remove": "Remove recording",
-        "loadError": "Ingest jobs could not be loaded.",
+        "loadError": "The uploaded files could not be loaded.",
         "refreshError": "The list could not be refreshed; it shows the last state that loaded.",
         "statusStale": "Status is not updating",
         "jobStateUnavailable": "The jobs service cannot be reached; progress is not being checked.",
-        "columns": {
-          "file": "File",
-          "catalog": "Catalog",
-          "requestedBy": "Requested by",
-          "created": "Created",
-          "status": "Status",
-          "actions": "Actions",
-          "result": "Result"
-        },
         "progress": {
           "step": "Step {step}/{total} · {label}",
           "elapsed": "{step} (total {total})",
@@ -705,6 +698,16 @@
         "event_exists": "Processed; an event already covers this place and date - assign it on the recording page",
         "event_not_created": "Processed, but the event could not be created",
         "metadata_not_saved": "Processed, but the recorder could not be saved"
+      },
+      "results": {
+        "description": "What was uploaded to the catalog and how it turned out.",
+        "errors": {
+          "unknown": "Something went wrong. The system administrators can see the details.",
+          "submit_unconfirmed": "It is not certain that processing started.",
+          "remove_failed": "Parts of the recording may still be in the catalog.",
+          "derived_refresh_failed": "The recording is no longer in the catalog, but search could not be updated.",
+          "sync_failed": "Finished, but the catalog could not be updated."
+        }
       },
       "postCommand": {
         "title": "Post-ingest command",
