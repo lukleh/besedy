@@ -6,6 +6,7 @@ import {
   grantFieldsForRole,
   mergeGrantableExtraPermissions,
 } from "@/lib/policy/catalog-permissions";
+import { canChangeAccountAccess } from "@/lib/policy/actor";
 import { resolveCatalogManagementActor } from "@/lib/access/catalog-management-route-access";
 import {
   canManageCatalogConfiguration,
@@ -92,6 +93,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
             email: true,
             image: true,
             status: true,
+            isAdmin: true,
+            isSuperadmin: true,
           },
         },
         grantedBy: {
@@ -112,15 +115,27 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
     return NextResponse.json({
       catalog,
-      accessList: accessList.map((grant) => ({
+      accessList: accessList.map(({
+        user: { isAdmin, isSuperadmin, ...user },
+        ...grant
+      }) => ({
         ...grant,
+        user,
         canManage:
+          canChangeAccountAccess(managementAccess.actor, {
+            isAdmin,
+            isSuperadmin,
+          }) &&
           !isSelfCatalogAccessChange(userId, grant.userId) &&
           canManageExistingCatalogGrant(managementAccess.policyContext, {
             role: grant.role,
             extras: grant.extraPermissions,
           }),
         canRevoke:
+          canChangeAccountAccess(managementAccess.actor, {
+            isAdmin,
+            isSuperadmin,
+          }) &&
           !isSelfCatalogAccessChange(userId, grant.userId) &&
           canRevokeExistingCatalogGrant(managementAccess.policyContext, {
             role: grant.role,
@@ -180,7 +195,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     // Check if target user exists
     const targetUser = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, email: true },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        isAdmin: true,
+        isSuperadmin: true,
+      },
     });
 
     if (!targetUser) {
@@ -215,6 +236,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return badRequest(
         "Cannot grant yourself access. Ask another admin or owner to do this."
       );
+    }
+
+    if (!canChangeAccountAccess(managementAccess.actor, targetUser)) {
+      return forbidden("Only system administrators can change an admin's access");
     }
 
     // Check if user already has access (including revoked)

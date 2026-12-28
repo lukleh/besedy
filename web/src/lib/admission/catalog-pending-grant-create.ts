@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
 import { requireArchive } from "@/lib/archive";
 import { requireAuth } from "@/lib/auth/permissions";
+import { canChangeAccountAccess } from "@/lib/policy/actor";
 import { resolveCatalogManagementActor } from "@/lib/access/catalog-management-route-access";
 import {
   logCatalogAccessEvent,
@@ -83,6 +84,8 @@ export async function createPendingCatalogGrant(
       select: {
         id: true,
         status: true,
+        isAdmin: true,
+        isSuperadmin: true,
         catalogAccess: {
           where: { catalogId },
           select: { role: true },
@@ -97,6 +100,13 @@ export async function createPendingCatalogGrant(
       return badRequest(
         "Cannot grant yourself access. Ask another admin or owner to do this."
       );
+    }
+
+    if (
+      existingUser &&
+      !canChangeAccountAccess(managementAccess.actor, existingUser)
+    ) {
+      return forbidden("Only system administrators can change an admin's access");
     }
 
     if (existingUser?.catalogAccess && existingUser.catalogAccess.length > 0) {

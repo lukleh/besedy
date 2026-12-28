@@ -40,6 +40,23 @@ export function hasSystemAdminAuthority(
   return actor.canEnterPortal && hasSystemCatalogAuthority(actor);
 }
 
+/**
+ * Whether the actor may change this account's catalog access.
+ *
+ * The access routes also set the account's display name, and a system admin
+ * reaches the catalog without a grant. So an admin's account answers only to
+ * other system admins, never to a catalog role.
+ */
+export function canChangeAccountAccess(
+  actor: Pick<PortalActorContext, "systemRole">,
+  account: { isAdmin: boolean; isSuperadmin: boolean }
+): boolean {
+  return (
+    hasSystemCatalogAuthority(actor) ||
+    !(account.isAdmin || account.isSuperadmin)
+  );
+}
+
 interface ResolveCatalogActorContextOptions {
   activeCatalogOnly?: boolean;
 }
