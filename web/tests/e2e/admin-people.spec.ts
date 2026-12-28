@@ -18,7 +18,7 @@ test.describe("People page for a host", () => {
     if (await inHeader.isVisible()) {
       await inHeader.click();
     } else {
-      await page.getByTestId("user-menu-trigger").click();
+      await page.getByTestId("user-menu-trigger").filter({ visible: true }).click();
       await page.getByRole("dialog").getByRole("link", { name: "People" }).click();
     }
     await expect(page).toHaveURL(/\/admin\/people/);
