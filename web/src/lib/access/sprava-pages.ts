@@ -25,6 +25,7 @@ export const ALL_SPRAVA_PAGE_IDS = SPRAVA_PAGES.map((page) => page.id);
 export function catalogSpravaPageIds(capability: CatalogCapability): SpravaPageId[] {
   const parts = getCatalogParts(capability);
   const open: SpravaPageId[] = [];
+  if (capability.canPublishTranscript) open.push("overview");
   if (capability.canManageAccess) open.push("people");
   if (capability.canPublishTranscript) open.push("ingest");
   if (capability.canManageLookups) open.push("lookups");

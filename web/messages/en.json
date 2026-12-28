@@ -594,6 +594,8 @@
   },
   "admin": {
     "title": "Admin",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu",
     "nav": {
       "dashboard": "Dashboard",
       "people": "People",
@@ -857,48 +859,6 @@
         "activation_complete": "Activation complete",
         "reload_fallback": "Reload fallback",
         "registration_failed": "Registration failed"
-      }
-    },
-    "dashboard": {
-      "title": "Admin Dashboard",
-      "description": "Manage users and the catalog",
-      "loading": "Loading...",
-      "attention": {
-        "title": "Needs Attention",
-        "pendingUsers": "Pending Users",
-        "failedLogins": "Failed Logins",
-        "clientErrors": "Client Errors",
-        "accessDenied": "Access Denied",
-        "allClear": "All Clear",
-        "allClearDesc": "No issues requiring your attention"
-      },
-      "overview": {
-        "title": "Today's Overview",
-        "activeUsers": "Active Users",
-        "loginsToday": "Logins Today",
-        "totalUsers": "Total Users",
-        "securityEvents": "Security Events"
-      },
-      "quickActions": {
-        "title": "Quick Actions",
-        "addUser": "Add User",
-        "addUserDesc": "Invite a new user to the platform",
-        "manageUsers": "Manage Users",
-        "manageUsersDesc": "View and manage all users",
-        "catalogSettings": "Catalog",
-        "catalogSettingsDesc": "Name, check rules and transcript downloads"
-      },
-      "recentActivity": {
-        "title": "Recent Activity",
-        "noActivity": "No recent activity",
-        "viewAll": "View audit log",
-        "system": "System"
-      },
-      "trends": {
-        "vsYesterday": "vs yesterday",
-        "up": "+{count}",
-        "down": "-{count}",
-        "same": "same"
       }
     },
     "users": {
@@ -1887,6 +1847,50 @@
       "duplicates": "Duplicates CSV",
       "SUCCESS": "Sync succeeded",
       "ERROR": "Sync failed"
+    }
+  },
+  "overview": {
+    "title": "Overview",
+    "loading": "Loading the overview",
+    "error": {
+      "title": "The overview could not be loaded",
+      "description": "We do not know whether anything is waiting.",
+      "retry": "Try again"
+    },
+    "nothing": {
+      "title": "Nothing is waiting",
+      "checked": "Checked {at}"
+    },
+    "todo": {
+      "title": "Waiting for you",
+      "failedUploads": "{count, plural, one {An upload failed} other {# uploads failed}}",
+      "openUploads": "Open uploads",
+      "failedSync": "Catalog synchronization failed",
+      "lastSync": "Last succeeded {at}",
+      "neverSynced": "It has never succeeded",
+      "openCatalog": "Open catalog",
+      "readyTranscripts": "{count, plural, one {# transcript is waiting to be published} other {# transcripts are waiting to be published}}",
+      "more": "and {count} more",
+      "openTranscripts": "Show transcripts",
+      "unassignedRecordings": "{count, plural, one {# recording has no event} other {# recordings have no event}}",
+      "unassignedDetail": "Listeners cannot see them yet",
+      "assign": "Assign recordings",
+      "refusedSignIn": "Refused sign-in",
+      "addPerson": "Add person",
+      "peopleError": "The list of people could not be loaded. Try again.",
+      "appErrors": "{count, plural, one {An app error for # person} other {App errors for # people}}",
+      "openErrors": "Show errors"
+    },
+    "listeners": {
+      "title": "How many people listen",
+      "description": "People who opened or played a recording in that week",
+      "chart": "Number of people in the last 12 weeks. The numbers are also in the table.",
+      "weekFrom": "Week from",
+      "people": "People",
+      "running": "this week",
+      "runningNote": "The last bar is this week and still growing.",
+      "showTable": "Show as a table",
+      "showChart": "Show as a chart"
     }
   },
   "people": {
