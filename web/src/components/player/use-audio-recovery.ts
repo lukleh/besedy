@@ -42,9 +42,9 @@ export interface PlaybackIntentRefs {
   /** A seek waiting for metadata, and whether to play once it applies. */
   pendingSeekRef: RefObject<PendingSeek | null>;
   /**
-   * Whether the listener wants playback. The browser pauses the element
-   * before it reports a media error, so `audio.paused` alone cannot tell an
-   * interrupted play from a deliberate pause when deciding to resume.
+   * Whether the listener wants playback. A failure also pauses the element, so
+   * `audio.paused` alone cannot tell an interrupted play from a pause when
+   * deciding to resume. Any pause without an error ends it.
    */
   playIntentRef: RefObject<boolean>;
   /** Whether the listener has operated a control since the source was set. */
@@ -54,6 +54,7 @@ export interface PlaybackIntentRefs {
 export function useAudioRecovery({
   audioRef,
   intent,
+  lastTimeRef,
   isPlaying,
   logDebugEvent,
   setCurrentTime,
@@ -63,6 +64,8 @@ export function useAudioRecovery({
 }: {
   audioRef: RefObject<HTMLAudioElement | null>;
   intent: PlaybackIntentRefs;
+  /** The position the player last showed. */
+  lastTimeRef: RefObject<number>;
   isPlaying: boolean;
   logDebugEvent: (type: DebugEventType, message: string, details?: string) => void;
   setCurrentTime: (time: number) => void;
@@ -470,8 +473,11 @@ export function useAudioRecovery({
     // recovery seek, so readyState alone does not tell.
     // After giving up, the element was reset by the last reload as well.
     const retry = retryStateRef.current;
-    return retry.phase === 'idle' ? audio.currentTime : retry.savedPosition;
-  }, [pendingSeekRef]);
+    if (retry.phase !== 'idle') return retry.savedPosition;
+    // Emptied by the browser, which reports that only a moment later.
+    if (audio.readyState < 1 && audio.currentTime === 0) return lastTimeRef.current;
+    return audio.currentTime;
+  }, [lastTimeRef, pendingSeekRef]);
 
   return {
     /** Read-only in handlers; the reducer state committed to React is `isReconnecting`/`hasError`. */

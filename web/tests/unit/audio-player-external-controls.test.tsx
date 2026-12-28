@@ -63,10 +63,11 @@ function setup(props: Partial<AudioPlayerProps> = {}) {
     handle: () => ref.current!,
     metadata,
     fail: (code = 2) => {
+      // The order in Chromium, also on Android, when the connection drops.
       paused = true;
-      audio.dispatchEvent(new Event("pause"));
       setError({ code });
       audio.dispatchEvent(new Event("error"));
+      audio.dispatchEvent(new Event("pause"));
     },
     // The source fails before metadata, while a play waits for it.
     failFirstLoad: (browser: "Chromium" | "WebKit") => {
@@ -621,6 +622,77 @@ describe("AudioPlayer external controls", () => {
     // Queued for the reconnect rather than played on the failed element.
     expect(audio.play).toHaveBeenCalledTimes(playsBefore);
     expect(onPlayRequestChange).toHaveBeenLastCalledWith(true);
+  });
+
+  describe("after a pause from outside the page, such as a phone call", () => {
+    /** Playing at 47 s, then paused by something that is not the player. */
+    async function pausedFromOutside() {
+      const view = setup({ src: "https://example.com/a.mp3", recordingHash: "a".repeat(64) });
+      act(view.metadata);
+      await act(async () => view.handle().play());
+      view.audio.currentTime = 47;
+      act(() => fireEvent.timeUpdate(view.audio));
+      act(() => view.audio.pause());
+      return view;
+    }
+    const reset = (audio: HTMLAudioElement) =>
+      act(() => {
+        audio.load();
+        audio.dispatchEvent(new Event("emptied"));
+        audio.dispatchEvent(new Event("timeupdate"));
+      });
+
+    it("stays paused when the source changes", async () => {
+      const { audio, metadata, rerenderPlayer } = await pausedFromOutside();
+      await act(async () => rerenderPlayer({ src: "https://example.com/b.mp3" }));
+      await act(async () => metadata());
+      expect(audio.currentTime).toBe(47);
+      expect(audio.paused).toBe(true);
+    });
+
+    it("stays paused when the browser's reload fails and reconnects", async () => {
+      vi.useFakeTimers();
+      const { audio, metadata, fail } = await pausedFromOutside();
+      reset(audio);
+      act(() => fail());
+      act(() => vi.advanceTimersByTime(1_000));
+      await act(async () => {
+        metadata();
+        fireEvent.canPlay(audio);
+      });
+      expect(audio.currentTime).toBe(47);
+      expect(audio.paused).toBe(true);
+    });
+
+    it("stays paused when it came between Play and the metadata", async () => {
+      const { audio, handle, metadata } = await pausedFromOutside();
+      reset(audio);
+      await act(async () => handle().play());
+      act(() => audio.pause());
+      expect(handle().isPlayRequested()).toBe(false);
+      await act(async () => metadata());
+      expect(audio.currentTime).toBe(47);
+      expect(audio.paused).toBe(true);
+    });
+  });
+
+  it("skips from the listener's place before the browser reports its reset", async () => {
+    const onSeek = vi.fn();
+    const { audio, handle, metadata, getByTestId } = setup({ onSeek });
+    act(metadata);
+    audio.currentTime = 47;
+    act(() => fireEvent.timeUpdate(audio));
+    act(() => audio.load());
+    expect(handle().getCurrentTime()).toBe(47);
+    act(() => {
+      fireEvent.click(getByTestId("audio-skip-forward"));
+    });
+    expect(onSeek).toHaveBeenLastCalledWith(57);
+    act(() => {
+      audio.dispatchEvent(new Event("emptied"));
+    });
+    await act(async () => metadata());
+    expect(audio.currentTime).toBe(57);
   });
 
   it("stops asking for playback once the retries gave up on a reset element", async () => {
