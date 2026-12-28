@@ -14,8 +14,8 @@
  *   downloaded (useAudioRecovery): exponential retries that reload the
  *   element, then restore position and resume when the listener had asked
  *   for playback.
- * - Position restore after a mobile browser discarded the media in the
- *   background, from the position saved in localStorage.
+ * - Position restore after a mobile browser discarded the media: when the page
+ *   is shown again, and when the browser reloads the element by itself.
  *
  * A debug panel (toggle in the chrome) shows buffer state and the event log.
  */
@@ -286,7 +286,9 @@ export function AudioPlayer({
     userInitiatedRef.current = false;
     cancelSleepFade();
 
-    // Reset the retry machine; its pending timer is cancelled with it.
+    // Reset the retry machine; its pending timer is cancelled with it, and so
+    // is a play that a reconnect was holding.
+    const playRequested = isPlayRequested();
     resetForSource();
 
     // Preserve seek target/position when only switching source variants for the same recording.
@@ -298,7 +300,10 @@ export function AudioPlayer({
     if (audio) {
       if (sameRecording) {
         if (queuedSeek) {
-          restoreAfterSourceSwitch = queuedSeek;
+          // A position queued by a browser reset does not say to play: WebKit
+          // resumes by itself, and this switch would stop that.
+          const autoPlay = playRequested || (isPlaying && playIntentRef.current);
+          restoreAfterSourceSwitch = { ...queuedSeek, autoPlay };
         } else {
           // The element may already have reset for the new src; the refs hold
           // what the listener last saw and wanted.
@@ -331,7 +336,7 @@ export function AudioPlayer({
       resetDebugEvents(src);
       onPlayingChange?.(false);
     });
-  }, [src, recordingHash, onPlayingChange, resetForSource, clearMediaError, resetBufferDiagnostics, resetDebugEvents, cancelSleepFade, setCurrentTime, syncPlayRequest]);
+  }, [src, recordingHash, isPlaying, isPlayRequested, onPlayingChange, resetForSource, clearMediaError, resetBufferDiagnostics, resetDebugEvents, cancelSleepFade, setCurrentTime, syncPlayRequest]);
 
   // Consume each external request once. Callback changes and the page clearing
   // autoPlayOnSeek must not replay an old request over a later user seek. The
@@ -414,7 +419,34 @@ export function AudioPlayer({
       endFrame = null;
     };
 
+    // Safari plays media in a separate process, which iOS ends when it needs the
+    // memory, mostly while the app is in the background. WebKit then reloads the
+    // element, often only after the page is visible again, and the element
+    // reports 0 from then on. Queue the listener's position for its metadata.
+    const handleEmptied = () => {
+      // A new source, a retry and Retry bring their own position.
+      if (
+        audio.getAttribute('src') !== prevSrcRef.current ||
+        pendingSeekRef.current ||
+        isRetrying(retryStateRef.current) ||
+        lastTimeRef.current <= 0
+      ) {
+        return;
+      }
+      // Not playing: WebKit resumes what was playing by itself, and the intent
+      // alone also outlives a pause by a phone call.
+      pendingSeekRef.current = { time: lastTimeRef.current, autoPlay: false };
+      logDebugEvent(
+        'seek',
+        'Queued position after the browser reset the audio',
+        `To ${lastTimeRef.current.toFixed(1)}s`,
+      );
+    };
+
     const handleTimeUpdate = () => {
+      // An emptied element reports 0, which is not where the listener is. A
+      // source switch or a reconnect may still need the position it had.
+      if (audio.readyState < 1 && audio.currentTime === 0) return;
       const linkedPlaybackEnd = playbackEndRef.current;
       if (
         linkedPlaybackEnd !== null &&
@@ -593,6 +625,7 @@ export function AudioPlayer({
       }
     };
 
+    audio.addEventListener('emptied', handleEmptied);
     audio.addEventListener('timeupdate', handleTimeUpdate);
     audio.addEventListener('loadedmetadata', handleLoadedMetadata);
     audio.addEventListener('durationchange', handleDurationChange);
@@ -615,6 +648,7 @@ export function AudioPlayer({
 
     return () => {
       stopWatchingExcerptEnd();
+      audio.removeEventListener('emptied', handleEmptied);
       audio.removeEventListener('timeupdate', handleTimeUpdate);
       audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
       audio.removeEventListener('durationchange', handleDurationChange);
@@ -638,6 +672,7 @@ export function AudioPlayer({
     handleError,
     handleRecoveryCanPlay,
     handleRecoveryLoadedMetadata,
+    retryStateRef,
     showDebug,
     logDebugEvent,
     updateDebugInfo,

@@ -159,10 +159,14 @@ export function useAudioRecovery({
           ? { ...action, scheduleId: ++retryScheduleCounterRef.current }
           : action;
       retryStateRef.current = retryReducer(retryStateRef.current, stamped);
+      // After giving up, a queued play waits for the listener to ask again.
+      if (retryStateRef.current.phase === 'exhausted' && pendingSeekRef.current) {
+        pendingSeekRef.current.autoPlay = false;
+      }
       reactDispatchRetry(stamped);
       syncPlayRequest();
     },
-    [cancelRetryTimer, syncPlayRequest],
+    [cancelRetryTimer, pendingSeekRef, syncPlayRequest],
   );
 
   // Drive the retry machine. When phase transitions to "scheduled", schedule
@@ -424,7 +428,9 @@ export function useAudioRecovery({
   const handleLoadedMetadata = useCallback(() => {
     metadataLoadedRef.current = true;
     setHasMediaError(false);
-  }, []);
+    // The browser reloaded the audio by itself after the retries gave up.
+    if (retryStateRef.current.phase === 'exhausted') dispatchRetry({ type: 'RESET' });
+  }, [dispatchRetry]);
 
   /** A new source starts a new chain; nothing from the old one carries over. */
   const resetForSource = useCallback(() => {

@@ -623,6 +623,58 @@ describe("AudioPlayer external controls", () => {
     expect(onPlayRequestChange).toHaveBeenLastCalledWith(true);
   });
 
+  it("stops asking for playback once the retries gave up on a reset element", async () => {
+    vi.useFakeTimers();
+    const onPlayRequestChange = vi.fn();
+    const { audio, handle, metadata, fail } = setup({ onPlayRequestChange });
+    act(metadata);
+    await act(async () => handle().play());
+    audio.currentTime = 17.75;
+    act(() => {
+      fireEvent.timeUpdate(audio);
+      handle().pause();
+      audio.load();
+      audio.dispatchEvent(new Event("emptied"));
+      fail();
+    });
+    await act(async () => handle().play());
+    expect(onPlayRequestChange).toHaveBeenLastCalledWith(true);
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      act(() => vi.advanceTimersByTime(30_000));
+      act(() => fail(4));
+    }
+    expect(onPlayRequestChange).toHaveBeenLastCalledWith(false);
+    expect(handle().getCurrentTime()).toBe(17.75);
+  });
+
+  it("returns to the position when the browser resets the audio after the retries gave up", async () => {
+    vi.useFakeTimers();
+    const { audio, handle, metadata, fail } = setup();
+    act(metadata);
+    await act(async () => handle().play());
+    audio.currentTime = 17.75;
+    act(() => fireEvent.timeUpdate(audio));
+    act(() => fail());
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      act(() => vi.advanceTimersByTime(30_000));
+      act(() => fail(4));
+    }
+
+    act(() => {
+      audio.load();
+      audio.dispatchEvent(new Event("emptied"));
+    });
+    act(metadata);
+    expect(audio.currentTime).toBe(17.75);
+    expect(audio.paused).toBe(true);
+
+    await act(async () => handle().play());
+    audio.currentTime = 40;
+    act(() => fireEvent.timeUpdate(audio));
+    expect(handle().getCurrentTime()).toBe(40);
+  });
+
   it.each(["scheduled", "reloading"])(
     "does not automatically resume after an explicit pause during %s recovery",
     async (phase) => {
