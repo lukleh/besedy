@@ -15,7 +15,8 @@ provider has verified, and an invitation to this deployment's catalog. The
 mailbox and that file.
 
 Blocking a person keeps their grants, so unblocking restores what they had. Deleting an
-account does not keep the person out: whoever may add people can invite the address again.
+account does not keep the person out: whoever may manage the role in the address's last
+invitation can invite it again.
 Block the account of somebody who must not come back.
 
 An invitation can be used once. It opens again only through a new invitation, and only when
