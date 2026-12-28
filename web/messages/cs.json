@@ -1744,6 +1744,12 @@
       "empty": "Za posledních 30 dní se nic nepokazilo.",
       "people": "{count, plural, =0 {bez přihlášení} one {# člověk} few {# lidé} other {# lidí}}",
       "times": "{count}×",
+      "columns": {
+        "what": "Co se stalo",
+        "people": "Koho se týká",
+        "times": "Kolikrát",
+        "last": "Naposledy"
+      },
       "version": "verze z {date}",
       "where": "Adresa: {path}",
       "noStack": "Podrobnosti prohlížeč neposlal.",

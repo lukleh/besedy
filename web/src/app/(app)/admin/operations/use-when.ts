@@ -7,8 +7,10 @@ export function useWhen() {
   const t = useTranslations("operations.when");
   const locale = useLocale();
   const time = (at: string) => formatLocalDate(at, locale, "H:mm");
+  const shortDate = (at: string) => formatLocalDate(at, locale, locale === "cs" ? "d. M." : "MMM d");
   return {
     time,
+    shortDate,
     day: (at: string) =>
       isToday(at) ? t("today") : isYesterday(at) ? t("yesterday") : formatLocalDate(at, locale),
     /** For something of the last 30 days, where the year goes without saying. */
@@ -17,6 +19,6 @@ export function useWhen() {
         ? `${t("today")} ${time(at)}`
         : isYesterday(at)
           ? t("yesterday")
-          : formatLocalDate(at, locale, locale === "cs" ? "d. M." : "MMM d"),
+          : shortDate(at),
   };
 }

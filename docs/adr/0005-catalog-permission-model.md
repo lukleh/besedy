@@ -381,9 +381,9 @@ transcripts for recordings outside correction scope.
 
 ### Outside the catalog scope
 
-The admin panel, user management, audit log, MCP usage telemetry, transcript
-backend order, catalog sync, and a catalog's paths and default and active flags
-remain system-level rights of `admin` and `superadmin`. Here "MCP usage" means
+The admin panel, user management, audit log, browser errors, MCP usage
+telemetry, transcript backend order, catalog sync, and a catalog's paths and
+default and active flags remain system-level rights of `admin` and `superadmin`. Here "MCP usage" means
 the administrative telemetry page, not permission to connect an MCP client;
 client access follows active portal status, and catalog-scoped calls follow live
 grants. No catalog permission opens any of these, nor any `/api/admin` route.

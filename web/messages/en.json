@@ -1744,6 +1744,12 @@
       "empty": "Nothing went wrong in the last 30 days.",
       "people": "{count, plural, =0 {not signed in} one {# person} other {# people}}",
       "times": "{count}×",
+      "columns": {
+        "what": "What happened",
+        "people": "Who",
+        "times": "Times",
+        "last": "Last time"
+      },
       "version": "version from {date}",
       "where": "Address: {path}",
       "noStack": "The browser sent no details.",

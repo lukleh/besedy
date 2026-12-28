@@ -40,11 +40,21 @@ function Errors() {
   if (query.data.errors.length === 0) return <TabEmpty text={t("empty")} />;
 
   return (
-    <ul className="divide-y rounded-xl border">
-      {query.data.errors.map((error) => (
-        <ErrorRow key={`${error.digest} ${error.message}`} error={error} />
-      ))}
-    </ul>
+    <div className="rounded-xl border">
+      {/* For the eye: the rows are buttons, and each value says itself what it is. */}
+      <div aria-hidden className="hidden gap-3 border-b px-4 py-3 text-sm font-medium text-muted-foreground sm:flex">
+        <span className="flex-1">{t("columns.what")}</span>
+        <span className="w-32">{t("columns.people")}</span>
+        <span className="w-16 text-right">{t("columns.times")}</span>
+        <span className="w-28 pl-3">{t("columns.last")}</span>
+        <span className="w-4" />
+      </div>
+      <ul className="divide-y">
+        {query.data.errors.map((error) => (
+          <ErrorRow key={`${error.digest} ${error.message}`} error={error} />
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -74,7 +84,7 @@ function ErrorRow({ error }: { error: ClientError }) {
           <span className="block text-sm text-muted-foreground">
             {[
               page ? t(`pages.${page[1]}`) : path,
-              error.versionFrom && t("version", { date: when.last(error.versionFrom) }),
+              error.versionFrom && t("version", { date: when.shortDate(error.versionFrom) }),
             ]
               .filter(Boolean)
               .join(" · ")}
