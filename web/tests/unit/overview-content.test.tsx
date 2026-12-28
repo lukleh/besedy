@@ -29,7 +29,7 @@ function show(answer: SpravaOverview | Error) {
   const view = render(
     <QueryClientProvider client={client}>
       <NextIntlClientProvider locale="cs" messages={messages} timeZone="Europe/Prague">
-        <OverviewContent catalogId="c1" />
+        <OverviewContent catalogId="c1" viewer={{ userId: "u1", isAdmin: false, isSuperadmin: false }} />
       </NextIntlClientProvider>
     </QueryClientProvider>
   );

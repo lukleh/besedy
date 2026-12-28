@@ -58,6 +58,10 @@ vi.mock('@/lib/ingest/removal', () => ({
   removeRecordingWebState: vi.fn(),
 }));
 
+vi.mock('@/lib/ingest/open-failures', () => ({
+  findOpenFailureIds: vi.fn(async () => []),
+}));
+
 vi.mock('@/lib/db', () => ({
   default: {
     workflowGroup: { findUnique: vi.fn() },
