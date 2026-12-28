@@ -216,6 +216,59 @@ test.describe("Listening @smoke", () => {
     await context.close();
   });
 
+  test("while the audio loads, the last place chosen decides whether it plays", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    await waitForAudioLength(context);
+    const page = await context.newPage();
+    await loginAsEmail(page, await newPerson("reader"));
+    await page.goto(URLS.recording(LONG_RECORDING.hash));
+    await waitForPageReady(page);
+    // Every segment of the transcript is five seconds long.
+    const goToSegment = (index: number) =>
+      page
+        .locator(`[data-segment-index="${index}"]`)
+        .getByRole("button", { name: /^Seek to/ })
+        .click();
+    await goToSegment(4);
+    await expect.poll(() => playbackPosition(page)).toBe(20);
+    await page.getByTestId("audio-bookmark").filter({ visible: true }).click();
+    await page.getByTestId("bookmark-save").click();
+    const bookmark = page.getByTestId("bookmark-item").getByTestId("bookmark-seek");
+    await expect(bookmark).toHaveText("00:00:20");
+
+    let deliver = () => {};
+    let delivered = Promise.resolve();
+    await page.route(/\/audio(\?|$)/, async (route) => {
+      await delivered;
+      await route.continue();
+    });
+    const reloadWithoutAudio = async () => {
+      delivered = new Promise<void>((resolve) => (deliver = resolve));
+      await page.reload();
+      await expect(bookmark).toBeVisible();
+      await expect(page.locator('[data-segment-index="6"]')).toBeVisible();
+    };
+
+    // A bookmark plays, a time in the transcript only goes there.
+    await reloadWithoutAudio();
+    await bookmark.click();
+    await goToSegment(6);
+    deliver();
+    await expect.poll(() => playbackPosition(page)).toBe(30);
+    await page.waitForTimeout(1_500);
+    expect(await playbackPosition(page)).toBe(30);
+
+    await reloadWithoutAudio();
+    await goToSegment(6);
+    await bookmark.click();
+    deliver();
+    await expect.poll(() => playbackPosition(page)).toBeGreaterThan(20.5);
+    expect(await playbackPosition(page)).toBeLessThan(29);
+    await context.close();
+  });
+
   test("an iPhone keeps the AAC copy when a request fails after a reconnect", async ({
     browser,
     browserName,
@@ -418,3 +471,83 @@ test("a download that finishes after the player gave up waits for Play", async (
     await server.cut();
   }
 });
+
+for (const pausedBy of ["something outside the page", "the lock screen"]) {
+  test(`a pause by ${pausedBy} while the player reconnects stays a pause`, async ({
+    page,
+    baseURL,
+    browserName,
+  }) => {
+    test.skip(browserName !== "webkit", "Only WebKit drops the audio of an open page by itself");
+    // The player is connected again once the audio can play or is playing.
+    // Browsers report that right after the start, so hold it back to pause in
+    // between.
+    await page.addInitScript(() => {
+      const test = window as unknown as {
+        holdCanPlay: boolean;
+        lockScreenPause?: (() => void) | null;
+      };
+      test.holdCanPlay = false;
+      for (const type of ["canplay", "playing"]) {
+        window.addEventListener(
+          type,
+          (event) => {
+            if (test.holdCanPlay) event.stopImmediatePropagation();
+          },
+          true
+        );
+      }
+      const setActionHandler = MediaSession.prototype.setActionHandler;
+      MediaSession.prototype.setActionHandler = function (action, handler) {
+        if (action === "pause") test.lockScreenPause = handler as (() => void) | null;
+        setActionHandler.call(this, action, handler);
+      };
+    });
+    await loginAsEmail(page, await newPerson("listener"));
+    const server = await openCuttableServer(baseURL!);
+    try {
+      await page.goto(server.url + URLS.recording(LONG_RECORDING.hash));
+      await waitForPageReady(page);
+      await dragPlaybackTo(page, 0.5);
+      const position = (await playbackPosition(page))!;
+      const play = page.getByTestId("audio-play-button");
+      const audio = page.locator("audio");
+
+      // iOS drops the audio while there is no connection, and the listener
+      // presses Play. Playback then starts before the audio can play on.
+      await server.cut();
+      await audio.evaluate((element: HTMLAudioElement) => {
+        (window as unknown as { holdCanPlay: boolean }).holdCanPlay = true;
+        element.load();
+      });
+      await play.click();
+      await expect(play).toHaveAttribute("aria-label", /reconnecting/i);
+      await server.restore();
+      await expect
+        .poll(
+          () => audio.evaluate((element: HTMLAudioElement) => !element.error && !element.paused && element.currentTime),
+          { timeout: 30_000 }
+        )
+        .toBeGreaterThan(position - 1);
+      await expect(play).toHaveAttribute("aria-label", /reconnecting/i);
+
+      await audio.evaluate((element: HTMLAudioElement, lockScreen) => {
+        const test = window as unknown as { holdCanPlay: boolean; lockScreenPause: () => void };
+        if (lockScreen) test.lockScreenPause();
+        else element.pause();
+      }, pausedBy === "the lock screen");
+      await page.waitForTimeout(500);
+      await audio.evaluate((element: HTMLAudioElement) => {
+        (window as unknown as { holdCanPlay: boolean }).holdCanPlay = false;
+        element.dispatchEvent(new Event("canplay"));
+      });
+      await expect(play).toHaveAttribute("aria-label", "Play");
+      await page.waitForTimeout(1_500);
+      expect(await audio.evaluate((element: HTMLAudioElement) => element.paused)).toBe(true);
+      expect(await playbackPosition(page)).toBeGreaterThan(position - 1);
+      expect(await playbackPosition(page)).toBeLessThan(position + 10);
+    } finally {
+      await server.cut();
+    }
+  });
+}

@@ -388,11 +388,19 @@ export async function waitForAudioState(
  * before it knows the length, and a seek at that moment lands at 0:00. A bare
  * audio element does the same, mostly when it reloads through a service worker
  * after a failed load. WebKit on macOS and Safari on iOS did not in any load
- * measured. So hold those events back until the length is known.
+ * measured. So hold those events back until the length is known, and until then
+ * report the audio as not loaded: the player seeks at once when it is.
  */
 export async function waitForAudioLength(context: BrowserContext): Promise<void> {
   await context.addInitScript(() => {
     const held = new WeakMap<EventTarget, string[]>();
+    const readyState = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "readyState")!;
+    Object.defineProperty(HTMLMediaElement.prototype, "readyState", {
+      ...readyState,
+      get(this: HTMLMediaElement) {
+        return this.duration === Infinity ? 0 : readyState.get!.call(this);
+      },
+    });
     for (const type of ["loadedmetadata", "canplay"]) {
       window.addEventListener(
         type,
