@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocale, useTranslations } from "next-intl";
-import { ClipboardCheck, Hourglass, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ChevronRight, ClipboardCheck, Hourglass, TriangleAlert, type LucideIcon } from "lucide-react";
 import { SessionOrdinalBadge } from "@/components/catalog/session-ordinal-badge";
 import { formatWhen, SEGMENTS } from "@/components/correction/correction-overview";
 import {
@@ -289,15 +289,18 @@ function WaitingLink({
 }) {
   return (
     <li>
-      <Link href={href} className="flex min-h-11 flex-col justify-center py-2 hover:underline">
-        <span className="flex flex-wrap items-center gap-2">
-          {title}
-          <SessionOrdinalBadge
-            sessionOrdinal={item.recording.sessionOrdinal ?? undefined}
-            sessionCount={item.recording.sessionCount ?? undefined}
-          />
+      <Link href={href} className="flex min-h-11 items-center gap-3 py-2 hover:bg-accent">
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-2">
+            {title}
+            <SessionOrdinalBadge
+              sessionOrdinal={item.recording.sessionOrdinal ?? undefined}
+              sessionCount={item.recording.sessionCount ?? undefined}
+            />
+          </span>
+          <span className="block text-sm text-muted-foreground">{detail}</span>
         </span>
-        <span className="text-sm text-muted-foreground">{detail}</span>
+        <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
       </Link>
     </li>
   );
@@ -417,8 +420,8 @@ const TABLE = "block w-full sm:table sm:table-fixed";
 const BODY = "block sm:table-row-group";
 const ROW =
   "grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 border-t py-3 first:border-t-0 first:pt-0 last:pb-0 sm:table-row sm:first:border-t";
-const HEAD = "pb-2 pr-3 text-left text-sm font-medium text-muted-foreground last:pr-0";
-const CELL = "sm:py-3 sm:pr-3 sm:last:pr-0";
+const HEAD = "pb-2 pr-6 text-left text-sm font-medium text-muted-foreground last:pr-0";
+const CELL = "sm:py-3 sm:pr-6 sm:last:pr-0";
 
 function Events({ groups }: { groups: Array<{ group: RecordingGroup; names: string }> }) {
   const t = useTranslations("checkProgress");
