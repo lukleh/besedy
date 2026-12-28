@@ -168,7 +168,7 @@ function TodoList({ catalogId, todo }: { catalogId: string; todo: Todo[] }) {
             icon={AlertTriangle}
             title={t("appErrors", { count: item.people })}
             detail={`${item.message} · ${when(item.at)}`}
-            action={link("/admin/operations?tab=errors", t("openErrors"))}
+            action={link("/admin/client-errors", t("openErrors"))}
           />
         );
     }
