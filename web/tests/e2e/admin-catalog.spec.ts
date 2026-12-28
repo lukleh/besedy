@@ -59,6 +59,17 @@ test.describe("Catalog page", () => {
     expect(refused.status()).toBe(400);
   });
 
+  test("every page can be reached from the menu on a phone held sideways", async ({ page }) => {
+    await page.setViewportSize({ width: 667, height: 320 });
+    await loginAs(page, "admin");
+    await page.goto("/admin/catalog");
+    await page.getByRole("button", { name: "Open menu" }).click();
+    const last = page.getByRole("navigation", { name: "Admin" }).getByRole("link").last();
+    const href = await last.getAttribute("href");
+    await last.click();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+  });
+
   test("the lists switch without leaving the page", async ({ page }) => {
     await loginAs(page, "curator");
     await page.goto("/admin/lookups");
