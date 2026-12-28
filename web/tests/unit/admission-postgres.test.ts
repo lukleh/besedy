@@ -471,6 +471,34 @@ describe.skipIf(!process.env.BESEDY_INVITATION_TEST_DATABASE_URL)(
       },
     );
 
+    test("an address is invited again only after its account was deleted", async () => {
+      const user = await seed();
+      const email = user.email!;
+      await claims.consumePortalAdmissionForUser(user);
+      const grant = { ...invitation(email), role: "listener" as const, extraPermissions: [] };
+      const inviteAgain = () =>
+        db.$transaction((tx) => lifecycle.syncPendingAdmissionState(grant, {}, tx));
+
+      await expect(inviteAgain()).rejects.toBeInstanceOf(
+        lifecycle.PendingAdmissionUnavailableError,
+      );
+      expect(
+        await db.portalAdmission.findUnique({ where: { email } }),
+      ).toMatchObject({ status: "CLAIMED", claimedById: user.id });
+
+      await db.user.delete({ where: { id: user.id } });
+      await inviteAgain();
+      expect(
+        await db.portalAdmission.findUnique({ where: { email } }),
+      ).toMatchObject({ status: "PENDING", claimedById: null, claimedAt: null });
+
+      const returned = await createSignupUser(email);
+      await userCreateHooks.after(returned);
+      expect(
+        await db.catalogAccess.findMany({ where: { userId: returned.id } }),
+      ).toMatchObject([{ role: "listener", extraPermissions: [], status: "ACTIVE" }]);
+    });
+
     test.each(["REVOKED", "CONSUMED"] as const)(
       "retired roleless invitations with a %s grant stay read-only and revocable",
       async (status) => {

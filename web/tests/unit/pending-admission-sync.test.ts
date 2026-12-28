@@ -22,6 +22,11 @@ const input = {
   createdAt: new Date("2026-03-10T10:00:00Z"),
   notes: "invite",
 };
+/** A claim may be reopened only when deleting its account has cleared the owner. */
+const REOPENABLE = [
+  { status: { in: ["PENDING", "REVOKED"] } },
+  { status: "CLAIMED", claimedById: null },
+];
 function database(
   status: "PENDING" | "CLAIMED" | "REVOKED" | null = "PENDING",
   revocationReason: string | null = null
@@ -119,18 +124,22 @@ describe("single bound invitation lifecycle", () => {
     const update = db.portalAdmission.updateMany.mock.calls[0][0];
     expect(update.data).toEqual({
       status: "PENDING",
+      claimedById: null,
+      claimedAt: null,
       revocationReason: null,
       revokedById: null,
       revokedAt: null,
       notes: "invite",
     });
-    expect(update.where).toMatchObject({
+    expect(update.where).toEqual({
       email: "johndoe@gmail.com",
-      status: { in: ["PENDING", "REVOKED"] },
-      OR: [
-        { revocationReason: null },
-        { revocationReason: { not: "ADMIN_DENIED" } },
-      ],
+      OR: REOPENABLE,
+      AND: {
+        OR: [
+          { revocationReason: null },
+          { revocationReason: { not: "ADMIN_DENIED" } },
+        ],
+      },
     });
   });
   it("blocks non-admin reopening of ADMIN_DENIED including concurrent denial", async () => {
@@ -233,7 +242,7 @@ describe("single bound invitation lifecycle", () => {
       )
     ).rejects.toBeInstanceOf(PendingAdmissionUnavailableError);
   });
-  it("allows an authorized administrator to reopen denied access, but never CLAIMED access", async () => {
+  it("allows an authorized administrator to reopen denied access, but never an account's own claim", async () => {
     const db = database("REVOKED", "ADMIN_DENIED");
     await syncPendingAdmissionState(
       input,
@@ -243,7 +252,7 @@ describe("single bound invitation lifecycle", () => {
     expect(db.pendingCatalogGrant.upsert).toHaveBeenCalledOnce();
     expect(db.portalAdmission.updateMany.mock.calls[0][0].where).toEqual({
       email: "johndoe@gmail.com",
-      status: { in: ["PENDING", "REVOKED"] },
+      OR: REOPENABLE,
     });
     db.portalAdmission.updateMany.mockResolvedValue({ count: 0 });
     await expect(

@@ -84,21 +84,32 @@ export async function syncPendingAdmissionState(
     const updated = await db.portalAdmission.updateMany({
       where: {
         email,
-        status: options.requirePending
-          ? "PENDING"
-          : { in: ["PENDING", "REVOKED"] },
+        ...(options.requirePending
+          ? { status: "PENDING" as const }
+          : {
+              OR: [
+                { status: { in: ["PENDING" as const, "REVOKED" as const] } },
+                // Deleting an account clears claimedById, so nobody holds this
+                // claim any more and the address may be invited again.
+                { status: "CLAIMED" as const, claimedById: null },
+              ],
+            }),
         ...(!options.allowAdminDeniedReopen
           ? {
-              OR: [
-                { revocationReason: null },
-                { revocationReason: { not: "ADMIN_DENIED" as const } },
-              ],
+              AND: {
+                OR: [
+                  { revocationReason: null },
+                  { revocationReason: { not: "ADMIN_DENIED" as const } },
+                ],
+              },
             }
           : {}),
       },
       // Preserve original admission identity, source and attribution.
       data: {
         status: "PENDING",
+        claimedById: null,
+        claimedAt: null,
         revocationReason: null,
         revokedById: null,
         revokedAt: null,

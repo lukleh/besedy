@@ -25,17 +25,25 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { useSession } from "@/contexts/session-context";
 import { fetchJson } from "@/lib/api/fetch-json";
 import { formatRelativeTime } from "@/lib/date-format";
 import type { GrantableExtraPermission } from "@/lib/policy/catalog-permissions";
+import { AccountPart } from "./account-part";
 import { DialogActions } from "./dialog-actions";
-import { usePeopleChange, type PeoplePermissions, type Person } from "./people-data";
+import {
+  isSystemAdmin,
+  useIsChangingPeople,
+  usePeopleChange,
+  type PeoplePermissions,
+  type Person,
+  type Viewer,
+} from "./people-data";
 import { RolePicker } from "./role-picker";
 import { WelcomeMessage } from "./welcome-message";
 
 interface PersonDialogProps {
   catalogId: string;
+  viewer: Viewer;
   person: Person | null;
   open: boolean;
   permissions: PeoplePermissions;
@@ -67,6 +75,7 @@ export function PersonDialog({
 
 function PersonDetail({
   catalogId,
+  viewer,
   person,
   permissions,
   onClose,
@@ -76,7 +85,6 @@ function PersonDetail({
   const tRoles = useTranslations("catalogSettings.catalogRoles");
   const tExtras = useTranslations("catalogSettings.extraPermissions");
   const locale = useLocale();
-  const { session } = useSession();
 
   const [role, setRole] = useState(person.role);
   const [extras, setExtras] = useState(person.extraPermissions);
@@ -85,6 +93,8 @@ function PersonDetail({
   const [confirmingRemoval, setConfirmingRemoval] = useState(false);
 
   const isRemoved = person.state === "removed";
+  // Somebody without access starts with no role, so none is given by accident.
+  const isNew = person.state === "none";
   const displayName = person.name ?? person.email ?? t("noName");
   const nameChanged = name.trim() !== (person.name ?? "");
   const isChanged =
@@ -110,13 +120,21 @@ function PersonDetail({
           body: JSON.stringify({ role, extraPermissions, notes: note.trim() || null }),
         });
       }
+      if (role === null) {
+        // Only the name can have changed.
+        return fetchJson(`/api/admin/users/${person.userId}`, {
+          method: "PATCH",
+          headers,
+          body: JSON.stringify({ name: name.trim() }),
+        });
+      }
       const grant = {
         role,
         extraPermissions,
         notes: note.trim(),
         userName: nameChanged ? name.trim() : undefined,
       };
-      return isRemoved
+      return isRemoved || isNew
         ? fetchJson(accessPath, {
             method: "POST",
             headers,
@@ -128,7 +146,10 @@ function PersonDetail({
             body: JSON.stringify(grant),
           });
     },
-    onSuccess: () => onDone(t(isRemoved ? "restored" : "saved", { name: name.trim() || displayName })),
+    onSuccess: () => {
+      const done = isRemoved ? "restored" : isNew && role !== null ? "given" : "saved";
+      onDone(t(done, { name: name.trim() || displayName }));
+    },
   });
 
   const remove = usePeopleChange(catalogId, {
@@ -139,16 +160,18 @@ function PersonDetail({
     onSuccess: () => onDone(t("removed", { name: displayName })),
   });
 
-  const isBusy = save.isPending || remove.isPending;
+  const isBusy = useIsChangingPeople(catalogId);
 
-  const facts = (
+  const facts = (person.addedAt || person.isBlocked) && (
     <div className="space-y-1 text-sm text-muted-foreground">
-      <p>
-        {t("addedWhen", {
-          when: formatRelativeTime(person.addedAt, locale),
-          by: person.addedBy ?? "none",
-        })}
-      </p>
+      {person.addedAt && (
+        <p>
+          {t("addedWhen", {
+            when: formatRelativeTime(person.addedAt, locale),
+            by: person.addedBy ?? "none",
+          })}
+        </p>
+      )}
       {isRemoved && person.removedAt && (
         <p>
           {t("removedWhen", {
@@ -159,6 +182,16 @@ function PersonDetail({
       )}
       {person.isBlocked && <p>{t("state.blocked")}</p>}
     </div>
+  );
+
+  const accountPart = person.account && (
+    <AccountPart
+      catalogId={catalogId}
+      person={person}
+      account={person.account}
+      viewer={viewer}
+      onDone={onDone}
+    />
   );
 
   const removeButton = person.canRevoke && !isRemoved && (
@@ -184,7 +217,11 @@ function PersonDetail({
       <DialogHeader>
         <DialogTitle className="pr-6 [overflow-wrap:anywhere]">{displayName}</DialogTitle>
         <DialogDescription className="[overflow-wrap:anywhere]">
-          {person.name ? person.email : t(`stateOf.${person.state}`)}
+          {person.name
+            ? person.email
+            : isSystemAdmin(person)
+              ? t("systemAdmin")
+              : t(`stateOf.${person.state}`)}
         </DialogDescription>
       </DialogHeader>
 
@@ -202,7 +239,7 @@ function PersonDetail({
 
             <RolePicker roles={permissions.manageableRoles} value={role} onChange={setRole} />
 
-            {permissions.canManageExtras && (
+            {permissions.canManageExtras && role !== null && (
               <fieldset>
                 <legend className="mb-2 text-sm font-medium">{t("extras")}</legend>
                 <div className="divide-y rounded-md border">
@@ -245,23 +282,27 @@ function PersonDetail({
               </div>
             )}
 
-            <div className="space-y-2">
-              <Label htmlFor="person-note">{t("note")}</Label>
-              <Textarea
-                id="person-note"
-                rows={2}
-                maxLength={500}
-                placeholder={t("notePlaceholder")}
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-              />
-            </div>
+            {role !== null && (
+              <div className="space-y-2">
+                <Label htmlFor="person-note">{t("note")}</Label>
+                <Textarea
+                  id="person-note"
+                  rows={2}
+                  maxLength={500}
+                  placeholder={t("notePlaceholder")}
+                  value={note}
+                  onChange={(event) => setNote(event.target.value)}
+                />
+              </div>
+            )}
+
+            {accountPart}
 
             <DialogActions error={failure}>
               {removeButton}
               <Button type="submit" disabled={isBusy || (!isRemoved && !isChanged)}>
                 {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-                {isRemoved ? t("restore") : t("save")}
+                {isRemoved ? t("restore") : isNew && role !== null ? t("give") : t("save")}
               </Button>
             </DialogActions>
           </fieldset>
@@ -270,11 +311,13 @@ function PersonDetail({
         <>
           {facts}
           <dl className="space-y-3 text-sm">
-            <div>
-              <dt className="text-muted-foreground">{t("role")}</dt>
-              <dd className="font-medium">{tRoles(person.role)}</dd>
-              <dd>{tRoles(`${person.role}Desc`)}</dd>
-            </div>
+            {person.role && (
+              <div>
+                <dt className="text-muted-foreground">{t("role")}</dt>
+                <dd className="font-medium">{tRoles(person.role)}</dd>
+                <dd>{tRoles(`${person.role}Desc`)}</dd>
+              </div>
+            )}
             {person.extraPermissions.length > 0 && (
               <div>
                 <dt className="text-muted-foreground">{t("extras")}</dt>
@@ -291,10 +334,11 @@ function PersonDetail({
             )}
           </dl>
           <p className="rounded-md bg-muted p-3 text-sm">
-            {person.userId !== null && person.userId === session?.user?.id
+            {person.userId === viewer.userId
               ? t("readOnly.self")
               : t("readOnly.adminOnly")}
           </p>
+          {accountPart}
           <DialogActions error={failure}>
             {removeButton}
             <Button type="button" variant="outline" disabled={isBusy} onClick={onClose}>

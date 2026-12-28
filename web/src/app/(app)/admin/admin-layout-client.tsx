@@ -20,7 +20,6 @@ import {
   Bot,
   Upload,
   ClipboardCheck,
-  UserCog,
   type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -40,7 +39,6 @@ interface VersionInfo {
 const PAGE_ICONS: Record<SpravaPageId, LucideIcon> = {
   overview: LayoutDashboard,
   people: Users,
-  users: UserCog,
   ingest: Upload,
   corrections: ClipboardCheck,
   lookups: MapPin,

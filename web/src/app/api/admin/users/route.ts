@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/db";
-import { UserStatus } from "@/generated/prisma/client";
 import { AuditAction } from "@/generated/prisma/enums";
 import { UserListQuerySchema } from "@/lib/validation/schemas";
 import { validateSearchParams, handlePrismaError } from "@/lib/api";
@@ -15,13 +14,13 @@ interface UserActivityRow {
 }
 
 /**
- * Last played (shown as "Last Audio Access") is the later of the latest
+ * Last played (shown as "Last opened a recording") is the later of the latest
  * playback progress save and the latest audited audio stream or download.
  * The player saves progress every few seconds while a recording plays, and
  * offline listening saves when it syncs, but progress rows only exist since
  * they were introduced. The audit entries also cover the player's metadata
- * preload when a recording page opens and downloads, so the column means
- * the last audio access, not a confirmed play. Last activity also counts
+ * preload when a recording page opens and downloads, so it means the last
+ * audio access, not a confirmed play. Last activity also counts
  * audited actions (user_id is always the actor), MCP tool calls, and the
  * last sign-in. GREATEST ignores NULLs.
  */
@@ -64,8 +63,8 @@ async function getUserActivity(userIds: string[]) {
 }
 
 /**
- * GET /api/admin/users - List real portal users
- * Query params: ?status=PENDING|ACTIVE|BLOCKED&search=email&include=activity
+ * GET /api/admin/users - Everybody with an account, for system administrators
+ * Query params: ?include=activity
  */
 export async function GET(request: NextRequest) {
   try {
@@ -76,86 +75,29 @@ export async function GET(request: NextRequest) {
       UserListQuerySchema
     );
     if (!queryResult.success) return queryResult.response;
-    const { status, search, include } = queryResult.data;
-
-    const where: {
-      status?: UserStatus;
-      OR?: Array<{
-        email?: { contains: string; mode: "insensitive" };
-        name?: { contains: string; mode: "insensitive" };
-      }>;
-    } = {};
-
-    if (status) {
-      where.status = status;
-    }
-
-    if (search) {
-      where.OR = [
-        { email: { contains: search, mode: "insensitive" } },
-        { name: { contains: search, mode: "insensitive" } },
-      ];
-    }
 
     const users = await prisma.user.findMany({
-      where,
       select: {
         id: true,
         name: true,
         email: true,
-        image: true,
         status: true,
         isSuperadmin: true,
         isAdmin: true,
-        lastLoginAt: true,
         createdAt: true,
-        activatedAt: true,
-        catalogAccess: {
-          where: {
-            status: "ACTIVE",
-          },
-          select: {
-            role: true,
-            catalog: {
-              select: { id: true, label: true },
-            },
-          },
-        },
       },
       orderBy: { createdAt: "desc" },
     });
-    const activity =
-      include === "activity"
-        ? await getUserActivity(users.map((user) => user.id))
-        : null;
+    if (queryResult.data.include !== "activity") return NextResponse.json(users);
 
-    // Roles are deliberately not ordered. Return the distinct roles rather
-    // than inventing a misleading "highest" one.
-    const usersWithCatalogInfo = users.map((user) => {
-      const catalogNames: string[] = [];
-      const catalogRoles = new Set<string>();
-
-      for (const access of user.catalogAccess) {
-        catalogRoles.add(access.role);
-        catalogNames.push(access.catalog.label || access.catalog.id);
-      }
-
-      // Return user without the full catalogAccess array
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { catalogAccess: _omitted, ...userWithoutAccess } = user;
-      return {
-        ...userWithoutAccess,
-        type: "user" as const,
-        ...(activity && {
-          lastPlayedAt: activity.get(user.id)?.last_played_at ?? null,
-          lastActivityAt: activity.get(user.id)?.last_activity_at ?? null,
-        }),
-        catalogRoles: Array.from(catalogRoles),
-        catalogNames,
-      };
-    });
-
-    return NextResponse.json(usersWithCatalogInfo);
+    const activity = await getUserActivity(users.map((user) => user.id));
+    return NextResponse.json(
+      users.map((user) => ({
+        ...user,
+        lastPlayedAt: activity.get(user.id)?.last_played_at ?? null,
+        lastActivityAt: activity.get(user.id)?.last_activity_at ?? null,
+      }))
+    );
   } catch (error) {
     return handlePrismaError(error, "users", "fetch");
   }

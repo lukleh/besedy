@@ -1,11 +1,18 @@
 /**
- * The people page inside the administration, for people who are not
- * administrators: how they get there and what stays closed to them.
+ * The people page inside the administration: how a host gets there and what
+ * stays closed to them, and what a system administrator does with accounts.
  */
-import { loginAs, signInWithMockOAuth, ROLE_EMAILS } from "./helpers/auth";
+import {
+  getUserIdByEmail,
+  loginAs,
+  purgeInvitedUser,
+  signInWithMockOAuth,
+  ROLE_EMAILS,
+} from "./helpers/auth";
 import { expect, test } from "./helpers/base-test";
 import { URLS } from "./helpers/fixtures";
 import { waitForPageReady } from "./helpers/navigation";
+import { addPerson, findPerson } from "./helpers/people";
 
 test.describe("People page for a host", () => {
   test("a host gets there from any page and sees no other administration", async ({ page }) => {
@@ -23,7 +30,7 @@ test.describe("People page for a host", () => {
     }
     await expect(page).toHaveURL(/\/admin\/people/);
     await expect(page.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
-    await expect(page.locator('a[href="/admin"], a[href="/admin/users"]')).toHaveCount(0);
+    await expect(page.locator('a[href="/admin"], a[href="/admin/audit"]')).toHaveCount(0);
 
     await page.getByTestId("header-back").click();
     await expect(page).toHaveURL(new RegExp(URLS.catalog));
@@ -31,7 +38,7 @@ test.describe("People page for a host", () => {
 
   test("other pages and the old address lead a host to the people page", async ({ page }) => {
     await loginAs(page, "host");
-    for (const address of ["/admin", "/admin/users", "/admin/audit", "/admin/lookups", URLS.oldCatalogSettings]) {
+    for (const address of ["/admin", URLS.oldAdminUsers, "/admin/audit", "/admin/lookups", URLS.oldCatalogSettings]) {
       await page.goto(address);
       await expect(page).toHaveURL(/\/admin\/people$/);
     }
@@ -46,5 +53,71 @@ test.describe("People page for a host", () => {
     await signInWithMockOAuth(page, ROLE_EMAILS.host);
     await expect(page).toHaveURL(/\/admin\/people$/);
     await expect(page.getByTestId("people-list")).toBeVisible();
+  });
+});
+
+test("a host neither asks for accounts nor sees anybody without access", async ({ page }) => {
+  const asked: string[] = [];
+  page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+  await loginAs(page, "host");
+  await page.goto(URLS.people);
+  await page.getByRole("textbox", { name: "Search by name or email" }).fill(ROLE_EMAILS.noaccess);
+  await expect(page.getByText("Nobody here.")).toBeVisible();
+  expect(asked.filter((path) => path.startsWith("/api/admin"))).toEqual([]);
+});
+
+test.describe("Accounts in the people list", () => {
+  test("an administrator finds a person without access, also from the old address", async ({ page }) => {
+    await loginAs(page, "admin");
+    const id = await getUserIdByEmail(ROLE_EMAILS.noaccess);
+    for (const address of [URLS.oldAdminUsers, `${URLS.oldAdminUsers}/${id}`]) {
+      await page.goto(address);
+      await expect(page).toHaveURL(/\/admin\/people$/);
+    }
+    await expect(await findPerson(page, ROLE_EMAILS.noaccess)).toContainText("No access");
+  });
+
+  test("an administrator blocks, unblocks, deletes and adds a person again", async ({ page, browser }) => {
+    const email = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}-account@example.com`;
+    const personContext = await browser.newContext();
+    try {
+      await loginAs(page, "admin");
+      await page.goto(URLS.people);
+      await addPerson(page, email, /^Reader/);
+      const person = await personContext.newPage();
+      await person.goto(URLS.catalog);
+      await signInWithMockOAuth(person, email);
+      await expect(person).toHaveURL(URLS.catalog);
+
+      await page.reload();
+      const row = await findPerson(page, email);
+      const dialog = page.getByRole("dialog");
+      const question = page.getByRole("alertdialog");
+
+      await row.click();
+      await dialog.getByRole("button", { name: "Block account" }).click();
+      await question.getByRole("button", { name: "Block account" }).click();
+      await expect(row).toContainText("Account blocked");
+      expect((await person.request.get("/api/archive")).status()).toBe(401);
+
+      await row.click();
+      await dialog.getByRole("button", { name: "Unblock account" }).click();
+      await expect(row).not.toContainText("Account blocked");
+
+      await row.click();
+      await dialog.getByRole("button", { name: "Delete account" }).click();
+      await question.getByRole("button", { name: "Delete account" }).click();
+      await expect(page.getByText("Nobody here.")).toBeVisible();
+
+      // The address is free again, and the person can sign in with it.
+      await addPerson(page, email, /^Listener/);
+      await expect(row).toContainText("Not signed in yet");
+      await person.goto(URLS.catalog);
+      await signInWithMockOAuth(person, email);
+      await expect(person).toHaveURL(URLS.catalog);
+    } finally {
+      await personContext.close();
+      await purgeInvitedUser(email);
+    }
   });
 });

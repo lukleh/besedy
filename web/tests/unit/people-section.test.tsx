@@ -11,9 +11,6 @@ vi.mock("@/lib/api/fetch-json", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api/fetch-json")>()),
   fetchJson: vi.fn(),
 }));
-vi.mock("@/contexts/session-context", () => ({
-  useSession: () => ({ session: { user: { id: "me" } }, isPending: false }),
-}));
 
 const t = en.people;
 const roles = en.catalogSettings.catalogRoles;
@@ -55,19 +52,43 @@ const ADMIN = {
   canManageExtras: true,
 };
 
+const account = (id: string, overrides: Record<string, unknown> = {}) => ({
+  id,
+  name: `Name ${id}`,
+  email: `${id}@example.com`,
+  status: "ACTIVE",
+  isAdmin: false,
+  isSuperadmin: false,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  lastActivityAt: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+  lastPlayedAt: null,
+  ...overrides,
+});
+/** Who looks at the list, as the server page passes it on. */
+const VIEWER = { userId: "me", isAdmin: false, isSuperadmin: false };
+const SYSTEM_ADMIN = { ...VIEWER, isAdmin: true };
+const SUPERADMIN = { ...SYSTEM_ADMIN, isSuperadmin: true };
+const ACCOUNTS_URL = "/api/admin/users?include=activity";
+
 async function show(
   accessList: ReturnType<typeof grant>[],
-  viewer = HOST,
-  { pendingUsers = [] as (typeof waiting)[], locale = "en" as "en" | "cs" } = {}
+  permissions = HOST,
+  {
+    pendingUsers = [] as (typeof waiting)[],
+    locale = "en" as "en" | "cs",
+    viewer = VIEWER,
+    accounts = [] as ReturnType<typeof account>[],
+  } = {}
 ) {
   vi.mocked(fetchJson).mockImplementation(async (url, init) => {
     if (init?.method) return {};
-    return String(url).endsWith("/access") ? { accessList, ...viewer } : { pendingUsers };
+    if (url === ACCOUNTS_URL) return accounts;
+    return String(url).endsWith("/access") ? { accessList, ...permissions } : { pendingUsers };
   });
   render(
     <NextIntlClientProvider locale={locale} messages={{ cs, en }[locale]}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <PeopleSection catalogId="c1" />
+        <PeopleSection catalogId="c1" viewer={viewer} />
       </QueryClientProvider>
     </NextIntlClientProvider>
   );
@@ -129,7 +150,7 @@ describe("the list", () => {
     render(
       <NextIntlClientProvider locale="en" messages={en}>
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-          <PeopleSection catalogId="c1" />
+          <PeopleSection catalogId="c1" viewer={VIEWER} />
         </QueryClientProvider>
       </NextIntlClientProvider>
     );
@@ -471,5 +492,224 @@ describe("adding", () => {
       manageableRoles: [],
     });
     expect(screen.queryByRole("button", { name: t.add.open })).not.toBeInTheDocument();
+  });
+});
+
+describe("accounts", () => {
+  const people = [grant("a"), grant("boss", { canManage: false })];
+  const accounts = [
+    account("me", { isAdmin: true, isSuperadmin: true }),
+    account("a"),
+    account("boss", { isAdmin: true }),
+    account("stranger", { lastActivityAt: null }),
+    account("bad", { status: "BLOCKED" }),
+  ];
+  const row = (name: string) =>
+    within(screen.getByTestId("people-list")).getByRole("button", { name: new RegExp(`^Name ${name}`) });
+  const confirm = (name: string) =>
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name }));
+  const ask = t.account.ask;
+
+  it.each([
+    ["host", HOST],
+    ["catalog administrator", ADMIN],
+  ])("are not asked for and not shown to a %s", async (_role, permissions) => {
+    await show(people, permissions, { accounts });
+    expect(vi.mocked(fetchJson).mock.calls.map(([url]) => url)).toEqual([
+      "/api/catalogs/c1/access",
+      "/api/catalogs/c1/pending-catalog-grants",
+    ]);
+    const list = screen.getByTestId("people-list");
+    expect(within(list).getAllByRole("button")).toHaveLength(2);
+    expect(list).not.toHaveTextContent(/Last activity|Besedy administrator/);
+
+    fireEvent.click(row("a"));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent("Name a");
+    expect(dialog).not.toHaveTextContent(t.account.title);
+    for (const action of [ask.block.action, ask.makeAdmin.action, ask.delete.action]) {
+      expect(within(dialog).queryByRole("button", { name: action })).not.toBeInTheDocument();
+    }
+  });
+
+  it("show a system administrator everybody, with what sets them apart", async () => {
+    await show(people, ADMIN, { accounts, viewer: SYSTEM_ADMIN });
+    expect(row("a")).toHaveTextContent(/Last activity: 3 days ago.*Listener/);
+    expect(row("a")).not.toHaveTextContent(t.state.none);
+    expect(row("stranger")).toHaveTextContent(/Last activity: none yet.*No access/);
+    expect(row("bad")).toHaveTextContent(/No access.*Account blocked/);
+    // An administrator needs no role, so "No access" would be wrong.
+    expect(row("me")).toHaveTextContent(t.systemAdmin);
+    expect(row("me")).not.toHaveTextContent(t.state.none);
+    expect(row("boss")).toHaveTextContent(/Listener.*Besedy administrator/);
+  });
+
+  it("say so when they cannot be read, instead of leaving people out", async () => {
+    vi.mocked(fetchJson).mockImplementation(async (url) => {
+      if (url === ACCOUNTS_URL) throw new ApiError("down", 500);
+      return String(url).endsWith("/access")
+        ? { accessList: people, ...ADMIN }
+        : { pendingUsers: [] };
+    });
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <PeopleSection catalogId="c1" viewer={SYSTEM_ADMIN} />
+        </QueryClientProvider>
+      </NextIntlClientProvider>
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(t.loadError);
+  });
+
+  it("can be blocked after a question, and unblocked without one", async () => {
+    await show(people, ADMIN, { accounts, viewer: SYSTEM_ADMIN });
+    fireEvent.click(row("a"));
+    fireEvent.click(button(ask.block.action));
+    expect(sent()).toBeUndefined();
+    confirm(ask.block.action);
+    await waitFor(() =>
+      expect(sent()).toEqual({
+        url: "/api/admin/users/a",
+        method: "PATCH",
+        body: { status: "BLOCKED" },
+      })
+    );
+    expect(await screen.findByText("Name a: account blocked")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(button(t.add.open)).toHaveAttribute("aria-disabled", "false"));
+
+    vi.mocked(fetchJson).mockClear();
+    fireEvent.click(row("bad"));
+    fireEvent.click(button(t.account.unblock));
+    await waitFor(() =>
+      expect(sent()).toEqual({
+        url: "/api/admin/users/bad",
+        method: "PATCH",
+        body: { status: "ACTIVE" },
+      })
+    );
+  });
+
+  it("can be deleted after a question", async () => {
+    await show(people, ADMIN, { accounts, viewer: SYSTEM_ADMIN });
+    fireEvent.click(row("stranger"));
+    fireEvent.click(button(ask.delete.action));
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("cannot be undone");
+    expect(sent()).toBeUndefined();
+    confirm(ask.delete.action);
+    await waitFor(() =>
+      expect(sent()).toEqual({ url: "/api/admin/users/stranger", method: "DELETE" })
+    );
+    expect(await screen.findByText("Name stranger: account deleted")).toBeInTheDocument();
+  });
+
+  it.each([
+    [409, /events in the catalog.*block it instead/],
+    [500, t.saveFailed],
+  ])("explain why deleting failed with status %i, with blocking at hand", async (status, message) => {
+    await show(people, ADMIN, { accounts, viewer: SYSTEM_ADMIN });
+    fireEvent.click(row("a"));
+    vi.mocked(fetchJson).mockRejectedValueOnce(new ApiError("English detail", status));
+    fireEvent.click(button(ask.delete.action));
+    confirm(ask.delete.action);
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(button(ask.block.action)).toBeEnabled();
+  });
+
+  it("let only the superadmin change who is an administrator", async () => {
+    await show(people, ADMIN, { accounts, viewer: SYSTEM_ADMIN });
+    fireEvent.click(row("a"));
+    expect(button(ask.block.action)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: ask.makeAdmin.action })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["a", ask.makeAdmin.action, { method: "PUT", body: { isAdmin: true } }],
+    ["boss", ask.removeAdmin.action, { method: "DELETE", body: undefined }],
+  ])("let the superadmin change the administrator role of %s", async (id, action, request) => {
+    await show(people, ADMIN, { accounts, viewer: SUPERADMIN });
+    fireEvent.click(row(id));
+    fireEvent.click(button(action));
+    confirm(action);
+    await waitFor(() =>
+      expect(sent()).toEqual({ url: `/api/admin/users/${id}/admin-role`, ...request })
+    );
+  });
+
+  it("cannot be blocked or deleted when they are the viewer's own or the superadmin's", async () => {
+    const own = account("me", { isAdmin: true });
+    const superadmin = account("top", { isAdmin: true, isSuperadmin: true });
+    await show([grant("a")], ADMIN, { accounts: [own, superadmin], viewer: SYSTEM_ADMIN });
+    for (const id of ["me", "top"]) {
+      fireEvent.click(row(id));
+      expect(screen.getByRole("dialog")).toHaveTextContent(/Last activity/);
+      for (const action of [ask.block.action, ask.delete.action]) {
+        expect(screen.queryByRole("button", { name: action })).not.toBeInTheDocument();
+      }
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    }
+  });
+
+  it("without access get it only with a role chosen", async () => {
+    await show(people, ADMIN, { accounts, viewer: SYSTEM_ADMIN });
+    fireEvent.click(row("stranger"));
+    for (const radio of screen.getAllByRole("radio")) expect(radio).not.toBeChecked();
+    expect(button(t.save)).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("radio", { name: new RegExp(`^${roles.reader}`) }));
+    fireEvent.click(button(t.give));
+    await waitFor(() =>
+      expect(sent()).toEqual({
+        url: "/api/catalogs/c1/access",
+        method: "POST",
+        body: { userId: "stranger", role: "reader", extraPermissions: [], notes: "" },
+      })
+    );
+    expect(await screen.findByText("Name stranger: access given")).toBeInTheDocument();
+  });
+
+  it("without access can be renamed without giving it", async () => {
+    await show(people, ADMIN, { accounts, viewer: SYSTEM_ADMIN });
+    fireEvent.click(row("stranger"));
+    fireEvent.change(screen.getByLabelText(t.name), { target: { value: "New name" } });
+    fireEvent.click(button(t.save));
+    await waitFor(() =>
+      expect(sent()).toEqual({
+        url: "/api/admin/users/stranger",
+        method: "PATCH",
+        body: { name: "New name" },
+      })
+    );
+  });
+
+  it("without access are recognised when somebody adds their address", async () => {
+    await show(people, ADMIN, { accounts, viewer: SYSTEM_ADMIN });
+    fireEvent.click(button(t.add.open));
+    fireEvent.change(screen.getByLabelText(t.email), { target: { value: "stranger@example.com" } });
+    expect(screen.getByRole("dialog")).toHaveTextContent("Name stranger already has an account");
+    expect(button(t.add.submit)).toBeDisabled();
+  });
+
+  it("can be picked out by what sets them apart", async () => {
+    await show([...people, grant("gone", { status: "REVOKED" })], ADMIN, {
+      accounts: [...accounts, account("gone")],
+      viewer: SYSTEM_ADMIN,
+    });
+    const names = () =>
+      within(screen.getByTestId("people-list"))
+        .getAllByRole("button")
+        .map((item) => /Name (\w+?)(?=\1@)/.exec(item.textContent!)?.[1]);
+    const pick = (label: string) => {
+      const trigger = screen.getByRole("combobox", { name: new RegExp(`^${t.filter.label}`) });
+      fireEvent.keyDown(trigger, { key: "Enter" });
+      fireEvent.click(screen.getByRole("option", { name: label }));
+    };
+    expect(names()).toEqual(["a", "bad", "boss", "me", "stranger"]);
+    pick("Besedy administrators (2)");
+    expect(names()).toEqual(["boss", "me"]);
+    pick("No access (2)");
+    expect(names()).toEqual(["bad", "stranger"]);
+    pick("Blocked (1)");
+    expect(names()).toEqual(["bad"]);
   });
 });

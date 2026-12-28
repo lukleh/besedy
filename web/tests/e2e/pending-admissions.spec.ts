@@ -2,7 +2,7 @@
  * Pending admission system E2E tests.
  *
  * Tests the pending-admission flow for adding new users to the allowlist.
- * These tests focus on admission API and admin UI behavior.
+ * These tests focus on the admission API and on adding people in the people list.
  */
 
 import { test, expect } from "./helpers/base-test";
@@ -148,112 +148,6 @@ test.describe("Pending Admission Management", () => {
       });
 
       expect(response.status()).toBe(403);
-    });
-  });
-
-  test.describe("Admin UI", () => {
-    test("admin can view pending admissions page", async ({ page }) => {
-      await loginAs(page, "admin");
-      await page.goto(URLS.adminPendingAdmissions);
-      await waitForPageReady(page);
-
-      // Page title visible (pending admissions are managed on the Users page)
-      await expect(
-        page.getByRole("heading", { name: "Users", level: 1 })
-      ).toBeVisible({ timeout: 10000 });
-
-      // Table visible
-      await expect(page.locator("table")).toBeVisible({ timeout: 5000 });
-    });
-
-    test("admin can open add user dialog", async ({ page }) => {
-      await loginAs(page, "admin");
-      await page.goto(URLS.adminPendingAdmissions);
-      await waitForPageReady(page);
-
-      // Click add user button (use keyboard to bypass sticky header on mobile)
-      const addButton = page.getByRole("button", { name: /add user/i });
-      await expect(addButton).toBeVisible({ timeout: 10000 });
-      await addButton.focus();
-      await page.keyboard.press("Enter");
-
-      // Dialog opens
-      const dialog = page.locator('[role="dialog"]');
-      await expect(dialog).toBeVisible({ timeout: 5000 });
-
-      // Email input visible
-      const emailInput = dialog.locator('input[type="email"]');
-      await expect(emailInput).toBeVisible({ timeout: 5000 });
-    });
-
-    test("admin can create pending admission via UI", async ({ page }) => {
-      await loginAs(page, "admin");
-      await page.goto(URLS.adminPendingAdmissions);
-      await waitForPageReady(page);
-
-      // Open dialog (use keyboard to bypass sticky header on mobile)
-      const addButton = page.getByRole("button", { name: /add user/i });
-      await addButton.focus();
-      await page.keyboard.press("Enter");
-
-      // Scope the dialog locator to the specific Add User dialog by its
-      // accessible title. A raw `[role="dialog"]` match can collide with
-      // other Radix/Vaul overlays on mobile (toasts, drawers) that keep an
-      // element in the DOM after close.
-      const dialog = page.getByRole("dialog", { name: /add user/i });
-      await expect(dialog).toBeVisible({ timeout: 5000 });
-
-      // Fill email
-      const email = uniqueEmail("ui");
-      const emailInput = dialog.locator('input[type="email"]');
-      await emailInput.fill(email);
-
-      // Submit - use type="submit" to find the correct button
-      // (There might be multiple "Add User" buttons on the page)
-      const submitButton = dialog.locator('button[type="submit"]');
-      await expect(submitButton).toBeVisible({ timeout: 5000 });
-      await expect(submitButton).toBeEnabled({ timeout: 5000 });
-      await submitButton.click();
-
-      // Wait for dialog to close (indicates success)
-      await expect(dialog).toBeHidden({ timeout: 10000 });
-
-      const created = (await listPendingAdmissions(page.request)).find(
-        (admission) => admission.email === email
-      );
-      expect(created?.catalogId).toBe(TEST_CATALOG_ID);
-      expect(created?.role).toBe("listener");
-
-      // Refresh and verify pending admission appears in table
-      await page.reload();
-      await waitForPageReady(page);
-
-      // Filter by "Pending" status to see pending admissions
-      // (Default view shows users; pending admissions show under the Pending filter)
-      // On desktop ResponsiveSelect renders a role=combobox trigger; on mobile
-      // it renders a plain button that opens a drawer. Match either.
-      const statusFilter = page
-        .getByRole("combobox", { name: /filter by status/i })
-        .or(page.getByRole("button", { name: /filter by status/i }))
-        .filter({ visible: true })
-        .first();
-      await statusFilter.click();
-
-      // Wait for the Pending option to appear. Desktop uses role=listbox/
-      // option; mobile renders buttons inside a drawer. Accept either.
-      const pendingOption = page
-        .locator('[role="listbox"] [role="option"]', { hasText: /^Pending$/ })
-        .or(page.getByRole("button", { name: /^Pending$/ }))
-        .filter({ visible: true })
-        .first();
-      await expect(pendingOption).toBeVisible({ timeout: 5000 });
-      // On narrow viewports the drawer can render the Pending button below
-      // the fold; scroll it into view before clicking.
-      await pendingOption.scrollIntoViewIfNeeded();
-      await pendingOption.click({ force: true });
-
-      // Wait for table to update and verify pending admission appears
-      await expect(page.getByText(email)).toBeVisible({ timeout: 10000 });
     });
   });
 

@@ -2,7 +2,7 @@
 
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-import { AccessStatus, CatalogRole } from "@/generated/prisma/enums";
+import { AccessStatus, CatalogRole, UserStatus } from "@/generated/prisma/enums";
 import { fetchJson } from "@/lib/api/fetch-json";
 import {
   GRANTABLE_EXTRA_PERMISSIONS,
@@ -55,8 +55,31 @@ const pendingResponseSchema = z.object({
   ),
 });
 
+const accountsResponseSchema = z.array(
+  z.object({
+    id: z.string(),
+    name: z.string().nullable(),
+    email: z.string().nullable(),
+    status: z.nativeEnum(UserStatus),
+    isAdmin: z.boolean(),
+    isSuperadmin: z.boolean(),
+    createdAt: z.string(),
+    lastActivityAt: z.string().nullable(),
+    lastPlayedAt: z.string().nullable(),
+  })
+);
+
 type AccessResponse = z.infer<typeof accessResponseSchema>;
 type PendingResponse = z.infer<typeof pendingResponseSchema>;
+type Account = z.infer<typeof accountsResponseSchema>[number];
+
+/** Who is looking, as the server page found out. */
+export interface Viewer {
+  userId: string;
+  /** A system administrator, who also manages the accounts themselves. */
+  isAdmin: boolean;
+  isSuperadmin: boolean;
+}
 
 /** One person in the list, whether they already have an account or not. */
 export interface Person {
@@ -65,19 +88,30 @@ export interface Person {
   userId: string | null;
   /** The address of an added person who has no account yet. */
   pendingId: string | null;
-  state: "active" | "waiting" | "removed";
+  /** "none" is an account that was never given access to the catalog. */
+  state: "active" | "waiting" | "removed" | "none";
   isBlocked: boolean;
   name: string | null;
   email: string | null;
-  role: CatalogRole;
+  /** Null when the state is "none". */
+  role: CatalogRole | null;
   extraPermissions: string[];
   notes: string | null;
-  addedAt: string;
+  addedAt: string | null;
   addedBy: string | null;
   removedAt: string | null;
   removedBy: string | null;
   canManage: boolean;
   canRevoke: boolean;
+  /** Only system administrators get it, and only for people who have signed in. */
+  account: Pick<
+    Account,
+    "isAdmin" | "isSuperadmin" | "createdAt" | "lastActivityAt" | "lastPlayedAt"
+  > | null;
+}
+
+export function isSystemAdmin({ account }: Person) {
+  return account !== null && (account.isAdmin || account.isSuperadmin);
 }
 
 /** What the server lets the viewer do; the controls offer nothing else. */
@@ -89,7 +123,14 @@ export interface PeoplePermissions {
 
 const nameOf = (actor: z.infer<typeof actorSchema>) => actor?.name ?? actor?.email ?? null;
 
-function toPeople(access: AccessResponse, pending: PendingResponse): Person[] {
+function toPeople(
+  access: AccessResponse,
+  pending: PendingResponse,
+  accounts: Account[],
+  viewer: Viewer
+): Person[] {
+  const accountById = new Map(accounts.map((account) => [account.id, account]));
+  const withAccess = new Set(access.accessList.map((grant) => grant.userId));
   return [
     ...access.accessList.map((grant): Person => ({
       key: grant.userId,
@@ -113,6 +154,7 @@ function toPeople(access: AccessResponse, pending: PendingResponse): Person[] {
       removedBy: nameOf(grant.revokedBy),
       canManage: grant.canManage,
       canRevoke: grant.canRevoke,
+      account: accountById.get(grant.userId) ?? null,
     })),
     ...pending.pendingUsers.map((grant): Person => ({
       key: `pending:${grant.id}`,
@@ -131,36 +173,70 @@ function toPeople(access: AccessResponse, pending: PendingResponse): Person[] {
       removedBy: null,
       canManage: grant.canManage,
       canRevoke: grant.canManage,
+      account: null,
     })),
+    ...accounts
+      .filter((account) => !withAccess.has(account.id))
+      .map((account): Person => ({
+        key: account.id,
+        userId: account.id,
+        pendingId: null,
+        state: "none",
+        isBlocked: account.status === "BLOCKED",
+        name: account.name,
+        email: account.email,
+        role: null,
+        extraPermissions: [],
+        notes: null,
+        addedAt: null,
+        addedBy: null,
+        removedAt: null,
+        removedBy: null,
+        canManage: account.id !== viewer.userId,
+        canRevoke: false,
+        account,
+      })),
   ];
 }
 
 const peopleKey = (catalogId: string) => ["people", catalogId];
 
+/** Whether a change of somebody is on its way to the server. */
+export function useIsChangingPeople(catalogId: string) {
+  return useIsMutating({ mutationKey: peopleKey(catalogId) }) > 0;
+}
+
 /**
  * Everybody with access to the catalog, waiting for it, or cut off from it.
+ * System administrators also get everybody else with an account; for others
+ * nothing about accounts is even asked for, and the server would refuse it.
  *
  * `isCurrent` is false from the start of a change until the list has been read
  * again. Nobody may be opened for editing then: the form would start from the
  * old values, and saving it would undo the change. While `isChanging`, the panel
  * that sent the change stays open, because only it can say that it failed.
  */
-export function usePeople(catalogId: string) {
-  const isChanging = useIsMutating({ mutationKey: peopleKey(catalogId) }) > 0;
+export function usePeople(catalogId: string, viewer: Viewer) {
+  const isChanging = useIsChangingPeople(catalogId);
   const query = useQuery({
     queryKey: peopleKey(catalogId),
     queryFn: async (): Promise<{ people: Person[]; permissions: PeoplePermissions }> => {
-      const [access, pending] = await Promise.all([
+      const [access, pending, accounts] = await Promise.all([
         fetchJson<AccessResponse>(`/api/catalogs/${catalogId}/access`, {
           schema: accessResponseSchema,
         }),
         fetchJson<PendingResponse>(`/api/catalogs/${catalogId}/pending-catalog-grants`, {
           schema: pendingResponseSchema,
         }),
+        viewer.isAdmin
+          ? fetchJson<Account[]>("/api/admin/users?include=activity", {
+              schema: accountsResponseSchema,
+            })
+          : [],
       ]);
       const { manageableRoles, canManageExtras, grantableExtraPermissions } = access;
       return {
-        people: toPeople(access, pending),
+        people: toPeople(access, pending, accounts, viewer),
         permissions: { manageableRoles, canManageExtras, grantableExtraPermissions },
       };
     },
@@ -172,12 +248,18 @@ export function usePeople(catalogId: string) {
 }
 
 /**
- * Changes somebody's access. The list is read again even after a failure, which
+ * Changes somebody's access or account. The list is read again even after a failure, which
  * may have come after the change was made.
  */
-export function usePeopleChange(
+export function usePeopleChange<Change = void>(
   catalogId: string,
-  { change, onSuccess }: { change: () => Promise<unknown>; onSuccess?: () => void }
+  {
+    change,
+    onSuccess,
+  }: {
+    change: (change: Change) => Promise<unknown>;
+    onSuccess?: (result: unknown, change: Change) => void;
+  }
 ) {
   const queryClient = useQueryClient();
   return useMutation({

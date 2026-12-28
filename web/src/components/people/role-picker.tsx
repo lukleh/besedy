@@ -6,7 +6,7 @@ import type { CatalogRole } from "@/generated/prisma/enums";
 interface RolePickerProps {
   /** The roles the viewer may assign, as the server listed them. */
   roles: CatalogRole[];
-  value: CatalogRole;
+  value: CatalogRole | null;
   onChange: (role: CatalogRole) => void;
 }
 

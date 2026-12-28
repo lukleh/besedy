@@ -82,7 +82,6 @@ describe("administration pages", () => {
     await expect(requireSpravaPage("people")).resolves.toMatchObject({ userId: "u1" });
     await expect(requireSpravaPage("overview")).rejects.toThrow("NEXT_REDIRECT:/admin/people");
     await expect(requireSpravaPage("lookups")).rejects.toThrow("NEXT_REDIRECT:/admin/people");
-    await expect(requireSpravaPage("users")).rejects.toThrow("NEXT_REDIRECT:/admin/people");
   });
 
   it("keeps out everybody else", async () => {

@@ -597,13 +597,11 @@
     "nav": {
       "dashboard": "Přehled",
       "people": "Lidé",
-      "users": "Uživatelé",
       "ingest": "Nahrání záznamů",
       "corrections": "Kontrola přepisů",
       "lookups": "Místa, zvukaři, alba",
       "catalog": "Katalog",
       "transcriptExport": "Stažení přepisů",
-      "addUsers": "Přidat uživatele",
       "auditLog": "Auditní log",
       "mcpUsage": "Využití MCP",
       "clientErrors": "Chyby klienta",
@@ -898,236 +896,10 @@
         "same": "stejně"
       }
     },
-    "users": {
-      "title": "Uživatelé",
-      "description": "Správa uživatelských účtů a oprávnění",
-      "stats": {
-        "totalUsers": "Celkem uživatelů",
-        "active": "Aktivní",
-        "pending": "Čekající",
-        "blocked": "Zablokovaní"
-      },
-      "search": {
-        "placeholder": "Hledat podle jména nebo emailu...",
-        "clear": "Vymazat hledání",
-        "filterByStatus": "Filtrovat podle stavu",
-        "allStatuses": "Všechny stavy"
-      },
-      "table": {
-        "user": "Uživatel",
-        "status": "Stav",
-        "addedBy": "Přidal/a",
-        "role": "Role",
-        "access": "Přístup",
-        "catalogs": "Katalogy",
-        "lastActivity": "Poslední aktivita",
-        "lastPlayed": "Poslední přístup k audiu",
-        "added": "Přidáno",
-        "actions": "Akce"
-      },
-      "status": {
-        "pending": "Čekající",
-        "active": "Aktivní",
-        "blocked": "Zablokovaný"
-      },
-      "roles": {
-        "superadmin": "Superadmin",
-        "admin": "Admin"
-      },
-      "loading": "Načítání...",
-      "noUsersFound": "Žádní uživatelé nenalezeni",
-      "noPendingAdmissionsFound": "Žádná čekající přijetí",
-      "noName": "Bez jména",
-      "never": "Nikdy",
-      "pendingUser": "Čekající uživatel",
-      "addedAt": "Přidán {time}"
-    },
     "userDetail": {
-      "backToUsers": "Zpět na uživatele",
-      "returnToUsers": "Návrat k uživatelům",
-      "notFound": "Uživatel nenalezen",
       "memberSince": "Členem od:",
       "lastLogin": "Poslední přihlášení:",
-      "activated": "Aktivován:",
-      "addedBy": "Přidal/a:",
-      "catalogAccess": "Přístup ke katalogu",
-      "catalogAccessDesc": "Správa katalogů, ke kterým má uživatel přístup",
-      "noAccessYet": "Zatím nebyl udělen přístup k žádnému katalogu.",
-      "addCatalogAccess": "Přidat přístup ke katalogu",
-      "selectCatalog": "Vybrat katalog",
-      "enterName": "Zadejte jméno",
-      "role": "Role"
-    },
-    "actions": {
-      "viewDetails": "Zobrazit podrobnosti",
-      "activate": "Aktivovat",
-      "block": "Zablokovat",
-      "blockUser": "Zablokovat uživatele",
-      "deleteUser": "Smazat uživatele",
-      "deleting": "Mazání...",
-      "manageCatalogAccess": "Spravovat přístup ke katalogu",
-      "manageAdminRole": "Spravovat administrátorskou roli",
-      "removeAdmin": "Odebrat admina",
-      "makeAdmin": "Udělat adminem",
-      "savingChanges": "Ukládání...",
-      "saveChanges": "Uložit změny",
-      "removeAccess": "Odebrat přístup",
-      "editPendingAccess": "Upravit čekající přístup",
-      "revokePendingAccess": "Zrušit čekající přístup",
-      "revoking": "Rušení..."
-    },
-    "dialogs": {
-      "blockUser": {
-        "title": "Zablokovat uživatele",
-        "description": "Opravdu chcete zablokovat uživatele {name}? Nebude mít přístup k aplikaci, dokud nebude odblokován administrátorem."
-      },
-      "deleteUser": {
-        "title": "Trvale smazat uživatele",
-        "description": "Opravdu chcete trvale smazat uživatele {name}? Tuto akci nelze vrátit zpět. Budou odstraněny všechny jeho relace a přístupy ke katalogům."
-      },
-      "adminRole": {
-        "title": "Spravovat administrátorskou roli",
-        "description": "Nastavit administrátorský status pro {name}",
-        "isAdminLabel": "Administrátorský přístup",
-        "grantRole": "Udělit administrátorskou roli",
-        "grantDesc": "Administrátoři mohou spravovat uživatele, čekající přístupy a přístup ke katalogům",
-        "removeTitle": "Odebrat administrátorskou roli",
-        "grantTitle": "Udělit administrátorskou roli",
-        "removeConfirm": "Odebrat administrátorská oprávnění uživateli {name}? Nebude již moci spravovat uživatele ani katalogy.",
-        "grantConfirm": "Udělit administrátorská oprávnění uživateli {name}? Bude moci spravovat uživatele, čekající přístupy a přístup ke katalogům."
-      },
-      "catalogAccess": {
-        "title": "Spravovat přístup ke katalogu",
-        "description": "Nastavit přístup ke katalogu pro {name}",
-        "currentAccess": "Aktuální přístup",
-        "noAccessYet": "Zatím nebyl udělen přístup k žádnému katalogu.",
-        "addAccess": "Přidat přístup ke katalogu",
-        "selectCatalog": "Vybrat katalog",
-        "role": "Role"
-      },
-      "editPendingAdmission": {
-        "title": "Upravit čekající přijetí",
-        "description": "Aktualizovat čekající přijetí pro {email}",
-        "role": "Role",
-        "notes": "Poznámky",
-        "notesPlaceholder": "Volitelné poznámky k čekajícímu přijetí...",
-        "multiGrantNotice": "Tento email už má čekající granty ve více katalozích. Zde můžete upravit společné poznámky k přijetí, ale změny konkrétních grantů patří do nastavení katalogu.",
-        "multiGrantCatalogs": "Čekající granty ke katalogům"
-      },
-      "revokePendingAdmission": {
-        "title": "Zrušit čekající přijetí",
-        "description": "Opravdu chcete zrušit čekající přijetí pro {email}? Nebude se moci přihlásit, dokud nebude znovu přijat."
-      }
-    },
-    "pendingAdmissions": {
-      "title": "Přidat uživatele",
-      "description": "Přidejte uživatele na seznam povolených. Po přidání se mohou přihlásit.",
-      "addUser": "Přidat uživatele",
-      "stats": {
-        "pendingUsers": "Čekající uživatelé",
-        "waitingForLogin": "Čekají na první přihlášení",
-        "howItWorks": "Jak to funguje",
-        "howItWorksDesc": "Uživatelé, které zde přidáte, se mohou přihlásit pomocí Google OAuth. Jejich účet se aktivuje při prvním přihlášení."
-      },
-      "table": {
-        "email": "Email",
-        "status": "Stav",
-        "catalogs": "Katalogy",
-        "added": "Přidáno",
-        "catalogCount": "{count} katalog",
-        "catalogCountPlural": "{count} katalogů",
-        "none": "Žádný"
-      },
-      "noPending": "Žádní čekající uživatelé. Přidejte někoho.",
-      "dialog": {
-        "title": "Přidat uživatele",
-        "description": "Přidat nového uživatele do systému. Může se přihlásit s touto emailovou adresou pomocí Google OAuth.",
-        "emailLabel": "Emailová adresa",
-        "emailPlaceholder": "uzivatel@example.com",
-        "assignAccess": "Přiřadit přístup k obsahu",
-        "catalog": "Katalog",
-        "selectCatalog": "Vyberte katalog",
-        "role": "Role",
-        "selectRole": "Vybrat roli"
-      },
-      "toast": {
-        "userAdded": "Uživatel přidán",
-        "userAddedWithAccess": "{email} byl přidán s přístupem {level} ke katalogu {catalog}."
-      }
-    },
-    "toasts": {
-      "userUpdated": "Uživatel aktualizován",
-      "userUpdatedDesc": "Stav uživatele byl úspěšně aktualizován.",
-      "userStatusUpdated": "Stav uživatele byl aktualizován.",
-      "userNameUpdated": "Jméno uživatele bylo aktualizováno.",
-      "adminRoleUpdated": "Administrátorská role aktualizována",
-      "adminRoleUpdatedDesc": "Administrátorská role byla úspěšně aktualizována.",
-      "adminRoleHasBeenUpdated": "Administrátorská role byla aktualizována.",
-      "accessGranted": "Přístup udělen",
-      "accessGrantedDesc": "Přístup ke katalogu byl úspěšně udělen.",
-      "accessHasBeenGranted": "Přístup ke katalogu byl udělen.",
-      "accessUpdated": "Přístup aktualizován",
-      "accessUpdatedDesc": "Úroveň přístupu byla úspěšně aktualizována.",
-      "accessHasBeenUpdated": "Úroveň přístupu byla aktualizována.",
-      "accessRemoved": "Přístup odebrán",
-      "accessRemovedDesc": "Přístup ke katalogu byl odebrán.",
-      "accessHasBeenRemoved": "Přístup ke katalogu byl odebrán.",
-      "userDeleted": "Uživatel smazán",
-      "userHasBeenDeleted": "Uživatel byl trvale smazán.",
-      "pendingAdmissionUpdated": "Čekající přijetí aktualizováno",
-      "pendingAdmissionHasBeenUpdated": "Čekající přijetí bylo aktualizováno.",
-      "pendingAdmissionRevoked": "Čekající přijetí zrušeno",
-      "pendingAdmissionHasBeenRevoked": "Čekající přijetí bylo zrušeno.",
-      "error": "Chyba"
-    },
-    "catalogRoles": {
-      "listener": "Posluchač",
-      "listenerDesc": "Poslech zveřejněného audia",
-      "reader": "Čtenář",
-      "readerDesc": "Poslech a čtení nebo vyhledávání v přepisech",
-      "corrector": "Kontrolor přepisů",
-      "correctorDesc": "Přístup čtenáře a kontrola přepisů podle nahrávky",
-      "host": "Hostitel",
-      "hostDesc": "Přístup čtenáře, kontrola přepisů a správa běžných oprávnění",
-      "curator": "Kurátor",
-      "curatorDesc": "Redakční správa, stahování a nezveřejněný obsah",
-      "catalog_admin": "Správce katalogu",
-      "catalog_adminDesc": "Všechna katalogová oprávnění a chráněné přístupy"
-    },
-    "invitations": {
-      "title": "Přidat uživatele",
-      "description": "Přidejte uživatele na seznam povolených. Po přidání se mohou přihlásit.",
-      "addUser": "Přidat uživatele",
-      "stats": {
-        "pendingUsers": "Čekající uživatelé",
-        "waitingForLogin": "Čekají na první přihlášení",
-        "howItWorks": "Jak to funguje",
-        "howItWorksDesc": "Uživatelé, které zde přidáte, se mohou přihlásit pomocí Google OAuth. Jejich účet se aktivuje při prvním přihlášení."
-      },
-      "table": {
-        "email": "Email",
-        "status": "Stav",
-        "catalogs": "Katalogy",
-        "added": "Přidáno",
-        "catalogCount": "{count} katalog",
-        "catalogCountPlural": "{count} katalogů",
-        "none": "Žádný"
-      },
-      "noPending": "Žádní čekající uživatelé. Přidejte někoho.",
-      "dialog": {
-        "title": "Přidat uživatele",
-        "description": "Přidat nového uživatele do systému. Může se přihlásit s touto emailovou adresou pomocí Google OAuth.",
-        "emailLabel": "Emailová adresa",
-        "emailPlaceholder": "uzivatel@example.com",
-        "assignAccess": "Volitelné: Přiřadit přístup ke katalogu",
-        "catalog": "Katalog",
-        "noCatalog": "Bez katalogu (přidat později)"
-      },
-      "toast": {
-        "userAdded": "Uživatel přidán",
-        "userAddedWithAccess": "{email} byl přidán s přístupem {level} ke katalogu {catalog}.",
-        "userAddedSimple": "{email} byl přidán a nyní se může přihlásit."
-      }
+      "catalogAccess": "Přístup ke katalogu"
     },
     "audit": {
       "title": "Auditní log",
@@ -1218,7 +990,7 @@
         "relatedCatalogAccess": "Související přístup ke katalogu",
         "entityNotFound": "Odkazovaný {type} již neexistuje",
         "entityError": "Nepodařilo se načíst související entitu",
-        "viewUser": "Zobrazit detail uživatele",
+        "viewUser": "Otevřít seznam lidí",
         "duration": "Délka",
         "fileSize": "Velikost souboru",
         "format": "Formát",
@@ -1896,6 +1668,9 @@
       "all": "Všichni ({count})",
       "role": "{role} ({count})",
       "waiting": "Čekají na první přihlášení ({count})",
+      "admins": "Správci Besed ({count})",
+      "none": "Bez přístupu ({count})",
+      "blocked": "Zablokovaní ({count})",
       "removed": "Přístup odebrán ({count})"
     },
     "noMatch": "Nikdo tu není.",
@@ -1903,15 +1678,18 @@
     "loadError": "Seznam lidí se nepodařilo načíst.",
     "retry": "Zkusit znovu",
     "state": {
+      "none": "Bez přístupu",
       "waiting": "Čeká na první přihlášení",
       "removed": "Přístup odebrán",
       "blocked": "Účet zablokován"
     },
     "stateOf": {
+      "none": "Účet bez přístupu do katalogu",
       "active": "Má přístup",
       "waiting": "Čeká na první přihlášení",
       "removed": "Přístup odebrán"
     },
+    "systemAdmin": "Správce Besed",
     "extrasCount": "{count} navíc",
     "noName": "Bez jména",
     "role": "Role",
@@ -1926,6 +1704,7 @@
     "save": "Uložit",
     "cancel": "Zrušit",
     "close": "Zavřít",
+    "give": "Přidělit přístup",
     "restore": "Vrátit přístup",
     "remove": "Odebrat přístup",
     "removeTitle": "Odebrat přístup?",
@@ -1933,12 +1712,52 @@
     "removeActiveByHost": "{name} se do katalogu už nedostane. Přístup může vrátit jen správce.",
     "removeWaiting": "{name} se už nebude moci přihlásit. Později můžete stejný e-mail přidat znovu.",
     "saved": "{name}: uloženo",
+    "given": "{name}: přístup přidělen",
     "restored": "{name}: přístup vrácen",
     "removed": "{name}: přístup odebrán",
     "saveFailed": "Nepodařilo se to uložit. Zkuste to znovu.",
     "readOnly": {
       "self": "Svůj vlastní přístup si nemůžete změnit.",
       "adminOnly": "Tento přístup může měnit jen správce."
+    },
+    "account": {
+      "title": "Účet",
+      "isAdmin": "Správce Besed má přístup ke všemu i bez role v katalogu.",
+      "isSuperadmin": "Hlavní správce Besed má přístup ke všemu. Tento účet nejde zablokovat ani smazat.",
+      "created": "Vznikl {when}.",
+      "lastActivity": "Poslední aktivita: {when, select, none {zatím žádná} other {{when}}}",
+      "lastPlayed": "Naposledy otevřená nahrávka: {when, select, none {zatím žádná} other {{when}}}",
+      "unblock": "Odblokovat účet",
+      "hasEvents": "Účet nejde smazat, protože jsou na něj navázané události, které pod ním v katalogu vznikly nebo se upravovaly. {blocked, select, yes {Zůstane zablokovaný, takže se jím nikdo nepřihlásí.} other {Můžete ho místo toho zablokovat, potom se jím nikdo nepřihlásí.}}",
+      "ask": {
+        "block": {
+          "title": "Zablokovat účet?",
+          "text": "{name} se hned odhlásí a znovu se přihlásí, až účet odblokujete. Role v katalogu zůstane uložená.",
+          "action": "Zablokovat účet"
+        },
+        "makeAdmin": {
+          "title": "Přidat mezi správce Besed?",
+          "text": "{name} uvidí celou správu a bude moci měnit přístupy, nahrávat záznamy a blokovat i mazat účty.",
+          "action": "Přidat mezi správce Besed"
+        },
+        "removeAdmin": {
+          "title": "Odebrat ze správců Besed?",
+          "text": "{name} přijde o celou správu Besed. {hasRole, select, yes {Zůstane jen přístup podle role v katalogu.} other {Do katalogu se {name} dostane, až tam od vás dostane roli.}}",
+          "action": "Odebrat ze správců Besed"
+        },
+        "delete": {
+          "title": "Smazat účet?",
+          "text": "Účet {name} se smaže natrvalo, i s přístupem, záložkami a místy, kde poslech skončil. Nejde to vrátit. Stejný e-mail půjde později přidat znovu. Pokud se sem člověk vracet nemá, účet raději zablokujte.",
+          "action": "Smazat účet"
+        }
+      },
+      "done": {
+        "block": "{name}: účet zablokován",
+        "unblock": "{name}: účet odblokován",
+        "makeAdmin": "{name}: přidáno mezi správce Besed",
+        "removeAdmin": "{name}: odebráno ze správců Besed",
+        "delete": "{name}: účet smazán"
+      }
     },
     "add": {
       "open": "Přidat člověka",
@@ -1951,12 +1770,13 @@
       "done": "{email} má přístup jako {role}.",
       "openKnown": "Otevřít",
       "known": {
+        "none": "{name} už v Besedách účet má, jen nemá roli v katalogu.",
         "active": "{name} už přístup má: {role}.",
         "waiting": "{name} už tu je a čeká na první přihlášení: {role}.",
         "removed": "{name} už tu je, ale přístup má odebraný."
       },
       "adminOnly": "Tohoto člověka může přidat jen správce.",
-      "conflict": "Tento e-mail už v Besedách je nebo byl. Požádejte správce, ať se na něj podívá."
+      "conflict": "S tímto e-mailem se právě něco změnilo. Zavřete okno a podívejte se, jestli už v seznamu není."
     },
     "welcome": {
       "noEmail": "Besedy žádný e-mail neposílají. Dejte prosím člověku vědět sami:",

@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
  */
 export function DialogActions({ error, children }: { error?: ReactNode; children: ReactNode }) {
   return (
-    <div className="sticky -bottom-6 -mx-6 -mb-6 flex flex-wrap justify-end gap-2 border-t bg-background px-6 py-4">
+    <div className="sticky -bottom-6 -mx-6 -mb-6 flex flex-wrap justify-end gap-2 border-t bg-background px-6 py-4 [&>button]:max-sm:h-11">
       {error && (
         <p role="alert" className="w-full text-sm text-destructive">
           {error}

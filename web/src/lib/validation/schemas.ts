@@ -292,9 +292,7 @@ export const UpdateAdminRoleSchema = z.object({
  * User list query params
  */
 export const UserListQuerySchema = z.object({
-  status: UserStatusSchema.optional(),
-  search: z.string().max(100).optional(),
-  /** Adds lastPlayedAt and lastActivityAt, which the users table shows. */
+  /** Adds lastPlayedAt and lastActivityAt, which the list of people shows. */
   include: z.literal("activity").optional(),
 });
 

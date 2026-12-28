@@ -237,7 +237,7 @@ export default function DashboardContent() {
         icon: UserCheck,
         title: t("attention.pendingUsers"),
         count: stats.users.pending,
-        href: "/admin/users?status=PENDING",
+        href: "/admin/people",
         variant: "warning" as const,
       });
     }
@@ -372,13 +372,13 @@ export default function DashboardContent() {
             icon={UserPlus}
             label={t("quickActions.addUser")}
             description={t("quickActions.addUserDesc")}
-            href="/admin/users?action=new"
+            href="/admin/people"
           />
           <QuickActionButton
             icon={Users}
             label={t("quickActions.manageUsers")}
             description={t("quickActions.manageUsersDesc")}
-            href="/admin/users"
+            href="/admin/people"
           />
           <QuickActionButton
             icon={Settings}
