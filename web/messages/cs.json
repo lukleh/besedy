@@ -856,48 +856,6 @@
         "registration_failed": "Registrace selhala"
       }
     },
-    "dashboard": {
-      "title": "Administrace",
-      "description": "Správa uživatelů a katalogu",
-      "loading": "Načítání...",
-      "attention": {
-        "title": "Vyžaduje pozornost",
-        "pendingUsers": "Čekající uživatelé",
-        "failedLogins": "Neúspěšná přihlášení",
-        "clientErrors": "Chyby klienta",
-        "accessDenied": "Odepřený přístup",
-        "allClear": "Vše v pořádku",
-        "allClearDesc": "Žádné problémy nevyžadují vaši pozornost"
-      },
-      "overview": {
-        "title": "Dnešní přehled",
-        "activeUsers": "Aktivní uživatelé",
-        "loginsToday": "Přihlášení dnes",
-        "totalUsers": "Celkem uživatelů",
-        "securityEvents": "Bezpečnostní události"
-      },
-      "quickActions": {
-        "title": "Rychlé akce",
-        "addUser": "Přidat uživatele",
-        "addUserDesc": "Pozvat nového uživatele",
-        "manageUsers": "Spravovat uživatele",
-        "manageUsersDesc": "Zobrazit a spravovat všechny uživatele",
-        "catalogSettings": "Katalog",
-        "catalogSettingsDesc": "Název, pravidla kontroly a stažení přepisů"
-      },
-      "recentActivity": {
-        "title": "Nedávná aktivita",
-        "noActivity": "Žádná nedávná aktivita",
-        "viewAll": "Zobrazit auditní protokol",
-        "system": "Systém"
-      },
-      "trends": {
-        "vsYesterday": "oproti včerejšku",
-        "up": "+{count}",
-        "down": "-{count}",
-        "same": "stejně"
-      }
-    },
     "users": {
       "title": "Uživatelé",
       "description": "Správa uživatelských účtů a oprávnění",
@@ -1884,6 +1842,50 @@
       "duplicates": "CSV duplikátů",
       "SUCCESS": "Synchronizováno",
       "ERROR": "Synchronizace selhala"
+    }
+  },
+  "overview": {
+    "title": "Přehled",
+    "loading": "Načítání přehledu",
+    "error": {
+      "title": "Přehled se nepodařilo načíst",
+      "description": "Nevíme, jestli něco čeká.",
+      "retry": "Zkusit znovu"
+    },
+    "nothing": {
+      "title": "Nic nečeká",
+      "checked": "Zkontrolováno {at}"
+    },
+    "todo": {
+      "title": "Čeká na vás",
+      "failedUploads": "{count, plural, one {Nahrání se nepodařilo} few {# nahrání se nepodařila} other {# nahrání se nepodařilo}}",
+      "openUploads": "Otevřít nahrávání",
+      "failedSync": "Synchronizace katalogu selhala",
+      "lastSync": "Naposledy proběhla {at}",
+      "neverSynced": "Zatím neproběhla ani jednou",
+      "openCatalog": "Otevřít katalog",
+      "readyTranscripts": "{count, plural, one {# přepis čeká na zveřejnění} few {# přepisy čekají na zveřejnění} other {# přepisů čeká na zveřejnění}}",
+      "more": "{count, plural, one {a # další} few {a # další} other {a # dalších}}",
+      "openTranscripts": "Zobrazit přepisy",
+      "unassignedRecordings": "{count, plural, one {# nahrávka nemá událost} few {# nahrávky nemají událost} other {# nahrávek nemá událost}}",
+      "unassignedDetail": "Posluchači je zatím nevidí",
+      "assign": "Zařadit nahrávky",
+      "refusedSignIn": "Odmítnuté přihlášení",
+      "addPerson": "Přidat člověka",
+      "peopleError": "Seznam lidí se nepodařilo načíst. Zkuste to znovu.",
+      "appErrors": "{count, plural, one {Chyba v aplikaci u # člověka} other {Chyba v aplikaci u # lidí}}",
+      "openErrors": "Zobrazit chyby"
+    },
+    "listeners": {
+      "title": "Kolik lidí poslouchá",
+      "description": "Lidé, kteří si v daném týdnu otevřeli nebo pustili nahrávku",
+      "chart": "Počet lidí za posledních 12 týdnů. Čísla jsou i v tabulce.",
+      "weekFrom": "Týden od",
+      "people": "Lidí",
+      "running": "tento týden",
+      "runningNote": "Poslední sloupec je tento týden a ještě roste.",
+      "showTable": "Zobrazit jako tabulku",
+      "showChart": "Zobrazit jako graf"
     }
   },
   "people": {

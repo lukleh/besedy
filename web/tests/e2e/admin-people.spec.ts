@@ -35,7 +35,7 @@ test.describe("People page for a host", () => {
       await page.goto(address);
       await expect(page).toHaveURL(/\/admin\/people$/);
     }
-    for (const api of ["users", "audit", "dashboard/stats", "corrections"]) {
+    for (const api of ["users", "audit", "corrections"]) {
       expect((await page.request.get(`/api/admin/${api}`)).status()).toBe(403);
     }
   });
