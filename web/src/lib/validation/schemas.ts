@@ -137,14 +137,6 @@ export const AccessStatusSchema = z.enum(["ACTIVE", "REVOKED"]);
 export type AccessStatus = z.infer<typeof AccessStatusSchema>;
 
 /**
- * User account status
- * PENDING protects provisional OAuth accounts until invitation claim and
- * archive membership activation succeed together.
- */
-export const UserStatusSchema = z.enum(["ACTIVE", "PENDING", "BLOCKED"]);
-export type UserStatus = z.infer<typeof UserStatusSchema>;
-
-/**
  * Mutable user statuses exposed via admin user update APIs.
  * PENDING is portal-admission semantics and not assignable to existing users.
  */
