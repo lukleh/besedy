@@ -10,7 +10,7 @@ test.describe("Operations", () => {
   test("an error in a browser is one row that opens to its stack trace", async ({ page }) => {
     await loginAs(page, "superadmin");
     const message = `Operations test ${test.info().project.name} ${Date.now()}`;
-    for (const stack of ["at older (a.js:1)", "at newest (b.js:2)"]) {
+    for (const stack of [`at older (${message})`, `at newest (${message})`]) {
       const report = { message, stack, url: `${URLS.catalog}/event/1` };
       expect((await page.request.post("/api/csp-report/client-error", { data: report })).ok()).toBe(true);
     }
@@ -22,8 +22,8 @@ test.describe("Operations", () => {
     await expect(row).toContainText("2×");
     await expect(row).toContainText("1 person");
     await row.click();
-    await expect(page.getByText("at newest (b.js:2)")).toBeVisible();
-    await expect(page.getByText("at older (a.js:1)")).toHaveCount(0);
+    await expect(page.getByText(`at newest (${message})`)).toBeVisible();
+    await expect(page.getByText(`at older (${message})`)).toHaveCount(0);
   });
 
   test("an entry of the history opens to its details, and back", async ({ page }) => {
@@ -69,7 +69,7 @@ test.describe("Operations", () => {
   test("a catalog administrator gets neither the page nor its data", async ({ page }) => {
     await loginAs(page, "catalog_admin");
     await page.goto(URLS.operations);
-    await expect(page).toHaveURL(/\/admin\/people$/);
+    await expect(page).toHaveURL(/\/admin$/);
     await expect(page.locator('a[href^="/admin/operations"]')).toHaveCount(0);
     for (const api of ["audit", "client-errors", "mcp-usage"]) {
       expect((await page.request.get(`/api/admin/${api}`)).status()).toBe(403);
