@@ -44,8 +44,11 @@ deploy again; in development run `npm run catalog:sync -- --group <source-id>` i
 `just dev-shell`.
 
 Registering gives nobody access; the first administrator is created when the
-`superadmin_email` address first signs in. Change an existing source on its settings page
-instead.
+`superadmin_email` address first signs in.
+
+To point the source at other files later, run the same command with `--update` and only the
+paths that change; the others stay. Then sync the catalog again. The Catalog page in the
+administration shows the paths but does not change them; its name is changed there.
 
 ## Membership
 

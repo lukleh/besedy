@@ -384,7 +384,7 @@ export default function DashboardContent() {
             icon={Settings}
             label={t("quickActions.catalogSettings")}
             description={t("quickActions.catalogSettingsDesc")}
-            href="/admin/catalogs"
+            href="/admin/catalog"
           />
         </div>
       </section>

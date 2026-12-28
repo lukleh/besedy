@@ -16,7 +16,6 @@ import {
   sanitizeAppRelativePath,
   sanitizePostAuthCallbackPath,
 } from "./lib/auth/oauth-routing";
-import { ADMIN_PAGE_REDIRECTS, isAdminPagePath } from "./lib/access/admin-page-access";
 
 /**
  * Format timestamp for access log.
@@ -445,15 +444,6 @@ export async function proxy(req: NextRequest) {
   // Protected pages.
   const authResult = await resolveRequestAuth(req, { surface: "middleware" });
   if (!authResult.authenticated) {
-    if (isAdminPagePath(pathname)) {
-      const response = NextResponse.redirect(
-        new URL(ADMIN_PAGE_REDIRECTS.unauthenticatedRedirect, req.url)
-      );
-      await applyAuthCleanup(req, response, authResult);
-      handleLocale(req, response);
-      return logAndReturn(addSecurityHeaders(req, response, nonce), 307);
-    }
-
     const signInUrl = new URL("/auth/signin", req.url);
     signInUrl.searchParams.set("callbackUrl", currentRouteWithQuery);
     const response = NextResponse.redirect(signInUrl);

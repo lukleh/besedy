@@ -39,7 +39,6 @@ describe('useCatalogAccessSummary', () => {
 
     await waitFor(() => {
       expect(result.current.data).toEqual({
-        canAccessSettings: false,
         canViewCorrectionOverview: false,
       });
     });
@@ -61,7 +60,7 @@ describe('useCatalogAccessSummary', () => {
 
   it('asks again after a temporary failure and recovers', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const granted = { canAccessSettings: true, canViewCorrectionOverview: true };
+    const granted = { canViewCorrectionOverview: true };
     fetchJsonMock
       .mockRejectedValueOnce(new ApiError('Unavailable', 503))
       .mockResolvedValue(granted);

@@ -17,7 +17,8 @@ const mocks = vi.hoisted(() => ({
   backTargetUrl: null as string | null,
   routeOptions: undefined as { downloadsIsHome?: boolean; offline?: boolean } | undefined,
   catalogId: null as string | null,
-  access: null as { canAccessSettings: boolean; canViewCorrectionOverview: boolean } | null,
+  access: null as { canViewCorrectionOverview: boolean } | null,
+  spravaPages: [] as string[],
 }));
 
 vi.mock("next/navigation", () => ({
@@ -47,6 +48,10 @@ vi.mock("@/hooks/use-catalog-route-state", () => ({
       backTargetLabel: "Back",
     };
   },
+}));
+
+vi.mock("@/hooks/use-admin-status", () => ({
+  useAdminStatus: () => ({ spravaPages: mocks.spravaPages }),
 }));
 
 vi.mock("@/hooks/use-archive", () => ({
@@ -93,11 +98,12 @@ describe("Header", () => {
     mocks.routeOptions = undefined;
     mocks.catalogId = null;
     mocks.access = null;
+    mocks.spravaPages = [];
   });
 
   it("links to the correction overview for people who correct or publish", () => {
     mocks.catalogId = "c1";
-    mocks.access = { canAccessSettings: false, canViewCorrectionOverview: true };
+    mocks.access = { canViewCorrectionOverview: true };
     render(<Header />);
 
     expect(screen.getByTestId("header-correction-overview")).toHaveAttribute(
@@ -106,23 +112,21 @@ describe("Header", () => {
     );
   });
 
-  it("links to Manage catalog for people who can open it", () => {
-    mocks.catalogId = "c1";
-    mocks.access = { canAccessSettings: true, canViewCorrectionOverview: false };
+  it("links to the administration for people who can open it, whether or not a catalog is known", () => {
+    mocks.spravaPages = ["overview", "people"];
     const { rerender } = render(<Header />);
-    expect(screen.getByRole("link", { name: "nav.catalogSettings" })).toHaveAttribute(
-      "href",
-      expect.stringContaining("/catalog/c1/settings")
-    );
+    const link = screen.getByTestId("header-sprava");
+    expect(link).toHaveTextContent("admin.title");
+    expect(link).toHaveAttribute("href", "/admin?backTo=%2Fcatalog%2Fc1%3Ftab%3Devents");
 
-    mocks.access = { canAccessSettings: false, canViewCorrectionOverview: false };
+    mocks.spravaPages = [];
     rerender(<Header />);
-    expect(screen.queryByRole("link", { name: "nav.catalogSettings" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("header-sprava")).not.toBeInTheDocument();
   });
 
   it("keeps the correction overview from everybody else", () => {
     mocks.catalogId = "c1";
-    mocks.access = { canAccessSettings: true, canViewCorrectionOverview: false };
+    mocks.access = { canViewCorrectionOverview: false };
     render(<Header />);
 
     expect(screen.queryByTestId("header-correction-overview")).not.toBeInTheDocument();

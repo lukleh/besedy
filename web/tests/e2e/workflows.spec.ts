@@ -411,7 +411,7 @@ test.describe("User Workflows", () => {
     await expect(page).toHaveURL(/\/auth\/no-access/);
 
     await loginAs(page, "host");
-    await page.goto(URLS.catalogSettings);
+    await page.goto(URLS.people);
     await waitForPageReady(page);
     await addPerson(page, person.email, /^Listener/);
     let row = await findPerson(page, person.email);
@@ -421,7 +421,7 @@ test.describe("User Workflows", () => {
     await expect(page).toHaveURL(new RegExp(`/catalog/${TEST_CATALOG_ID}`));
 
     await loginAs(page, "host");
-    await page.goto(URLS.catalogSettings);
+    await page.goto(URLS.people);
     await waitForPageReady(page);
     row = await findPerson(page, person.email);
     await row.click();
@@ -443,7 +443,7 @@ test.describe("User Workflows", () => {
         [await getUserIdByEmail(email)]
       );
       await loginAs(page, "admin");
-      await page.goto(URLS.catalogSettings);
+      await page.goto(URLS.people);
       await waitForPageReady(page);
 
       const row = await findPerson(page, email);
@@ -481,7 +481,7 @@ test.describe("User Workflows", () => {
       ["recorders", TEST_RECORDERS[1]],
       ["locations", TEST_LOCATIONS[0]],
     ] as const) {
-      await page.goto(`${URLS.catalogSettings}/metadata/${list}`);
+      await page.goto(`/admin/lookups?list=${list}`);
       await waitForPageReady(page);
       await page.getByRole("button", { name }).first().click();
       await expect(page).toHaveURL(/tab=recordings/);
@@ -496,7 +496,7 @@ test.describe("User Workflows", () => {
   }) => {
     const offered = async (viewer: "admin" | "host") => {
       await loginAs(page, viewer);
-      await page.goto(URLS.catalogSettings);
+      await page.goto(URLS.people);
       await page.getByRole("button", { name: "Add person" }).click();
       const dialog = page.getByRole("dialog", { name: "Add person" });
       await expect(dialog.getByRole("radio").first()).toBeChecked();
@@ -562,7 +562,7 @@ test.describe("People on a small screen", () => {
     const email = await createUser("listener");
     await page.setViewportSize({ width: 390, height: 600 });
     await loginAs(page, "host");
-    await page.goto(URLS.catalogSettings);
+    await page.goto(URLS.people);
     await (await findPerson(page, email)).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Note").fill("From the choir");

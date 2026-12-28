@@ -8,7 +8,6 @@ import { fetchJson } from "@/lib/api/fetch-json";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -31,8 +30,9 @@ interface TranscriptBackendResponse {
 
 const QUERY_KEY = ["admin-transcript-backends"];
 
-export default function TranscriptOrderingContent() {
-  const t = useTranslations("admin.transcripts");
+/** Which transcript readers get when a recording lacks the default one. */
+export function TranscriptOrder() {
+  const t = useTranslations("catalogPage.order");
   const tCommon = useTranslations("common");
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -119,26 +119,15 @@ export default function TranscriptOrderingContent() {
 
   if (isLoading) {
     return (
-      <div className="space-y-6">
-        <div>
-          <Skeleton className="h-6 w-64" />
-          <Skeleton className="h-4 w-96 mt-2" />
-        </div>
-        <Skeleton className="h-64 w-full" />
-      </div>
+      <Skeleton className="h-64 w-full" />
     );
   }
 
   const items = data?.items ?? [];
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold">{t("title")}</h1>
-        <p className="text-sm text-muted-foreground mt-1">{t("description")}</p>
-        <p className="text-xs text-muted-foreground mt-2">{t("hint")}</p>
-      </div>
-
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">{t("hint")}</p>
       <div className="flex flex-wrap items-center gap-2">
         <Button
           onClick={handleSave}
@@ -165,22 +154,25 @@ export default function TranscriptOrderingContent() {
             <TableHeader>
               <TableRow>
                 <TableHead>{t("table.backend")}</TableHead>
-                <TableHead className="w-40">{t("table.priority")}</TableHead>
-                <TableHead className="w-32">{t("table.status")}</TableHead>
+                <TableHead className="w-36 sm:w-40">{t("table.priority")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {items.map((item) => (
                 <TableRow key={item.backend}>
-                  <TableCell>
+                  <TableCell className="whitespace-normal">
                     <div className="font-medium">{formatModelLabel(item.backend)}</div>
-                    <div className="text-xs text-muted-foreground font-mono">
+                    <div className="text-xs text-muted-foreground font-mono [overflow-wrap:anywhere]">
                       {item.backend}
                     </div>
+                    {!item.discovered && (
+                      <div className="text-xs text-muted-foreground">{t("table.missing")}</div>
+                    )}
                   </TableCell>
                   <TableCell>
                     <Input
                       type="number"
+                      aria-label={`${t("table.priority")}: ${formatModelLabel(item.backend)}`}
                       inputMode="numeric"
                       value={draft[item.backend] ?? ""}
                       onChange={(event) => {
@@ -198,13 +190,6 @@ export default function TranscriptOrderingContent() {
                       }}
                       placeholder={t("table.unset")}
                     />
-                  </TableCell>
-                  <TableCell>
-                    {item.discovered ? (
-                      <Badge variant="secondary">{t("table.discovered")}</Badge>
-                    ) : (
-                      <Badge variant="outline">{t("table.missing")}</Badge>
-                    )}
                   </TableCell>
                 </TableRow>
               ))}

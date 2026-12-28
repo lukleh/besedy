@@ -20,7 +20,7 @@ export interface CatalogRouteState {
   routeGroupId: string | null;
   /**
    * Where the header back control leads, or null on a home page (the catalog
-   * list and the pages above it, admin and auth pages), which show the logo.
+   * list and the pages above it, auth pages), which show the logo.
    */
   backTargetUrl: string | null;
   backTargetLabel: string;
@@ -61,6 +61,12 @@ function resolveParent(
   if ((root === "settings" || root === "bookmarks") && segments.length === 1) {
     return { url: "/catalog", label: "backToCatalog" };
   }
+  if (root === "admin") {
+    // The detail of a person or of a history entry leads back to its list.
+    return segments.length > 2
+      ? { url: `/admin/${segments[1]}`, label: "back" }
+      : { url: "/catalog", label: "backToCatalog" };
+  }
   if (root !== "catalog" || !catalogId || !section) return null;
 
   const catalogUrl = `/catalog/${catalogId}`;
@@ -84,8 +90,6 @@ function resolveParent(
       return id === "unassigned" && segments.length === 4
         ? { url: eventsUrl, label: "backToCatalog" }
         : null;
-    case "settings":
-      return segments.length === 3 ? { url: catalogUrl, label: "backToCatalog" } : null;
     default:
       return null;
   }

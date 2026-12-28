@@ -51,10 +51,11 @@ export const URLS = {
   recording: (hash: string) => `/catalog/${TEST_CATALOG_ID}/recording/${hash}`,
   recordingEdit: (hash: string) => `/catalog/${TEST_CATALOG_ID}/recording/${hash}/edit`,
   event: (eventId: number) => `/catalog/${TEST_CATALOG_ID}/event/${eventId}`,
-  catalogSettings: `/catalog/${TEST_CATALOG_ID}/settings`,
+  people: "/admin/people",
+  /** Where Manage catalog used to be; it leads to the administration. */
+  oldCatalogSettings: `/catalog/${TEST_CATALOG_ID}/settings`,
   settings: "/settings",
   admin: "/admin",
-  adminCatalogs: "/admin/catalogs",
   adminUsers: "/admin/users",
   adminPendingAdmissions: "/admin/users?status=PENDING", // Pending admissions are managed on the users page
   adminAudit: "/admin/audit",

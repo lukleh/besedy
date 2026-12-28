@@ -14,16 +14,19 @@ import {
   ScrollText,
   GitCommit,
   AlertTriangle,
-  FolderCog,
-  ListOrdered,
+  Library,
+  MapPin,
   RefreshCw,
   Bot,
   Upload,
   ClipboardCheck,
+  UserCog,
+  type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { fetchJson } from "@/lib/api/fetch-json";
+import { SPRAVA_PAGES, type SpravaPageId } from "@/lib/access/sprava-pages";
 import { SESSION_STATIC_QUERY_PROFILE } from "@/lib/query/profiles";
 
 interface VersionInfo {
@@ -34,58 +37,19 @@ interface VersionInfo {
   environment: string;
 }
 
-const navItems = [
-  {
-    titleKey: "nav.dashboard" as const,
-    href: "/admin",
-    icon: LayoutDashboard,
-  },
-  {
-    titleKey: "nav.users" as const,
-    href: "/admin/users",
-    icon: Users,
-  },
-  {
-    titleKey: "nav.catalogs" as const,
-    href: "/admin/catalogs",
-    icon: FolderCog,
-  },
-  {
-    titleKey: "nav.ingest" as const,
-    href: "/admin/ingest",
-    icon: Upload,
-  },
-  {
-    titleKey: "nav.corrections" as const,
-    href: "/admin/corrections",
-    icon: ClipboardCheck,
-  },
-  {
-    titleKey: "nav.transcripts" as const,
-    href: "/admin/transcript-order",
-    icon: ListOrdered,
-  },
-  {
-    titleKey: "nav.auditLog" as const,
-    href: "/admin/audit",
-    icon: ScrollText,
-  },
-  {
-    titleKey: "nav.mcpUsage" as const,
-    href: "/admin/mcp",
-    icon: Bot,
-  },
-  {
-    titleKey: "nav.clientErrors" as const,
-    href: "/admin/client-errors",
-    icon: AlertTriangle,
-  },
-  {
-    titleKey: "nav.webUpdates" as const,
-    href: "/admin/web-updates",
-    icon: RefreshCw,
-  },
-];
+const PAGE_ICONS: Record<SpravaPageId, LucideIcon> = {
+  overview: LayoutDashboard,
+  people: Users,
+  users: UserCog,
+  ingest: Upload,
+  corrections: ClipboardCheck,
+  lookups: MapPin,
+  catalog: Library,
+  audit: ScrollText,
+  mcp: Bot,
+  clientErrors: AlertTriangle,
+  webUpdates: RefreshCw,
+};
 
 function VersionDisplay() {
   const { data: version } = useQuery<VersionInfo>({
@@ -111,13 +75,14 @@ function VersionDisplay() {
   );
 }
 
-function Sidebar({ className, onNavigate }: { className?: string; onNavigate?: () => void }) {
+function Sidebar({ pageIds, onNavigate }: { pageIds: SpravaPageId[]; onNavigate: () => void }) {
   const pathname = usePathname();
   const t = useTranslations("admin");
 
   return (
-    <nav className={cn("space-y-1", className)}>
-      {navItems.map((item) => {
+    <nav className="space-y-1" aria-label={t("title")}>
+      {SPRAVA_PAGES.filter((item) => pageIds.includes(item.id)).map((item) => {
+        const Icon = PAGE_ICONS[item.id];
         const isActive =
           item.href === "/admin"
             ? pathname === "/admin"
@@ -135,7 +100,7 @@ function Sidebar({ className, onNavigate }: { className?: string; onNavigate?: (
                 : "text-muted-foreground hover:bg-muted hover:text-foreground"
             )}
           >
-            <item.icon className="h-4 w-4" />
+            <Icon className="h-4 w-4" />
             {t(item.titleKey)}
           </Link>
         );
@@ -144,25 +109,15 @@ function Sidebar({ className, onNavigate }: { className?: string; onNavigate?: (
   );
 }
 
-function Breadcrumb() {
+function Breadcrumb({ pageIds }: { pageIds: SpravaPageId[] }) {
   const pathname = usePathname();
   const t = useTranslations("admin");
   const segments = pathname.split("/").filter(Boolean);
 
   const getTitle = (segment: string): string => {
-    // Map path segments to translation keys
-    const segmentMap: Record<string, string> = {
-      admin: t("title"),
-      users: t("nav.users"),
-      catalogs: t("nav.catalogs"),
-      ingest: t("nav.ingest"),
-      corrections: t("nav.corrections"),
-      "transcript-order": t("nav.transcripts"),
-      audit: t("nav.auditLog"),
-      mcp: t("nav.mcpUsage"),
-      "client-errors": t("nav.clientErrors"),
-    };
-    return segmentMap[segment] ?? segment.charAt(0).toUpperCase() + segment.slice(1);
+    if (segment === "admin") return t("title");
+    const page = SPRAVA_PAGES.find(({ href }) => href === `/admin/${segment}`);
+    return page ? t(page.titleKey) : segment;
   };
 
   return (
@@ -171,16 +126,20 @@ function Breadcrumb() {
         const href = "/" + segments.slice(0, index + 1).join("/");
         const isLast = index === segments.length - 1;
         const title = getTitle(segment);
+        // Some people have no overview, so their first crumb is only a name.
+        const isOpen = SPRAVA_PAGES.some((page) => page.href === href && pageIds.includes(page.id));
 
         return (
           <span key={href} className={cn("flex items-center gap-1", isLast ? "min-w-0" : "shrink-0")}>
             {index > 0 && <ChevronRight className="h-4 w-4 shrink-0" />}
             {isLast ? (
               <span className="truncate text-foreground font-medium">{title}</span>
-            ) : (
+            ) : isOpen ? (
               <Link href={href} className="hover:text-foreground">
                 {title}
               </Link>
+            ) : (
+              <span>{title}</span>
             )}
           </span>
         );
@@ -190,12 +149,21 @@ function Breadcrumb() {
 }
 
 export default function AdminLayoutClient({
+  pageIds,
   children,
 }: {
+  pageIds: SpravaPageId[];
   children: React.ReactNode;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const t = useTranslations("admin");
+
+  // A menu with a single entry leads nowhere else.
+  if (pageIds.length === 1) {
+    return (
+      <div className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">{children}</div>
+    );
+  }
 
   return (
     <div className="flex min-h-[calc(100vh-3.5rem)]">
@@ -219,16 +187,16 @@ export default function AdminLayoutClient({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Close sidebar"
+            aria-label={t("closeMenu")}
             onClick={() => setSidebarOpen(false)}
           >
             <X className="h-5 w-5" />
           </Button>
         </div>
         <div className="flex flex-col h-[calc(100%-3.5rem)] lg:h-full">
-          <div className="flex-1 p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto p-4 lg:overflow-visible">
             <h2 className="mb-4 hidden text-lg font-semibold lg:block">{t("title")}</h2>
-            <Sidebar onNavigate={() => setSidebarOpen(false)} />
+            <Sidebar pageIds={pageIds} onNavigate={() => setSidebarOpen(false)} />
           </div>
           <div className="p-4 border-t">
             <VersionDisplay />
@@ -244,12 +212,12 @@ export default function AdminLayoutClient({
             variant="ghost"
             size="icon"
             className="lg:hidden"
-            aria-label="Open menu"
+            aria-label={t("openMenu")}
             onClick={() => setSidebarOpen(true)}
           >
             <Menu className="h-5 w-5" />
           </Button>
-          <Breadcrumb />
+          <Breadcrumb pageIds={pageIds} />
         </header>
 
         {/* Page content */}

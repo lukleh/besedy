@@ -163,7 +163,7 @@ test("the timeline goes where the finger lifts", async ({ baseURL }) => {
 });
 
 test("a tap outside a menu or a dialog only closes it", async ({ baseURL }) => {
-  await runOnPhone("testTapOutside", baseURL!, URLS.catalogSettings);
+  await runOnPhone("testTapOutside", baseURL!, URLS.people);
 });
 
 test("mute silences the audio", async ({ baseURL }) => {

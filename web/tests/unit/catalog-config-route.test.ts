@@ -1,10 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
-import { GET, PUT } from "@/app/api/catalogs/[id]/route";
-
-vi.mock("@/lib/paths", () => ({
-  resolveTranscriptsPath: (id: string) => `/data/text/transcripts/transcripts_${id}`,
-}));
+import { PUT } from "@/app/api/catalogs/[id]/route";
+import { canManageCatalogConfiguration } from "@/lib/policy/catalog";
 
 vi.mock("@/lib/auth/permissions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/auth/permissions")>()),
@@ -16,7 +13,6 @@ vi.mock("@/lib/access/catalog-management-route-access", () => ({
 }));
 
 vi.mock("@/lib/audit/logger", () => ({
-  logAccessDenied: vi.fn(),
   logCatalogLifecycleEvent: vi.fn(),
 }));
 
@@ -71,14 +67,6 @@ const storedCatalog = {
   isActive: true,
 };
 
-/** What the settings form sends: the whole draft, unchanged fields included. */
-const formPayload = {
-  label: storedCatalog.label,
-  archivedCatalogPath: storedCatalog.archivedCatalogPath,
-  metadataCatalogPath: storedCatalog.metadataCatalogPath,
-  duplicatesCatalogPath: storedCatalog.duplicatesCatalogPath,
-};
-
 function putCatalog(body: unknown) {
   return PUT(
     new NextRequest(`http://localhost/api/catalogs/${catalogId}`, {
@@ -93,7 +81,6 @@ function putCatalog(body: unknown) {
 describe("catalog config route", () => {
   let requireAuth: ReturnType<typeof vi.fn>;
   let requireCatalogManagementAccess: ReturnType<typeof vi.fn>;
-  let logAccessDenied: ReturnType<typeof vi.fn>;
   let logCatalogLifecycleEvent: ReturnType<typeof vi.fn>;
   let prisma: {
     workflowGroup: {
@@ -111,7 +98,6 @@ describe("catalog config route", () => {
       await import("@/lib/access/catalog-management-route-access")
     ).requireCatalogManagementAccess as ReturnType<typeof vi.fn>;
     const logger = await import("@/lib/audit/logger");
-    logAccessDenied = logger.logAccessDenied as ReturnType<typeof vi.fn>;
     logCatalogLifecycleEvent = logger.logCatalogLifecycleEvent as ReturnType<
       typeof vi.fn
     >;
@@ -124,64 +110,21 @@ describe("catalog config route", () => {
     );
   });
 
-  it("returns the policy denial response for unauthorized settings access", async () => {
-    requireAuth.mockResolvedValue("owner-1");
+  it("returns the policy denial response and writes nothing", async () => {
+    requireAuth.mockResolvedValue("reader-1");
     requireCatalogManagementAccess.mockResolvedValue({
       ok: false,
-      response: NextResponse.json(
-        {
-          error: "Admin access required to view catalog settings",
-          code: "FORBIDDEN",
-        },
-        { status: 403 }
-      ),
+      response: NextResponse.json({ error: "Denied", code: "FORBIDDEN" }, { status: 403 }),
     });
 
-    const response = await GET(
-      new NextRequest(`http://localhost/api/catalogs/${catalogId}`),
-      { params: Promise.resolve({ id: catalogId }) }
-    );
+    const response = await putCatalog({ label: "New" });
 
     expect(response.status).toBe(403);
-    await expect(response.json()).resolves.toEqual({
-      error: "Admin access required to view catalog settings",
-      code: "FORBIDDEN",
-    });
+    expect(prisma.workflowGroup.update).not.toHaveBeenCalled();
     expect(requireCatalogManagementAccess).toHaveBeenCalledWith(
       catalogId,
-      expect.objectContaining({
-        userId: "owner-1",
-        activeCatalogOnly: false,
-        deniedMessage: "Admin access required to view catalog settings",
-        authorize: expect.any(Function),
-      })
+      expect.objectContaining({ userId: "reader-1", authorize: canManageCatalogConfiguration })
     );
-  });
-
-  it("returns catalog configuration for authorized admins", async () => {
-    requireAuth.mockResolvedValue("admin-1");
-    requireCatalogManagementAccess.mockResolvedValue(makeAccess("admin-1"));
-    prisma.workflowGroup.findUnique.mockResolvedValue({
-      id: catalogId,
-      label: "Test Catalog",
-    });
-
-    const response = await GET(
-      new NextRequest(`http://localhost/api/catalogs/${catalogId}`),
-      { params: Promise.resolve({ id: catalogId }) }
-    );
-
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({
-      id: catalogId,
-      label: "Test Catalog",
-      transcriptsPath: `/data/text/transcripts/transcripts_${catalogId}`,
-    });
-    // Catalog admins may read these settings; the post-ingest command is admin-only.
-    expect(prisma.workflowGroup.findUnique).toHaveBeenCalledWith({
-      where: { id: catalogId },
-      omit: { ingestPostCommand: true },
-    });
   });
 
   it("logs catalog updates with the actor resolved through catalog policy access", async () => {
@@ -209,98 +152,31 @@ describe("catalog config route", () => {
     );
   });
 
-  describe("catalog administrator without system authority", () => {
-    beforeEach(() => {
-      requireAuth.mockResolvedValue("catalog-admin-1");
-      requireCatalogManagementAccess.mockResolvedValue(
-        makeAccess("catalog-admin-1", "USER")
-      );
-      prisma.workflowGroup.findUnique.mockResolvedValue(storedCatalog);
-    });
-
-    it("may change the label", async () => {
-      const response = await putCatalog({ label: "Renamed" });
-
-      expect(response.status).toBe(200);
-      await expect(response.json()).resolves.toMatchObject({ label: "Renamed" });
-      expect(prisma.workflowGroup.update).toHaveBeenCalledWith({
-        where: { id: catalogId },
-        data: { label: "Renamed" },
-        omit: { ingestPostCommand: true },
-      });
-      expect(logAccessDenied).not.toHaveBeenCalled();
-    });
-
-    it("may save the whole form when only the label changed", async () => {
-      const response = await putCatalog({ ...formPayload, label: null });
-
-      expect(response.status).toBe(200);
-      expect(logCatalogLifecycleEvent).toHaveBeenCalledWith(
-        expect.objectContaining({
-          details: { changes: { label: { from: "Old Catalog", to: null } } },
-        })
-      );
-    });
-
-    it.each([
-      ["archivedCatalogPath", "/data/b/archived.csv"],
-      ["metadataCatalogPath", "/data/b/metadata.csv"],
-      ["duplicatesCatalogPath", "/data/b/duplicates.csv"],
-    ])("is refused a change to %s (%j)", async (field, value) => {
-      const response = await putCatalog({
-        ...formPayload,
-        label: "Renamed",
-        [field]: value,
-      });
-
-      expect(response.status).toBe(403);
-      await expect(response.json()).resolves.toMatchObject({
-        code: "FORBIDDEN",
-        error:
-          "System admin access required to change catalog paths",
-      });
-      expect(logAccessDenied).toHaveBeenCalledWith(
-        "catalog-admin-1",
-        "catalog_settings",
-        catalogId,
-        expect.objectContaining({ catalogId, fields: [field] })
-      );
-      // Nothing is written, not even the permitted label change.
-      expect(prisma.workflowGroup.update).not.toHaveBeenCalled();
-      expect(logCatalogLifecycleEvent).not.toHaveBeenCalled();
-    });
-  });
-
-  it("lets a system admin change source paths", async () => {
-    requireAuth.mockResolvedValue("admin-4");
-    requireCatalogManagementAccess.mockResolvedValue(makeAccess("admin-4", "SUPERADMIN"));
+  it.each(["USER", "SUPERADMIN"] as const)("renames for a %s and answers without paths", async (role) => {
+    requireAuth.mockResolvedValue("u1");
+    requireCatalogManagementAccess.mockResolvedValue(makeAccess("u1", role));
     prisma.workflowGroup.findUnique.mockResolvedValue(storedCatalog);
 
-    const response = await putCatalog({
-      ...formPayload,
-      archivedCatalogPath: "/data/new/archived.csv",
-      duplicatesCatalogPath: "/data/new/duplicates.csv",
-    });
+    const response = await putCatalog({ label: "Renamed" });
 
     expect(response.status).toBe(200);
-    expect(logAccessDenied).not.toHaveBeenCalled();
-    expect(logCatalogLifecycleEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        actorId: "admin-4",
-        details: {
-          changes: {
-            archivedCatalogPath: {
-              from: "/data/a/archived.csv",
-              to: "/data/new/archived.csv",
-            },
-            duplicatesCatalogPath: { from: null, to: "/data/new/duplicates.csv" },
-          },
-        },
-      })
+    await expect(response.json()).resolves.toEqual({ id: catalogId, label: "Renamed" });
+    expect(prisma.workflowGroup.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: catalogId }, data: { label: "Renamed" } })
     );
   });
 
-  it("does not log a source update whose database write failed", async () => {
+  it("neither writes nor logs an unchanged name", async () => {
+    requireAuth.mockResolvedValue("u1");
+    requireCatalogManagementAccess.mockResolvedValue(makeAccess("u1"));
+    prisma.workflowGroup.findUnique.mockResolvedValue(storedCatalog);
+
+    expect((await putCatalog({ label: storedCatalog.label })).status).toBe(200);
+    expect(prisma.workflowGroup.update).not.toHaveBeenCalled();
+    expect(logCatalogLifecycleEvent).not.toHaveBeenCalled();
+  });
+
+  it("does not log a rename whose database write failed", async () => {
     requireAuth.mockResolvedValue("admin-6");
     requireCatalogManagementAccess.mockResolvedValue(makeAccess("admin-6"));
     prisma.workflowGroup.findUnique.mockResolvedValue(storedCatalog);
@@ -316,9 +192,11 @@ describe("catalog config route", () => {
     ["an unknown field", { label: "x", description: "not a catalog field" }],
     ["a retired default selection", { isDefault: true }],
     ["a retired deactivation flag", { isActive: false }],
-    ["an ignored transcript path override", { transcriptsPath: "/elsewhere" }],
-    ["an empty required path", { archivedCatalogPath: "" }],
-    ["a null required path", { metadataCatalogPath: null }],
+    ["a changed path, even with a name", { label: "x", archivedCatalogPath: "/data/b/archived.csv" }],
+    ["a metadata path", { metadataCatalogPath: "/data/b/metadata.csv" }],
+    ["a duplicates path", { duplicatesCatalogPath: "/data/b/duplicates.csv" }],
+    ["a transcript path", { transcriptsPath: "/elsewhere" }],
+    ["no name", {}],
     ["an overlong label", { label: "x".repeat(101) }],
     ["a non-object body", ["label"]],
     ["invalid JSON", "{label:"],

@@ -57,6 +57,9 @@ Rules for changes:
   administrators included: a role is given, not taken.
 - **Admin accounts answer to admins.** Only a system administrator may change the catalog
   access or the display name of another system administrator's account.
+- **The administration is not one permission.** Hosts, curators and catalog administrators
+  open some of its pages. A page is for system administrators unless
+  `web/src/lib/access/sprava-pages.ts` says otherwise, and opening a page opens no API.
 - **Paths need a system administrator.** A source path decides which files the catalog
   imports and serves, so no catalog role can authorize changing one.
 - **Seeing unreleased material does not open unfinished transcripts.** It widens which
