@@ -27,7 +27,7 @@ export function WelcomeMessage({ email }: { email: string }) {
   return (
     <div className="space-y-3 rounded-md border p-3">
       <p className="text-sm">{t("noEmail")}</p>
-      <p className="select-text rounded bg-muted p-3 text-sm [overflow-wrap:anywhere]">
+      <p className="select-text whitespace-pre-line rounded bg-muted p-3 text-sm [overflow-wrap:anywhere]">
         {message}
       </p>
       <Button type="button" variant="outline" onClick={send}>
