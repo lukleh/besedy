@@ -39,15 +39,17 @@ export function OverviewContent({ catalogId }: { catalogId: string }) {
     ...AUTH_SENSITIVE_QUERY_OPTIONS,
   });
 
-  // An older answer must not pass for the current state, so an error replaces it.
-  const data = query.isError ? undefined : query.data;
+  // An older answer must not pass for the current state, so an error replaces
+  // it, also offline, where the browser does not even try.
+  const isUnknown = query.isError || query.fetchStatus === "paused";
+  const data = isUnknown ? undefined : query.data;
 
   return (
     <div className="max-w-4xl space-y-8">
       <h1 className="text-2xl font-bold">{t("title")}</h1>
       <section aria-labelledby="todo-title" className="space-y-3">
         <h2 id="todo-title" className="text-lg font-bold">{t("todo.title")}</h2>
-        {query.isError ? (
+        {isUnknown ? (
           <div role="alert" className="space-y-4 rounded-xl border p-4 sm:p-5">
             <div className="flex gap-3">
               <CircleAlert className="h-6 w-6 shrink-0 text-destructive" />
@@ -217,7 +219,7 @@ function AddRefusedPerson({ catalogId, email, onClose }: { catalogId: string; em
   const t = useTranslations("overview.todo");
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { data, isError, isCurrent } = usePeople(catalogId);
+  const { data, isError, isFetching, isCurrent, refetch } = usePeople(catalogId);
   const close = () => {
     onClose();
     // Somebody who was added no longer waits here.
@@ -225,7 +227,15 @@ function AddRefusedPerson({ catalogId, email, onClose }: { catalogId: string; em
   };
 
   if (!data) {
-    return isError ? <p role="alert" className="text-sm text-destructive">{t("peopleError")}</p> : null;
+    if (!isError) return null;
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
+        <p className="text-destructive">{t("peopleError")}</p>
+        <Button variant="outline" onClick={() => refetch()} disabled={isFetching}>
+          {t("retry")}
+        </Button>
+      </div>
+    );
   }
   return (
     <AddPersonDialog

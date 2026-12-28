@@ -69,6 +69,10 @@ vi.mock('@/lib/ingest/event', () => ({
   assignIntakeEvent: vi.fn(),
 }));
 
+vi.mock('@/lib/ingest/open-failures', () => ({
+  findOpenFailureIds: vi.fn(async () => []),
+}));
+
 vi.mock('@/lib/db', () => ({
   default: {
     workflowGroup: { findFirst: vi.fn(), findUnique: vi.fn() },

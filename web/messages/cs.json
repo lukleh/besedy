@@ -1874,7 +1874,8 @@
       "assign": "Zařadit nahrávky",
       "refusedSignIn": "Odmítnuté přihlášení",
       "addPerson": "Přidat člověka",
-      "peopleError": "Seznam lidí se nepodařilo načíst. Zkuste to znovu.",
+      "peopleError": "Seznam lidí se nepodařilo načíst.",
+      "retry": "Zkusit znovu",
       "appErrors": "{count, plural, one {Chyba v aplikaci u # člověka} other {Chyba v aplikaci u # lidí}}",
       "openErrors": "Zobrazit chyby"
     },

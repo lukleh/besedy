@@ -1874,7 +1874,8 @@
       "assign": "Assign recordings",
       "refusedSignIn": "Refused sign-in",
       "addPerson": "Add person",
-      "peopleError": "The list of people could not be loaded. Try again.",
+      "peopleError": "The list of people could not be loaded.",
+      "retry": "Try again",
       "appErrors": "{count, plural, one {An app error for # person} other {App errors for # people}}",
       "openErrors": "Show errors"
     },
