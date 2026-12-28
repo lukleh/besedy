@@ -11,13 +11,10 @@ import {
   Menu,
   X,
   ChevronRight,
-  ScrollText,
+  Activity,
   GitCommit,
-  AlertTriangle,
   Library,
   MapPin,
-  RefreshCw,
-  Bot,
   Upload,
   ClipboardCheck,
   UserCog,
@@ -45,10 +42,7 @@ const PAGE_ICONS: Record<SpravaPageId, LucideIcon> = {
   corrections: ClipboardCheck,
   lookups: MapPin,
   catalog: Library,
-  audit: ScrollText,
-  mcp: Bot,
-  clientErrors: AlertTriangle,
-  webUpdates: RefreshCw,
+  operations: Activity,
 };
 
 function VersionDisplay() {
@@ -116,6 +110,8 @@ function Breadcrumb() {
 
   const getTitle = (segment: string): string => {
     if (segment === "admin") return t("title");
+    // One entry of the history keeps its own address below /admin/audit.
+    if (segment === "audit") return t("nav.operations");
     const page = SPRAVA_PAGES.find(({ href }) => href === `/admin/${segment}`);
     return page ? t(page.titleKey) : segment;
   };

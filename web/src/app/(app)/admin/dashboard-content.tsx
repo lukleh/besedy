@@ -247,7 +247,7 @@ export default function DashboardContent() {
         icon: ShieldAlert,
         title: t("attention.failedLogins"),
         count: stats.audit.loginsTodayFailed,
-        href: "/admin/audit?action=LOGIN_FAILED",
+        href: "/admin/operations",
         variant: "error" as const,
       });
     }
@@ -257,7 +257,7 @@ export default function DashboardContent() {
         icon: Bug,
         title: t("attention.clientErrors"),
         count: stats.clientErrors.totalToday,
-        href: "/admin/client-errors",
+        href: "/admin/operations?tab=errors",
         variant: "error" as const,
       });
     }
@@ -267,7 +267,7 @@ export default function DashboardContent() {
         icon: AlertCircle,
         title: t("attention.accessDenied"),
         count: stats.audit.accessDeniedToday,
-        href: "/admin/audit?action=ACCESS_DENIED",
+        href: "/admin/operations",
         variant: "warning" as const,
       });
     }
@@ -399,7 +399,7 @@ export default function DashboardContent() {
                 {t("recentActivity.title")}
               </CardTitle>
               <Link
-                href="/admin/audit"
+                href="/admin/operations"
                 className="text-sm text-primary hover:underline"
               >
                 {t("recentActivity.viewAll")}

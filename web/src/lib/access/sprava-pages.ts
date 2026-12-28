@@ -10,10 +10,7 @@ export const SPRAVA_PAGES = [
   { id: "corrections", href: "/admin/corrections", titleKey: "nav.corrections" },
   { id: "lookups", href: "/admin/lookups", titleKey: "nav.lookups" },
   { id: "catalog", href: "/admin/catalog", titleKey: "nav.catalog" },
-  { id: "audit", href: "/admin/audit", titleKey: "nav.auditLog" },
-  { id: "mcp", href: "/admin/mcp", titleKey: "nav.mcpUsage" },
-  { id: "clientErrors", href: "/admin/client-errors", titleKey: "nav.clientErrors" },
-  { id: "webUpdates", href: "/admin/web-updates", titleKey: "nav.webUpdates" },
+  { id: "operations", href: "/admin/operations", titleKey: "nav.operations" },
 ] as const;
 
 export type SpravaPage = (typeof SPRAVA_PAGES)[number];

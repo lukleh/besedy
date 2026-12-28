@@ -51,8 +51,9 @@ const nextConfig: NextConfig = {
       fallback: [],
     };
   },
-  // Where Manage catalog and its lists used to be. Not permanent: a browser
-  // would keep that forever. The installed app can reopen an old page for 90 days.
+  // Where Manage catalog, its lists and the pages of Operations used to be. Not
+  // permanent: a browser would keep that forever. The installed app can reopen
+  // an old page for 90 days. One entry of the history is still at /admin/audit/:id.
   async redirects() {
     return [
       ["/catalog/:id/settings/metadata/:list(recorders|locations|albums)", "/admin/lookups?list=:list"],
@@ -60,6 +61,10 @@ const nextConfig: NextConfig = {
       ["/catalog/:id/settings", "/admin"],
       ["/admin/catalogs", "/admin/catalog"],
       ["/admin/transcript-order", "/admin/catalog"],
+      ["/admin/audit", "/admin/operations"],
+      ["/admin/client-errors", "/admin/operations?tab=errors"],
+      ["/admin/web-updates", "/admin/operations?tab=errors"],
+      ["/admin/mcp", "/admin/operations?tab=ai"],
     ].map(([source, destination]) => ({ source, destination, permanent: false }));
   },
   async headers() {

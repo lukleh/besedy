@@ -58,5 +58,5 @@ export const URLS = {
   admin: "/admin",
   adminUsers: "/admin/users",
   adminPendingAdmissions: "/admin/users?status=PENDING", // Pending admissions are managed on the users page
-  adminAudit: "/admin/audit",
+  operations: "/admin/operations",
 } as const;
