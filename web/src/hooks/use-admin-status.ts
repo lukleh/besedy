@@ -24,7 +24,10 @@ const adminPermissionsSchema = z.object({
   isSuperadmin: z.boolean(),
   isAdmin: z.boolean(),
   canAccessAdmin: z.boolean(),
-  spravaPages: z.array(z.enum(ALL_SPRAVA_PAGE_IDS)),
+  // A tab opened before a deploy may be told about a page it does not know.
+  spravaPages: z
+    .array(z.string())
+    .transform((ids) => ALL_SPRAVA_PAGE_IDS.filter((id) => ids.includes(id))),
 });
 
 const defaultPermissions: AdminPermissions = {
