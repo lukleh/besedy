@@ -31,7 +31,7 @@ function signIn(role: Parameters<typeof grantForRole>[0], extras: string[] = [],
       { userId: "u1", isAuthenticated: true, userStatus: "ACTIVE", canEnterPortal },
       "c1",
       true,
-      { ...grant, extraPermissions: extras } as typeof grant,
+      { ...grant, extras } as typeof grant,
       role === "catalog_admin"
     )
   );
