@@ -1,12 +1,14 @@
+import { getAdminCapability } from "@/lib/access/capabilities";
 import { requireSpravaPage } from "@/lib/access/require-sprava-page";
+import { requireArchive } from "@/lib/archive";
 import IngestContent from "./ingest-content";
+import { UploadResults } from "./upload-results";
 
-/**
- * Admin page for uploading recordings and following their ingest jobs.
- * Requires: superadmin or admin role
- */
+/** System administrators upload here; curators and catalog administrators read how it turned out. */
 export default async function IngestPage() {
-  await requireSpravaPage("ingest");
+  const { userId } = await requireSpravaPage("ingest");
+  if ((await getAdminCapability(userId)).canAccessAdmin) return <IngestContent />;
 
-  return <IngestContent />;
+  const archive = await requireArchive();
+  return <UploadResults catalogId={archive.id} />;
 }

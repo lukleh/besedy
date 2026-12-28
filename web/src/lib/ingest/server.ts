@@ -19,7 +19,12 @@ import {
 import { HashSchema } from '@/lib/validation/schemas';
 import { assignIntakeEvent } from './event';
 import { removeRecordingWebState } from './removal';
-import type { RecordingIntakeDto, RecordingIntakeStatus } from './types';
+import {
+  INGEST_ERROR_CODES,
+  type RecordingIntakeDto,
+  type RecordingIntakeStatus,
+  type UploadResult,
+} from './types';
 
 const DEFAULT_CHUNK_BYTES = 50 * 1000 * 1000;
 const DEFAULT_MAX_UPLOAD_BYTES = 4 * 1000 * 1000 * 1000;
@@ -270,6 +275,37 @@ export function serializeIntake(
     recorderName: row.recorder?.name ?? null,
     prefectStateName: extra?.prefectStateName ?? null,
     jobStateUnavailable: extra?.jobStateUnavailable ?? false,
+  };
+}
+
+/**
+ * One upload for somebody who only reads the results. Every field is named
+ * here, so that a new column stays with system administrators until it is
+ * added. `openableHashes` are the recordings that person may open.
+ */
+export function serializeUploadResult(
+  { row, jobStateUnavailable }: ReconciledIntake,
+  openableHashes: ReadonlySet<string>,
+): UploadResult {
+  return {
+    id: row.id,
+    originalFilename: row.originalFilename,
+    sizeBytes: Number(row.expectedSizeBytes),
+    status: row.status,
+    statusUnconfirmed: jobStateUnavailable,
+    errorCode: row.errorCode
+      ? (INGEST_ERROR_CODES.find((code) => code === row.errorCode) ?? 'unknown')
+      : null,
+    audioHash:
+      row.audioHash && openableHashes.has(row.audioHash) ? row.audioHash : null,
+    eventId: row.eventId,
+    uploaderName: row.requestedBy?.name ?? null,
+    recorderName: row.recorder?.name ?? null,
+    locationName: row.location?.name ?? null,
+    dateYear: row.dateYear,
+    dateMonth: row.dateMonth,
+    dateDay: row.dateDay,
+    createdAt: row.createdAt.toISOString(),
   };
 }
 

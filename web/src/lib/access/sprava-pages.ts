@@ -27,6 +27,7 @@ export function catalogSpravaPageIds(capability: CatalogCapability): SpravaPageI
   const open: SpravaPageId[] = [];
   if (capability.canPublishTranscript) open.push("overview");
   if (capability.canManageAccess) open.push("people");
+  if (capability.canPublishTranscript) open.push("ingest");
   if (capability.canManageLookups) open.push("lookups");
   if (parts.name || parts.rules || parts.transcriptExport) open.push("catalog");
   return open;

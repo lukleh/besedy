@@ -50,8 +50,8 @@ describe("administration pages", () => {
     ["reader", []],
     ["corrector", []],
     ["host", ["people", "catalog"]],
-    ["curator", ["overview", "lookups", "catalog"]],
-    ["catalog_admin", ["overview", "people", "lookups", "catalog"]],
+    ["curator", ["overview", "ingest", "lookups", "catalog"]],
+    ["catalog_admin", ["overview", "people", "ingest", "lookups", "catalog"]],
   ] as const)("a %s opens %j", async (role, pages) => {
     signIn(role);
     expect(await getSpravaPageIds("u1")).toEqual(pages);

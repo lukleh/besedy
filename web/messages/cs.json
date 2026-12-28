@@ -600,7 +600,7 @@
       "dashboard": "Přehled",
       "people": "Lidé",
       "users": "Uživatelé",
-      "ingest": "Nahrání záznamů",
+      "ingest": "Nahrávání",
       "corrections": "Kontrola přepisů",
       "lookups": "Místa, zvukaři, alba",
       "catalog": "Katalog",
@@ -612,7 +612,7 @@
       "webUpdates": "Aktualizace webu"
     },
     "ingest": {
-      "title": "Nahrání záznamů",
+      "title": "Nahrávání",
       "description": "Nahrajte nahrávky a nechte je zpracovat do katalogu na serveru.",
       "upload": {
         "title": "Nahrát nahrávky",
@@ -645,27 +645,20 @@
         "eventChoiceHint": "Toto místo a datum už má událost. Vyberte, ke které nahrávky patří, nebo novou samostatnou událost. Přidání k vydané události nahrávky hned zveřejní."
       },
       "jobs": {
-        "title": "Zpracování",
-        "description": "Poslední nahrání napříč katalogy. Aktivní řádky se obnovují automaticky.",
+        "title": "Nahrané soubory",
+        "description": "Nejnovější nahrání. Ta, která ještě běží, se obnovují sama.",
         "refresh": "Obnovit",
         "empty": "Zatím nebyly nahrány žádné nahrávky.",
         "retrySubmit": "Znovu odeslat",
-        "event": "Událost #{id}",
+        "openRecording": "Otevřít nahrávku",
+        "openEvent": "Otevřít událost",
         "recordedBy": "Zvukař: {name}",
+        "uploadedBy": "Nahráno z účtu: {name}",
         "remove": "Odebrat nahrávku",
-        "loadError": "Seznam zpracování se nepodařilo načíst.",
+        "loadError": "Seznam nahraných souborů se nepodařilo načíst.",
         "refreshError": "Seznam se nepodařilo obnovit; zobrazuje poslední načtený stav.",
         "statusStale": "Stav se neaktualizuje",
         "jobStateUnavailable": "Služba úloh není dostupná; průběh se nekontroluje.",
-        "columns": {
-          "file": "Soubor",
-          "catalog": "Katalog",
-          "requestedBy": "Zadal",
-          "created": "Vytvořeno",
-          "status": "Stav",
-          "actions": "Akce",
-          "result": "Výsledek"
-        },
         "progress": {
           "step": "Krok {step}/{total} · {label}",
           "elapsed": "{step} (celkem {total})",
@@ -707,6 +700,17 @@
         "event_exists": "Zpracováno; toto místo a datum už má událost - přiřaďte ji na stránce nahrávky",
         "event_not_created": "Zpracováno, ale událost se nepodařilo vytvořit",
         "metadata_not_saved": "Zpracováno, ale zvukaře se nepodařilo uložit"
+      },
+      "results": {
+        "description": "Co se do katalogu nahrálo a jak to dopadlo.",
+        "errors": {
+          "unknown": "Něco se nepodařilo. Podrobnosti vidí správa Besed.",
+          "submit_unconfirmed": "Není jisté, zda se zpracování spustilo.",
+          "remove_failed": "Nahrávka možná zůstala v katalogu jen zčásti.",
+          "derived_refresh_failed": "Nahrávka už v katalogu není, ale vyhledávání se nepodařilo aktualizovat.",
+          "sync_failed": "Dokončeno, ale katalog se nepodařilo aktualizovat.",
+          "completion_missing": "Zpracování skončilo, ale není jisté, jak dopadlo."
+        }
       },
       "postCommand": {
         "title": "Příkaz po nahrání",
