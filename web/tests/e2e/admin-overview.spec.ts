@@ -48,11 +48,12 @@ test("what failed in the background shows to a system administrator only", async
   const failedBefore = (await kinds()).get("failedUploads") ?? 0;
   try {
     await upload(file, "FAILED", 20);
-    // Settled: the same file, or the same audio under another name, arrived later.
-    await upload(`again-${file}`, "FAILED", 20);
-    await upload(`again-${file}`, "SUCCEEDED", 10);
+    // Settled: the same audio arrived later.
     await upload(`first-${file}`, "FAILED", 20, 1, hashA);
     await upload(`renamed-${file}`, "SUCCEEDED", 10, 2, hashA);
+    // Not settled: the audio was never known, so the same name and size prove nothing.
+    await upload(`again-${file}`, "FAILED", 20);
+    await upload(`again-${file}`, "SUCCEEDED", 10);
     // Not settled: a recorder gave another recording the same name.
     await upload(`REC001-${file}`, "FAILED", 30, 1);
     await upload(`REC001-${file}`, "SUCCEEDED", 10, 2);
@@ -78,11 +79,25 @@ test("what failed in the background shows to a system administrator only", async
     await expect(todo).toContainText(file);
     await expect(todo).toContainText("Catalog synchronization failed");
     await expect(todo).toContainText(`Broken ${id}`);
-    expect((await kinds()).get("failedUploads")).toBe(failedBefore + 4);
-    const listed = await (await page.request.get("/api/admin/ingest?limit=1")).text();
-    for (const name of [file, `REC001-${file}`, `REC002-${file}`, `old-${file}`]) expect(listed).toContain(`"${name}"`);
+    expect((await kinds()).get("failedUploads")).toBe(failedBefore + 5);
+    const list = async () => (await page.request.get("/api/admin/ingest?limit=1")).text();
+    const listed = await list();
+    for (const name of [file, `again-${file}`, `REC001-${file}`, `REC002-${file}`, `old-${file}`]) expect(listed).toContain(`"${name}"`);
     expect(listed).not.toContain(`"first-${file}"`);
     expect(await (await page.request.get(API)).text()).not.toContain("secret");
+
+    // An old upload stays on the page while it is being removed, and leaves with it.
+    const setOld = (status: string) =>
+      pool.query(`UPDATE recording_intake SET status = $1::"RecordingIntakeStatus" WHERE original_filename = $2`, [
+        status,
+        `old-${file}`,
+      ]);
+    for (const status of ["REMOVING", "UPLOADING", "RUNNING"]) {
+      await setOld(status);
+      expect(await list()).toContain(`"old-${file}"`);
+    }
+    await setOld("REMOVED");
+    expect(await list()).not.toContain(`"old-${file}"`);
 
     await loginAs(page, "catalog_admin");
     const seen = await kinds();

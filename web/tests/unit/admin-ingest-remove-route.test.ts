@@ -164,6 +164,12 @@ describe('admin ingest removal', () => {
     };
   };
 
+  /** The newest uploads; no older one is unfinished. */
+  const listNewest = (rows: unknown[]) =>
+    prisma.recordingIntake.findMany.mockImplementation(async ({ where }: { where: object }) =>
+      'OR' in where ? [] : rows,
+    );
+
   beforeEach(async () => {
     vi.clearAllMocks();
     process.env = { ...originalEnv, BESEDY_JOB_SERVICE_SECRET: 'job-secret' };
@@ -558,7 +564,7 @@ describe('admin ingest removal', () => {
 
   it('reconciles a REMOVING row whose worker run finished without a callback', async () => {
     const removing = row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID });
-    prisma.recordingIntake.findMany.mockResolvedValue([removing]);
+    listNewest([removing]);
     prisma.recordingIntake.findUnique.mockResolvedValue(
       row({ status: 'REMOVED', errorCode: 'completion_missing' }),
     );
@@ -591,7 +597,7 @@ describe('admin ingest removal', () => {
 
   it('marks a failed removal run as remove_failed and keeps the hash', async () => {
     const removing = row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID });
-    prisma.recordingIntake.findMany.mockResolvedValue([removing]);
+    listNewest([removing]);
     prisma.recordingIntake.findUnique.mockResolvedValue(
       row({ status: 'FAILED', errorCode: 'remove_failed' }),
     );
