@@ -73,13 +73,14 @@ describe("administration pages", () => {
     await expect(requireSpravaPage("people")).resolves.toMatchObject({ userId: "u1" });
     await expect(requireSpravaPage("overview")).rejects.toThrow("NEXT_REDIRECT:/admin/people");
     await expect(requireSpravaPage("catalog")).rejects.toThrow("NEXT_REDIRECT:/admin/people");
+    await expect(requireSpravaPage("users")).rejects.toThrow("NEXT_REDIRECT:/admin/people");
   });
 
   it("keeps out everybody else", async () => {
     signIn("corrector");
     await expect(requireAnySpravaPage()).rejects.toThrow(/NEXT_REDIRECT:\/$/);
     mocks.session.mockResolvedValue(null);
-    await expect(requireAnySpravaPage()).rejects.toThrow(/NEXT_REDIRECT:\/$/);
+    await expect(requireAnySpravaPage()).rejects.toThrow("NEXT_REDIRECT:/auth/signin");
   });
 
   it("names the link after the page when there is only one", () => {

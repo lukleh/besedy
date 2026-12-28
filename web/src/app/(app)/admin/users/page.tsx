@@ -1,8 +1,8 @@
 import UsersPageContent from "./users-content";
-import { requireAdminPageAccess } from "@/lib/access/require-admin-page";
+import { requireSpravaPage } from "@/lib/access/require-sprava-page";
 
 export default async function UsersPage() {
-  await requireAdminPageAccess();
+  await requireSpravaPage("users");
 
   return <UsersPageContent />;
 }

@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
 import { getAdminCapability, getCatalogCapability } from "@/lib/access/capabilities";
-import { ADMIN_PAGE_REDIRECTS } from "@/lib/access/admin-page-access";
 import {
   ALL_SPRAVA_PAGE_IDS,
   catalogSpravaPageIds,
@@ -23,10 +22,10 @@ export async function getSpravaPageIds(userId: string): Promise<SpravaPageId[]> 
 /** For the layout: anybody with at least one page. */
 export async function requireAnySpravaPage() {
   const session = await getSession();
-  if (!session?.user?.id) redirect(ADMIN_PAGE_REDIRECTS.unauthenticatedRedirect);
+  if (!session?.user?.id) redirect("/auth/signin");
 
   const pageIds = await getSpravaPageIds(session.user.id);
-  if (pageIds.length === 0) redirect(ADMIN_PAGE_REDIRECTS.unauthorizedRedirect);
+  if (pageIds.length === 0) redirect("/");
   return { userId: session.user.id, pageIds };
 }
 

@@ -21,7 +21,7 @@ const clientMessages = {
 };
 
 const mocks = vi.hoisted(() => ({
-  requireAdminPageAccess: vi.fn(),
+  requireSpravaPage: vi.fn(),
   getWebUpdateAnalytics: vi.fn(),
   getWebUpdateDailyVersionSeries: vi.fn(),
 }));
@@ -31,8 +31,8 @@ vi.mock('next-intl/server', () => ({
   getTranslations: vi.fn().mockResolvedValue((key: string) => key),
 }));
 
-vi.mock('@/lib/access/require-admin-page', () => ({
-  requireAdminPageAccess: mocks.requireAdminPageAccess,
+vi.mock('@/lib/access/require-sprava-page', () => ({
+  requireSpravaPage: mocks.requireSpravaPage,
 }));
 
 vi.mock('@/lib/web-update/analytics', async () => {
@@ -49,7 +49,7 @@ vi.mock('@/lib/web-update/analytics', async () => {
 describe('WebUpdatesPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.requireAdminPageAccess.mockResolvedValue(undefined);
+    mocks.requireSpravaPage.mockResolvedValue(undefined);
     mocks.getWebUpdateDailyVersionSeries.mockResolvedValue({
       supportsDailyTrend: true,
       series: [],
@@ -108,7 +108,7 @@ describe('WebUpdatesPage', () => {
       </NextIntlClientProvider>,
     );
 
-    expect(mocks.requireAdminPageAccess).toHaveBeenCalledOnce();
+    expect(mocks.requireSpravaPage).toHaveBeenCalledWith("webUpdates");
     expect(mocks.getWebUpdateAnalytics).toHaveBeenCalledWith('30d');
     expect(mocks.getWebUpdateDailyVersionSeries).toHaveBeenCalledWith(
       '30d',

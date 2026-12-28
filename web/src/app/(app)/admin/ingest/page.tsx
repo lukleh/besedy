@@ -1,4 +1,4 @@
-import { requireAdminPageAccess } from "@/lib/access/require-admin-page";
+import { requireSpravaPage } from "@/lib/access/require-sprava-page";
 import IngestContent from "./ingest-content";
 
 /**
@@ -6,7 +6,7 @@ import IngestContent from "./ingest-content";
  * Requires: superadmin or admin role
  */
 export default async function IngestPage() {
-  await requireAdminPageAccess();
+  await requireSpravaPage("ingest");
 
   return <IngestContent />;
 }

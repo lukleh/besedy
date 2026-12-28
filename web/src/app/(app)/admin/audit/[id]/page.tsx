@@ -1,8 +1,8 @@
-import { requireAdminPageAccess } from "@/lib/access/require-admin-page";
+import { requireSpravaPage } from "@/lib/access/require-sprava-page";
 import AuditDetailLoader from "./audit-detail-loader";
 
 export default async function AuditDetailPage() {
-  await requireAdminPageAccess();
+  await requireSpravaPage("audit");
 
   return <AuditDetailLoader />;
 }
