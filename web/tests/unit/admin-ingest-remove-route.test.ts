@@ -148,6 +148,11 @@ async function createAcceptedDir(
   return acceptedDir;
 }
 
+/** The newest uploads; no older one is unfinished. */
+function listNewest(rows: unknown[]) {
+  prisma.recordingIntake.findMany.mockImplementation(async ({ where }) => ('OR' in where ? [] : rows));
+}
+
 describe('admin ingest removal', () => {
   let fetchJobsApi: ReturnType<typeof vi.fn>;
   let removeRecordingWebState: ReturnType<typeof vi.fn>;
@@ -558,7 +563,7 @@ describe('admin ingest removal', () => {
 
   it('reconciles a REMOVING row whose worker run finished without a callback', async () => {
     const removing = row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID });
-    prisma.recordingIntake.findMany.mockResolvedValue([removing]);
+    listNewest([removing]);
     prisma.recordingIntake.findUnique.mockResolvedValue(
       row({ status: 'REMOVED', errorCode: 'completion_missing' }),
     );
@@ -591,7 +596,7 @@ describe('admin ingest removal', () => {
 
   it('marks a failed removal run as remove_failed and keeps the hash', async () => {
     const removing = row({ status: 'REMOVING', jobId: REMOVAL_JOB_ID });
-    prisma.recordingIntake.findMany.mockResolvedValue([removing]);
+    listNewest([removing]);
     prisma.recordingIntake.findUnique.mockResolvedValue(
       row({ status: 'FAILED', errorCode: 'remove_failed' }),
     );

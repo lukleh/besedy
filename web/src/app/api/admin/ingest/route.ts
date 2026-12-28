@@ -23,8 +23,8 @@ const ListQuerySchema = z.object({
 
 /**
  * GET /api/admin/ingest?catalogId=&limit=
- * Lists the newest recording intakes, and every older one that is unfinished or failed and still waits, with live Prefect
- * state overlaid on queued/running rows.
+ * Lists the newest recording intakes, and every older one that is unfinished or
+ * failed and still waits, with live Prefect state overlaid on queued/running rows.
  */
 export async function GET(request: NextRequest) {
   try {
