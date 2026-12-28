@@ -41,13 +41,15 @@ export function CorrectionRules(props: CorrectionRulesProps) {
   const query = useQuery({
     queryKey: ["correction-guide", props.catalogId],
     queryFn: () =>
-      fetchJson<{ guide: Guide }>(`/api/catalogs/${props.catalogId}/correction-guide`),
+      fetchJson<{ guide: Guide; canEdit: boolean }>(`/api/catalogs/${props.catalogId}/correction-guide`),
   });
 
   if (query.data) {
+    // The answer is newer than the page, so a right taken away since then counts.
+    const canEdit = props.canEdit && query.data.canEdit;
     // An open draft belongs to one person who may edit: it ends when either changes.
-    const key = `${props.catalogId}:${props.userId}:${props.canEdit}`;
-    return <Rules key={key} {...props} guide={query.data.guide} />;
+    const key = `${props.catalogId}:${props.userId}:${canEdit}`;
+    return <Rules key={key} {...props} canEdit={canEdit} guide={query.data.guide} />;
   }
   if (query.isPending) return <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />;
   return (
