@@ -599,7 +599,7 @@
     "nav": {
       "dashboard": "Přehled",
       "people": "Lidé",
-      "ingest": "Nahrání záznamů",
+      "ingest": "Nahrávání",
       "corrections": "Kontrola přepisů",
       "lookups": "Místa, zvukaři, alba",
       "catalog": "Katalog",
@@ -610,7 +610,7 @@
       "webUpdates": "Aktualizace webu"
     },
     "ingest": {
-      "title": "Nahrání záznamů",
+      "title": "Nahrávání",
       "description": "Nahrajte nahrávky a nechte je zpracovat do katalogu na serveru.",
       "upload": {
         "title": "Nahrát nahrávky",
@@ -643,27 +643,20 @@
         "eventChoiceHint": "Toto místo a datum už má událost. Vyberte, ke které nahrávky patří, nebo novou samostatnou událost. Přidání k vydané události nahrávky hned zveřejní."
       },
       "jobs": {
-        "title": "Zpracování",
-        "description": "Poslední nahrání napříč katalogy. Aktivní řádky se obnovují automaticky.",
+        "title": "Nahrané soubory",
+        "description": "Posledních 50 nahrání. Ta, která ještě běží, se obnovují sama.",
         "refresh": "Obnovit",
         "empty": "Zatím nebyly nahrány žádné nahrávky.",
         "retrySubmit": "Znovu odeslat",
-        "event": "Událost #{id}",
+        "openRecording": "Otevřít nahrávku",
+        "openEvent": "Otevřít událost",
         "recordedBy": "Zvukař: {name}",
+        "uploadedBy": "Nahráno z účtu: {name}",
         "remove": "Odebrat nahrávku",
-        "loadError": "Seznam zpracování se nepodařilo načíst.",
+        "loadError": "Seznam nahraných souborů se nepodařilo načíst.",
         "refreshError": "Seznam se nepodařilo obnovit; zobrazuje poslední načtený stav.",
         "statusStale": "Stav se neaktualizuje",
         "jobStateUnavailable": "Služba úloh není dostupná; průběh se nekontroluje.",
-        "columns": {
-          "file": "Soubor",
-          "catalog": "Katalog",
-          "requestedBy": "Zadal",
-          "created": "Vytvořeno",
-          "status": "Stav",
-          "actions": "Akce",
-          "result": "Výsledek"
-        },
         "progress": {
           "step": "Krok {step}/{total} · {label}",
           "elapsed": "{step} (celkem {total})",
@@ -705,6 +698,16 @@
         "event_exists": "Zpracováno; toto místo a datum už má událost - přiřaďte ji na stránce nahrávky",
         "event_not_created": "Zpracováno, ale událost se nepodařilo vytvořit",
         "metadata_not_saved": "Zpracováno, ale zvukaře se nepodařilo uložit"
+      },
+      "results": {
+        "description": "Co se do katalogu nahrálo a jak to dopadlo.",
+        "errors": {
+          "unknown": "Něco se nepodařilo. Podrobnosti vidí správa Besed.",
+          "submit_unconfirmed": "Není jisté, zda se zpracování spustilo.",
+          "remove_failed": "Nahrávka možná zůstala v katalogu jen zčásti.",
+          "derived_refresh_failed": "Nahrávka už v katalogu není, ale vyhledávání se nepodařilo aktualizovat.",
+          "sync_failed": "Dokončeno, ale katalog se nepodařilo aktualizovat."
+        }
       },
       "postCommand": {
         "title": "Příkaz po nahrání",
@@ -854,48 +857,6 @@
         "activation_complete": "Aktivace dokončena",
         "reload_fallback": "Náhradní obnovení stránky",
         "registration_failed": "Registrace selhala"
-      }
-    },
-    "dashboard": {
-      "title": "Administrace",
-      "description": "Správa uživatelů a katalogu",
-      "loading": "Načítání...",
-      "attention": {
-        "title": "Vyžaduje pozornost",
-        "pendingUsers": "Čekající uživatelé",
-        "failedLogins": "Neúspěšná přihlášení",
-        "clientErrors": "Chyby klienta",
-        "accessDenied": "Odepřený přístup",
-        "allClear": "Vše v pořádku",
-        "allClearDesc": "Žádné problémy nevyžadují vaši pozornost"
-      },
-      "overview": {
-        "title": "Dnešní přehled",
-        "activeUsers": "Aktivní uživatelé",
-        "loginsToday": "Přihlášení dnes",
-        "totalUsers": "Celkem uživatelů",
-        "securityEvents": "Bezpečnostní události"
-      },
-      "quickActions": {
-        "title": "Rychlé akce",
-        "addUser": "Přidat uživatele",
-        "addUserDesc": "Pozvat nového uživatele",
-        "manageUsers": "Spravovat uživatele",
-        "manageUsersDesc": "Zobrazit a spravovat všechny uživatele",
-        "catalogSettings": "Katalog",
-        "catalogSettingsDesc": "Název, pravidla kontroly a stažení přepisů"
-      },
-      "recentActivity": {
-        "title": "Nedávná aktivita",
-        "noActivity": "Žádná nedávná aktivita",
-        "viewAll": "Zobrazit auditní protokol",
-        "system": "Systém"
-      },
-      "trends": {
-        "vsYesterday": "oproti včerejšku",
-        "up": "+{count}",
-        "down": "-{count}",
-        "same": "stejně"
       }
     },
     "userDetail": {
@@ -1658,6 +1619,51 @@
       "duplicates": "CSV duplikátů",
       "SUCCESS": "Synchronizováno",
       "ERROR": "Synchronizace selhala"
+    }
+  },
+  "overview": {
+    "title": "Přehled",
+    "loading": "Načítání přehledu",
+    "error": {
+      "title": "Přehled se nepodařilo načíst",
+      "description": "Nevíme, jestli něco čeká.",
+      "retry": "Zkusit znovu"
+    },
+    "nothing": {
+      "title": "Nic nečeká",
+      "checked": "Zkontrolováno {at}"
+    },
+    "todo": {
+      "title": "Čeká na vás",
+      "failedUploads": "{count, plural, one {Nahrání se nepodařilo} few {# nahrání se nepodařila} other {# nahrání se nepodařilo}}",
+      "openUploads": "Otevřít nahrávání",
+      "failedSync": "Synchronizace katalogu selhala",
+      "lastSync": "Naposledy proběhla {at}",
+      "neverSynced": "Zatím neproběhla ani jednou",
+      "openCatalog": "Otevřít katalog",
+      "readyTranscripts": "{count, plural, one {# přepis čeká na zveřejnění} few {# přepisy čekají na zveřejnění} other {# přepisů čeká na zveřejnění}}",
+      "more": "{count, plural, one {a # další} few {a # další} other {a # dalších}}",
+      "openTranscripts": "Zobrazit přepisy",
+      "unassignedRecordings": "{count, plural, one {# nahrávka nemá událost} few {# nahrávky nemají událost} other {# nahrávek nemá událost}}",
+      "unassignedDetail": "Posluchači je zatím nevidí",
+      "assign": "Zařadit nahrávky",
+      "refusedSignIn": "Odmítnuté přihlášení",
+      "addPerson": "Přidat člověka",
+      "peopleError": "Seznam lidí se nepodařilo načíst.",
+      "retry": "Zkusit znovu",
+      "appErrors": "{count, plural, one {Chyba v aplikaci u # člověka} other {Chyba v aplikaci u # lidí}}",
+      "openErrors": "Zobrazit chyby"
+    },
+    "listeners": {
+      "title": "Kolik lidí poslouchá",
+      "description": "Lidé, kteří si v daném týdnu otevřeli nebo pustili nahrávku",
+      "chart": "Počet lidí za posledních 12 týdnů. Čísla jsou i v tabulce.",
+      "weekFrom": "Týden od",
+      "people": "Lidí",
+      "running": "tento týden",
+      "runningNote": "Poslední sloupec je tento týden a ještě roste.",
+      "showTable": "Zobrazit jako tabulku",
+      "showChart": "Zobrazit jako graf"
     }
   },
   "people": {

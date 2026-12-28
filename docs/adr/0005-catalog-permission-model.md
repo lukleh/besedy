@@ -397,6 +397,11 @@ Catalog page, where each part checks its own permission; without the right to
 edit the check rules a person reads them. `web/src/lib/access/sprava-pages.ts`
 is the list.
 
+`publish_transcript` opens Uploads, but only to read how each upload turned out,
+without the error message, the uploader's e-mail address or anything about the
+job. Uploading, retrying, removing and the post-ingest command stay with system
+administrators.
+
 Catalog paths and flags were first listed under `manage_catalog_config` and
 were moved here on 2026-10-20. A path decides which CSV files and transcript
 tree a catalog imports and therefore which audio it serves, and nothing ties a

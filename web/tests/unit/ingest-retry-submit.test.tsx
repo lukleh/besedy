@@ -172,3 +172,23 @@ it.each([
   fireEvent.click(await screen.findByRole("button", { name: /^Remove/ }));
   expect(screen.getByRole("alertdialog")).toHaveTextContent(text);
 });
+
+it("shows an administrator the address and the raw message", async () => {
+  mocks.fetchJson.mockImplementation(async () => ({
+    intakes: [
+      {
+        ...received,
+        status: "FAILED",
+        errorCode: "removal_owner_mismatch",
+        errorMessage: "/srv/data: no such file",
+        requestedBy: { id: "u1", name: null, email: "nameless@example.com" },
+      },
+    ],
+  }));
+  renderPage();
+
+  const row = await screen.findByTestId("ingest-intake-row");
+  expect(row).toHaveTextContent("Uploaded by nameless@example.com");
+  expect(row).toHaveTextContent("removal_owner_mismatch");
+  expect(row).toHaveTextContent("/srv/data: no such file");
+});
