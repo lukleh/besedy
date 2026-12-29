@@ -411,6 +411,17 @@ export async function proxy(req: NextRequest) {
     return logAndReturn(addSecurityHeaders(req, response, nonce), "pass");
   }
 
+  // Unmatched /.well-known/* probes (e.g. /.well-known/openid-configuration)
+  // are machine discovery requests, never browser pages: answer 404 directly
+  // instead of redirecting to /auth/signin with Set-Cookie: NEXT_LOCALE.
+  if (isWellKnownPath(pathname)) {
+    const response =
+      req.method === "HEAD"
+        ? new NextResponse(null, { status: 404 })
+        : notFound("Well-known resource");
+    return logAndReturn(addSecurityHeaders(req, response, nonce), 404);
+  }
+
   if (publicApiRoutes.some((route) => pathname === route)) {
     const response = nextWithNonce(req, nonce);
     return logAndReturn(addSecurityHeaders(req, response, nonce), "pass");

@@ -10,8 +10,6 @@ import {
 
 const TOKEN_ENDPOINT_SUFFIX = '/oauth2/token';
 const REVOCATION_ENDPOINT_SUFFIX = '/oauth2/revoke';
-const INVALID_REFRESH_FAMILY_MESSAGE =
-  'Issued MCP refresh-token family could not be resolved';
 const logger = createServerLogger('mcp-access-token-state');
 
 interface JwtClaims {
@@ -160,85 +158,7 @@ function temporarilyUnavailable(error: unknown): Response {
   );
 }
 
-async function readPresentedRefreshToken(
-  request: Request,
-): Promise<string | null> {
-  try {
-    const form = await request.clone().formData();
-    if (form.getAll('grant_type').at(-1) !== 'refresh_token') return null;
-    const refreshToken = form.getAll('refresh_token').at(-1);
-    return nonEmptyString(refreshToken);
-  } catch {
-    return null;
-  }
-}
-
-async function rollbackInterruptedRotation(
-  presentedTokenHash: string,
-  issuedTokenHash: string,
-): Promise<void> {
-  try {
-    await prisma.oauthRefreshToken.updateMany({
-      where: {
-        token: presentedTokenHash,
-        rotatedAt: { not: null },
-      },
-      data: {
-        revoked: null,
-        rotatedAt: null,
-        rotationReplayResponse: null,
-        rotationReplayExpiresAt: null,
-      },
-    });
-    await prisma.oauthRefreshToken.deleteMany({
-      where: { token: issuedTokenHash },
-    });
-  } catch (rollbackError) {
-    logger.error(
-      'Failed to roll back rotated MCP refresh token after persistence failure',
-      rollbackError,
-    );
-  }
-}
-
-function buildStoredAccessTokenCreateData(
-  accessToken: string,
-  claims: JwtClaims,
-  refreshId: string | null,
-) {
-  return {
-    id: claims.jti,
-    token: hashMcpOAuthToken(accessToken),
-    clientId: claims.clientId,
-    sessionId: claims.sessionId,
-    userId: claims.userId,
-    resources: claims.aud,
-    requestedUserInfoClaims: [],
-    refreshId,
-    expiresAt: claims.expiresAt,
-    createdAt: claims.issuedAt,
-    confirmation: claims.confirmation,
-    scopes: claims.scopes,
-  };
-}
-
-/**
- * Persists the issued MCP JWT access token and keeps MCP refresh tokens stable
- * across refresh grants.
- *
- * Clients such as Google's Gemini MCP connector rely on persistent linking
- * (reusing the originally issued `refresh_token`) or can drop a rotated
- * response over transient network disconnects, after which single-use refresh
- * rotation would wipe the entire token family via reuse detection. Keeping the
- * presented refresh token active with sliding expiration satisfies both
- * persistent-linking clients and rotating clients (which simply store the same
- * token value returned in `refresh_token`), while explicit revocation, consent
- * deletion, client disabling, and user blocking remain immediate.
- */
-async function persistIssuedAccessToken(
-  request: Request,
-  response: Response,
-): Promise<Response> {
+async function persistIssuedAccessToken(response: Response): Promise<void> {
   const body = await readJsonObject(response);
   const accessToken = nonEmptyString(body?.access_token);
   if (!body || !accessToken) {
@@ -246,134 +166,44 @@ async function persistIssuedAccessToken(
   }
 
   const claims = readJwtClaims(accessToken, getMcpResourceUrl());
-  if (!claims) return response;
-
-  const issuedRefreshToken = nonEmptyString(body.refresh_token);
-  const presentedRefreshToken = await readPresentedRefreshToken(request);
-
-  if (
-    presentedRefreshToken &&
-    issuedRefreshToken &&
-    presentedRefreshToken !== issuedRefreshToken
-  ) {
-    const presentedTokenHash = hashMcpOAuthToken(presentedRefreshToken);
-    const issuedTokenHash = hashMcpOAuthToken(issuedRefreshToken);
-    let resolvedFamily = false;
-
-    try {
-      await prisma.$transaction(async (tx) => {
-        const [presentedRefresh, rotatedRefresh] = await Promise.all([
-          tx.oauthRefreshToken.findUnique({
-            where: { token: presentedTokenHash },
-            select: { id: true, clientId: true, userId: true },
-          }),
-          tx.oauthRefreshToken.findUnique({
-            where: { token: issuedTokenHash },
-            select: {
-              id: true,
-              clientId: true,
-              userId: true,
-              expiresAt: true,
-              sessionId: true,
-            },
-          }),
-        ]);
-
-        if (
-          !presentedRefresh ||
-          !rotatedRefresh ||
-          presentedRefresh.clientId !== claims.clientId ||
-          presentedRefresh.userId !== claims.userId ||
-          rotatedRefresh.clientId !== claims.clientId ||
-          rotatedRefresh.userId !== claims.userId
-        ) {
-          throw new Error(INVALID_REFRESH_FAMILY_MESSAGE);
-        }
-        resolvedFamily = true;
-
-        await tx.oauthRefreshToken.update({
-          where: { id: presentedRefresh.id },
-          data: {
-            expiresAt: rotatedRefresh.expiresAt,
-            sessionId: rotatedRefresh.sessionId,
-            revoked: null,
-            rotatedAt: null,
-            rotationReplayResponse: null,
-            rotationReplayExpiresAt: null,
-          },
-        });
-        await tx.oauthRefreshToken.delete({
-          where: { id: rotatedRefresh.id },
-        });
-        await tx.oauthAccessToken.upsert({
-          where: { token: hashMcpOAuthToken(accessToken) },
-          update: {},
-          create: buildStoredAccessTokenCreateData(
-            accessToken,
-            claims,
-            presentedRefresh.id,
-          ),
-        });
-        await tx.oauthAccessToken.deleteMany({
-          where: {
-            refreshId: presentedRefresh.id,
-            expiresAt: { lte: new Date() },
-          },
-        });
-      });
-    } catch (error) {
-      if (
-        resolvedFamily ||
-        !(error instanceof Error && error.message === INVALID_REFRESH_FAMILY_MESSAGE)
-      ) {
-        await rollbackInterruptedRotation(presentedTokenHash, issuedTokenHash);
-      }
-      throw error;
-    }
-
-    const headers = new Headers(response.headers);
-    headers.delete('content-length');
-    return new Response(
-      JSON.stringify({
-        ...body,
-        refresh_token: presentedRefreshToken,
-      }),
-      {
-        status: response.status,
-        statusText: response.statusText,
-        headers,
-      },
-    );
-  }
-
-  const refresh = issuedRefreshToken
+  if (!claims) return;
+  const refreshToken = nonEmptyString(body.refresh_token);
+  const refresh = refreshToken
     ? await prisma.oauthRefreshToken.findUnique({
-        where: { token: hashMcpOAuthToken(issuedRefreshToken) },
+        where: { token: hashMcpOAuthToken(refreshToken) },
         select: { id: true, clientId: true, userId: true },
       })
     : null;
   if (
-    issuedRefreshToken &&
+    refreshToken &&
     (!refresh ||
       refresh.clientId !== claims.clientId ||
       refresh.userId !== claims.userId)
   ) {
-    throw new Error(INVALID_REFRESH_FAMILY_MESSAGE);
+    throw new Error('Issued MCP refresh-token family could not be resolved');
   }
 
   await prisma.oauthAccessToken.upsert({
     where: { token: hashMcpOAuthToken(accessToken) },
     update: {},
-    create: buildStoredAccessTokenCreateData(
-      accessToken,
-      claims,
-      refresh?.id ?? null,
-    ),
+    create: {
+      id: claims.jti,
+      token: hashMcpOAuthToken(accessToken),
+      clientId: claims.clientId,
+      sessionId: claims.sessionId,
+      userId: claims.userId,
+      resources: claims.aud,
+      requestedUserInfoClaims: [],
+      refreshId: refresh?.id ?? null,
+      expiresAt: claims.expiresAt,
+      createdAt: claims.issuedAt,
+      confirmation: claims.confirmation,
+      scopes: claims.scopes,
+    },
   });
-  return response;
 }
 
-async function readBasicClientId(request: Request): Promise<string | null> {
+function readBasicClientId(request: Request): string | null {
   const authorization = request.headers.get('authorization');
   if (!authorization) return null;
   try {
@@ -402,7 +232,7 @@ async function logFailedTokenEndpointResponse(
     } catch {
       // Malformed form body; fall back to Basic credentials if present.
     }
-    clientId ??= await readBasicClientId(request);
+    clientId ??= readBasicClientId(request);
 
     const body = await readJsonObject(response);
     const oauthError = nonEmptyString(body?.error ?? body?.code);
@@ -465,9 +295,10 @@ export async function synchronizeMcpAccessTokenState(
   try {
     if (path.endsWith(TOKEN_ENDPOINT_SUFFIX)) {
       if (response.ok) {
-        return await persistIssuedAccessToken(request, response);
+        await persistIssuedAccessToken(response);
+      } else {
+        await logFailedTokenEndpointResponse(request, response);
       }
-      await logFailedTokenEndpointResponse(request, response);
       return response;
     }
     if (path.endsWith(REVOCATION_ENDPOINT_SUFFIX)) {

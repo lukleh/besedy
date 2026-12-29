@@ -570,4 +570,24 @@ describe("proxy security controls", () => {
 
     expect(response.headers.get("set-cookie")).toContain("NEXT_LOCALE=cs");
   });
+
+  it.each([
+    ["GET", "/.well-known/openid-configuration"],
+    ["GET", "/.well-known/openid-configuration/api/auth"],
+    ["HEAD", "/.well-known/openid-configuration"],
+  ])("answers unknown well-known probe %s %s with 404 instead of a sign-in redirect", async (method, pathname) => {
+    const { proxy } = await import("@/proxy");
+
+    const response = await proxy(
+      new NextRequest(`http://localhost${pathname}`, {
+        method,
+        headers: { "accept-language": "cs,en;q=0.8" },
+      })
+    );
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("location")).toBeNull();
+    expect(response.headers.get("set-cookie")).toBeNull();
+    expect(mocks.resolveRequestAuth).not.toHaveBeenCalled();
+  });
 });

@@ -61,12 +61,9 @@ function temporarilyUnavailable(error: unknown): Response {
 }
 
 type RefreshFamily = {
-  id?: string;
   clientId: string;
   userId: string;
   referenceId: string | null;
-  authorizationCodeId?: string | null;
-  rotatedAt?: Date | null;
 };
 
 async function getRefreshFamily(
@@ -74,66 +71,8 @@ async function getRefreshFamily(
 ): Promise<RefreshFamily | null> {
   return prisma.oauthRefreshToken.findUnique({
     where: { token: storedToken },
-    select: {
-      id: true,
-      clientId: true,
-      userId: true,
-      referenceId: true,
-      authorizationCodeId: true,
-      rotatedAt: true,
-    },
+    select: { clientId: true, userId: true, referenceId: true },
   });
-}
-
-/**
- * Heals a persistent refresh token if an earlier process crashed in the
- * window between Better Auth's internal rotation and `synchronizeMcpAccessTokenState`
- * restoring the stable token row. Explicitly revoked tokens (`rotatedAt = null`)
- * are never touched.
- */
-async function healInterruptedRefreshRotation(
-  family: RefreshFamily,
-): Promise<void> {
-  if (!family.id || !family.rotatedAt || !family.authorizationCodeId) {
-    return;
-  }
-
-  const orphanedReplacement = await prisma.oauthRefreshToken.findFirst({
-    where: {
-      clientId: family.clientId,
-      userId: family.userId,
-      authorizationCodeId: family.authorizationCodeId,
-      revoked: null,
-      id: { not: family.id },
-      accessTokens: { none: {} },
-    },
-    select: {
-      id: true,
-      expiresAt: true,
-      sessionId: true,
-    },
-    orderBy: { createdAt: 'desc' },
-  });
-  if (!orphanedReplacement) {
-    return;
-  }
-
-  await prisma.$transaction([
-    prisma.oauthRefreshToken.update({
-      where: { id: family.id },
-      data: {
-        expiresAt: orphanedReplacement.expiresAt,
-        sessionId: orphanedReplacement.sessionId,
-        revoked: null,
-        rotatedAt: null,
-        rotationReplayResponse: null,
-        rotationReplayExpiresAt: null,
-      },
-    }),
-    prisma.oauthRefreshToken.delete({
-      where: { id: orphanedReplacement.id },
-    }),
-  ]);
 }
 
 function refreshTokenIdentity(refreshToken: string): {
@@ -170,8 +109,8 @@ async function getRefreshToken(request: Request): Promise<string | null> {
 /**
  * Runs refreshes of one token one after another. Do not remove this to
  * simplify: some clients, Codex among them, refresh one credential several
- * times at once when they start, and the persistent refresh-token update in
- * `synchronizeMcpAccessTokenState` relies on this serialization.
+ * times at once when they start, and Better Auth's replay of a rotated token is
+ * not atomic, so without the lock the second request fails with invalid_grant.
  */
 export async function serializeMcpRefreshTokenGrant(
   request: Request,
@@ -226,13 +165,6 @@ export async function serializeMcpRefreshTokenGrant(
       discardClient = true;
       return temporarilyUnavailable(error);
     }
-
-    try {
-      await healInterruptedRefreshRotation(family);
-    } catch (error) {
-      return temporarilyUnavailable(error);
-    }
-
     return await handler();
   } finally {
     if (familyLocked) {

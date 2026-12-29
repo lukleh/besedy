@@ -2,11 +2,7 @@ import { createHash } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const dbMock = vi.hoisted(() => ({
-  deleteRefreshToken: vi.fn(),
-  findOrphanedReplacement: vi.fn(),
   findRefreshFamily: vi.fn(),
-  transaction: vi.fn(),
-  updateRefreshToken: vi.fn(),
 }));
 
 const pgMock = vi.hoisted(() => {
@@ -26,13 +22,7 @@ const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
 vi.mock('@/lib/db', () => ({
   default: {
-    $transaction: dbMock.transaction,
-    oauthRefreshToken: {
-      delete: dbMock.deleteRefreshToken,
-      findFirst: dbMock.findOrphanedReplacement,
-      findUnique: dbMock.findRefreshFamily,
-      update: dbMock.updateRefreshToken,
-    },
+    oauthRefreshToken: { findUnique: dbMock.findRefreshFamily },
   },
 }));
 
@@ -70,23 +60,10 @@ describe('MCP refresh token serialization', () => {
     pgMock.poolOptions.mockClear();
     dbMock.findRefreshFamily.mockReset();
     dbMock.findRefreshFamily.mockResolvedValue({
-      id: 'refresh-1',
       clientId: 'client-1',
       userId: 'user-1',
       referenceId: null,
-      authorizationCodeId: 'code-1',
-      rotatedAt: null,
     });
-    dbMock.findOrphanedReplacement.mockReset();
-    dbMock.findOrphanedReplacement.mockResolvedValue(null);
-    dbMock.updateRefreshToken.mockReset();
-    dbMock.updateRefreshToken.mockResolvedValue({});
-    dbMock.deleteRefreshToken.mockReset();
-    dbMock.deleteRefreshToken.mockResolvedValue({});
-    dbMock.transaction.mockReset();
-    dbMock.transaction.mockImplementation(async (ops: Promise<unknown>[]) =>
-      Promise.all(ops),
-    );
     consoleError.mockClear();
   });
 
@@ -269,60 +246,13 @@ describe('MCP refresh token serialization', () => {
       .digest('base64url');
     expect(dbMock.findRefreshFamily).toHaveBeenCalledWith({
       where: { token: storedToken },
-      select: {
-        id: true,
-        clientId: true,
-        userId: true,
-        referenceId: true,
-        authorizationCodeId: true,
-        rotatedAt: true,
-      },
+      select: { clientId: true, userId: true, referenceId: true },
     });
     const digest = createHash('sha256').update('processed').digest();
     expect(pgMock.client.query.mock.calls[0]?.[1]).toEqual([
       digest.readInt32BE(0),
       digest.readInt32BE(4),
     ]);
-    expect(handler).toHaveBeenCalledOnce();
-  });
-
-  it('heals an interrupted refresh rotation when an orphaned replacement row exists', async () => {
-    const replacementExpiry = new Date('2027-12-29T00:00:00.000Z');
-    dbMock.findRefreshFamily.mockResolvedValue({
-      id: 'refresh-original',
-      clientId: 'client-1',
-      userId: 'user-1',
-      referenceId: null,
-      authorizationCodeId: 'code-1',
-      rotatedAt: new Date('2026-12-29T00:00:00.000Z'),
-    });
-    dbMock.findOrphanedReplacement.mockResolvedValue({
-      id: 'refresh-orphan',
-      expiresAt: replacementExpiry,
-      sessionId: 'session-1',
-    });
-    const handler = vi.fn(async () => Response.json({ ok: true }));
-
-    const response = await serializeMcpRefreshTokenGrant(
-      tokenRequest(),
-      handler,
-    );
-
-    expect(response.ok).toBe(true);
-    expect(dbMock.updateRefreshToken).toHaveBeenCalledWith({
-      where: { id: 'refresh-original' },
-      data: {
-        expiresAt: replacementExpiry,
-        sessionId: 'session-1',
-        revoked: null,
-        rotatedAt: null,
-        rotationReplayResponse: null,
-        rotationReplayExpiresAt: null,
-      },
-    });
-    expect(dbMock.deleteRefreshToken).toHaveBeenCalledWith({
-      where: { id: 'refresh-orphan' },
-    });
     expect(handler).toHaveBeenCalledOnce();
   });
 });

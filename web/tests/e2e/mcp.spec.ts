@@ -385,7 +385,6 @@ test('@smoke MCP OAuth v2 exercises every read tool', async ({
     expect(token.refresh_token).toBeTruthy();
     expect(token.expires_in).toBe(MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS);
 
-    const initialRefreshToken = token.refresh_token;
     const refresh = () =>
       request.post(`${BASE_URL}/api/auth/oauth2/token`, {
         headers: { Origin: BASE_URL },
@@ -410,13 +409,13 @@ test('@smoke MCP OAuth v2 exercises every read tool', async ({
     expect(refreshedToken).toMatchObject({
       token_type: 'Bearer',
       access_token: expect.any(String),
-      refresh_token: initialRefreshToken,
+      refresh_token: expect.any(String),
     });
     expect(retriedToken).toMatchObject({
       token_type: refreshedToken.token_type,
       scope: refreshedToken.scope,
-      access_token: expect.any(String),
-      refresh_token: initialRefreshToken,
+      access_token: refreshedToken.access_token,
+      refresh_token: refreshedToken.refresh_token,
     });
     for (const expiresIn of [
       refreshedToken.expires_in,
@@ -1574,7 +1573,7 @@ async function restartMcpTestWebContainer(
   throw new Error(`Restarted MCP web server did not become healthy at ${BASE_URL}`);
 }
 
-test('MCP OAuth issues a persistent refresh token without explicit offline_access and survives server restart', async ({
+test('MCP OAuth issues a refresh token without explicit offline_access and survives server restart', async ({
   page,
   request,
 }) => {
@@ -1594,6 +1593,15 @@ test('MCP OAuth issues a persistent refresh token without explicit offline_acces
   expect(challengeResponse.headers()['www-authenticate']).toContain(
     'scope="besedy:read offline_access"',
   );
+
+  // Unknown well-known probes answer 404 directly rather than redirecting to /auth/signin with NEXT_LOCALE.
+  const unknownWellKnown = await request.get(
+    `${BASE_URL}/.well-known/openid-configuration`,
+    { maxRedirects: 0 },
+  );
+  expect(unknownWellKnown.status()).toBe(404);
+  expect(unknownWellKnown.headers()['location']).toBeUndefined();
+  expect(unknownWellKnown.headers()['set-cookie']).toBeUndefined();
 
   const protectedResourceResponse = await request.get(
     `${BASE_URL}/.well-known/oauth-protected-resource/api/mcp`,
@@ -1616,7 +1624,7 @@ test('MCP OAuth issues a persistent refresh token without explicit offline_acces
       headers: { 'User-Agent': 'gemini-mcp-connector-e2e/1.0' },
       data: {
         application_type: 'native',
-        client_name: 'Gemini MCP Persistent Connector E2E',
+        client_name: 'Gemini MCP Connector E2E',
         grant_types: ['authorization_code', 'refresh_token'],
         redirect_uris: [redirectUri],
         response_types: ['code'],
@@ -1676,7 +1684,7 @@ test('MCP OAuth issues a persistent refresh token without explicit offline_acces
     const initialToken = JSON.parse(initialTokenText) as TokenResponse;
     expect(initialToken.access_token).toBeTruthy();
     expect(initialToken.refresh_token).toBeTruthy();
-    const persistentRefreshToken = initialToken.refresh_token!;
+    let currentRefreshToken = initialToken.refresh_token!;
 
     type WhoAmIResult = {
       account: { id: string };
@@ -1697,7 +1705,7 @@ test('MCP OAuth issues a persistent refresh token without explicit offline_acces
     const authenticatedUserId = initialIdentity.result?.structuredContent.account.id;
     expect(authenticatedUserId).toBeTruthy();
 
-    // 5. Restart the web server container and verify existing tokens + repeated refreshes survive.
+    // 5. Restart the web server container and verify existing tokens + refresh rotation survive.
     await restartMcpTestWebContainer(request);
 
     const postRestartIdentity = await callMcpTool<WhoAmIResult>(
@@ -1711,7 +1719,7 @@ test('MCP OAuth issues a persistent refresh token without explicit offline_acces
       authenticatedUserId,
     );
 
-    // 6. Reuse the exact same initial refresh_token across multiple sequential refreshes (persistent linking).
+    // 6. Refresh twice across rotated refresh tokens after the server restart.
     let latestAccessToken = initialToken.access_token!;
     for (let cycle = 0; cycle < 2; cycle += 1) {
       const refreshResponse = await request.post(
@@ -1721,7 +1729,7 @@ test('MCP OAuth issues a persistent refresh token without explicit offline_acces
             grant_type: 'refresh_token',
             client_id: clientId!,
             client_secret: clientSecret!,
-            refresh_token: persistentRefreshToken,
+            refresh_token: currentRefreshToken,
           },
         },
       );
@@ -1730,7 +1738,9 @@ test('MCP OAuth issues a persistent refresh token without explicit offline_acces
       const refreshed = JSON.parse(refreshText) as TokenResponse;
       expect(refreshed.access_token).toBeTruthy();
       expect(refreshed.access_token).not.toBe(latestAccessToken);
-      expect(refreshed.refresh_token).toBe(persistentRefreshToken);
+      expect(refreshed.refresh_token).toBeTruthy();
+      expect(refreshed.refresh_token).not.toBe(currentRefreshToken);
+      currentRefreshToken = refreshed.refresh_token!;
       latestAccessToken = refreshed.access_token!;
 
       const refreshedIdentity = await callMcpTool<WhoAmIResult>(
@@ -1745,14 +1755,14 @@ test('MCP OAuth issues a persistent refresh token without explicit offline_acces
       );
     }
 
-    // 7. Explicit refresh-token revocation still terminates the persistent token immediately.
+    // 7. Explicit refresh-token revocation terminates the grant immediately.
     const revokeResponse = await request.post(
       `${BASE_URL}/api/auth/oauth2/revoke`,
       {
         form: {
           client_id: clientId!,
           client_secret: clientSecret!,
-          token: persistentRefreshToken,
+          token: currentRefreshToken,
           token_type_hint: 'refresh_token',
         },
       },
@@ -1766,7 +1776,7 @@ test('MCP OAuth issues a persistent refresh token without explicit offline_acces
           grant_type: 'refresh_token',
           client_id: clientId!,
           client_secret: clientSecret!,
-          refresh_token: persistentRefreshToken,
+          refresh_token: currentRefreshToken,
         },
       },
     );
