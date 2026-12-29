@@ -1583,7 +1583,7 @@ test('MCP OAuth issues a refresh token without explicit offline_access and survi
   const challenge = createHash('sha256').update(verifier).digest('base64url');
   const state = randomBytes(16).toString('base64url');
 
-  // 1. Unauthenticated MCP probe advertises `besedy:read offline_access` and sets no locale cookie.
+  // 1. Unauthenticated MCP probe advertises only `besedy:read` and sets no locale cookie.
   const challengeResponse = await request.post(MCP_RESOURCE, {
     headers: { 'Content-Type': 'application/json' },
     data: { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
@@ -1591,7 +1591,7 @@ test('MCP OAuth issues a refresh token without explicit offline_access and survi
   expect(challengeResponse.status()).toBe(401);
   expect(challengeResponse.headers()['set-cookie']).toBeUndefined();
   expect(challengeResponse.headers()['www-authenticate']).toContain(
-    'scope="besedy:read offline_access"',
+    'scope="besedy:read"',
   );
 
   // Unknown well-known probes answer 404 directly rather than redirecting to /auth/signin with NEXT_LOCALE.

@@ -1,3 +1,4 @@
+import prisma from '@/lib/db';
 import {
   getMcpResourceUrl,
   isMcpEnabled,
@@ -13,16 +14,20 @@ function hasEndpointSuffix(pathname: string, suffix: string): boolean {
 }
 
 /**
- * Ensures initial MCP OAuth authorization requests include `offline_access`
- * even when the client derives its `scope` parameter solely from RFC 9728
- * Protected Resource Metadata (`scopes_supported` excludes `offline_access`)
- * or from a manual `besedy:read` configuration.
+ * Adds `offline_access` to initial MCP authorization requests that omit it.
  *
- * Better Auth issues a `refresh_token` only when `offline_access` is part of
- * the authorized scope set. Signed internal continuation queries (`sig`) and
- * non-MCP requests are left untouched.
+ * Better Auth issues a refresh token only when `offline_access` is authorized.
+ * The MCP specification leaves asking for it to the client, and says a server
+ * should not advertise it in the 401 challenge or the protected-resource
+ * metadata. Clients that do not ask (Gemini's connector) would need a new
+ * sign-in every time the access token expires.
+ *
+ * Signed internal continuation queries (`sig`), non-MCP requests and clients
+ * registered without `offline_access` are left untouched.
  */
-export function normalizeMcpAuthorizeRequest(request: Request): Request {
+export async function normalizeMcpAuthorizeRequest(
+  request: Request,
+): Promise<Request> {
   if (request.method !== 'GET' || !isMcpEnabled()) {
     return request;
   }
@@ -55,6 +60,19 @@ export function normalizeMcpAuthorizeRequest(request: Request): Request {
     scopes.includes(MCP_READ_SCOPE) ||
     scopes.includes(MCP_BOOKMARKS_SCOPE);
   if (!targetsMcp) {
+    return request;
+  }
+
+  // Better Auth refuses a scope outside the client's registration. A client it
+  // has not stored yet is a metadata-document one, stored with every scope.
+  const clientId = url.searchParams.get('client_id');
+  const client = clientId
+    ? await prisma.oauthClient.findUnique({
+        where: { clientId },
+        select: { scopes: true },
+      })
+    : null;
+  if (client && !client.scopes.includes(MCP_OFFLINE_ACCESS_SCOPE)) {
     return request;
   }
 

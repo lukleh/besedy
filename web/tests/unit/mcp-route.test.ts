@@ -275,14 +275,8 @@ describe('MCP route hardening', () => {
     const response = await POST(request());
 
     expect(response.status).toBe(401);
-    expect(response.headers.get('Access-Control-Expose-Headers')).toBe(
-      'WWW-Authenticate',
-    );
     expect(response.headers.get('WWW-Authenticate')).toContain(
       'error="invalid_token"',
-    );
-    expect(response.headers.get('WWW-Authenticate')).toContain(
-      'scope="besedy:read offline_access"',
     );
     expect(await response.json()).toEqual({
       jsonrpc: '2.0',
@@ -386,7 +380,6 @@ describe('MCP route hardening', () => {
         jwksUrl: 'http://localhost:3001/api/auth/jwks',
         resource: 'http://localhost:3001/api/mcp',
         requiredScopes: ['besedy:read'],
-        challengeScopes: ['besedy:read', 'offline_access'],
       }),
     );
     expect(mocks.mcpFetch).toHaveBeenCalledWith(

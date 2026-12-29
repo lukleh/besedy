@@ -15,7 +15,6 @@ import {
   getMcpJwksUrl,
   getMcpResourceUrl,
   isMcpEnabled,
-  MCP_CHALLENGE_SCOPES,
   MCP_READ_SCOPE,
 } from '@/lib/mcp/config';
 
@@ -78,8 +77,7 @@ function jsonRpcInvalidToken(): Response {
     {
       status: 401,
       headers: {
-        'Access-Control-Expose-Headers': 'WWW-Authenticate',
-        'WWW-Authenticate': `Bearer error="invalid_token", resource_metadata="${metadataUrl}", scope="${MCP_CHALLENGE_SCOPES.join(' ')}"`,
+        'WWW-Authenticate': `Bearer error="invalid_token", resource_metadata="${metadataUrl}"`,
       },
     },
   );
@@ -255,7 +253,6 @@ const protectedMcpHandler = resourceUrl
         jwksUrl: jwksUrl!,
         resource: resourceUrl,
         requiredScopes: [MCP_READ_SCOPE],
-        challengeScopes: [...MCP_CHALLENGE_SCOPES],
       },
     )
   : null;

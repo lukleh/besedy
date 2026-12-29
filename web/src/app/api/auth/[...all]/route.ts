@@ -8,7 +8,7 @@ import { toNextJsHandler } from 'better-auth/next-js';
 const handlers = toNextJsHandler(auth.handler);
 
 export async function GET(request: Request): Promise<Response> {
-  const normalizedRequest = normalizeMcpAuthorizeRequest(
+  const normalizedRequest = await normalizeMcpAuthorizeRequest(
     await normalizeClaudeCodeLoopbackRequest(request),
   );
   return handlers.GET(normalizedRequest);
