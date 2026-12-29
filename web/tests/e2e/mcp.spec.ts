@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
+import path from 'node:path';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { Pool } from 'pg';
 import { test, expect } from './helpers/base-test';
@@ -383,6 +385,7 @@ test('@smoke MCP OAuth v2 exercises every read tool', async ({
     expect(token.refresh_token).toBeTruthy();
     expect(token.expires_in).toBe(MCP_ACCESS_TOKEN_EXPIRES_IN_SECONDS);
 
+    const initialRefreshToken = token.refresh_token;
     const refresh = () =>
       request.post(`${BASE_URL}/api/auth/oauth2/token`, {
         headers: { Origin: BASE_URL },
@@ -407,13 +410,13 @@ test('@smoke MCP OAuth v2 exercises every read tool', async ({
     expect(refreshedToken).toMatchObject({
       token_type: 'Bearer',
       access_token: expect.any(String),
-      refresh_token: expect.any(String),
+      refresh_token: initialRefreshToken,
     });
     expect(retriedToken).toMatchObject({
       token_type: refreshedToken.token_type,
       scope: refreshedToken.scope,
-      access_token: refreshedToken.access_token,
-      refresh_token: refreshedToken.refresh_token,
+      access_token: expect.any(String),
+      refresh_token: initialRefreshToken,
     });
     for (const expiresIn of [
       refreshedToken.expires_in,
@@ -1542,5 +1545,236 @@ test('@smoke MCP enforces listener visibility and hidden-target semantics', asyn
     );
     await listenerContext.close();
     await noAccessContext.close();
+  }
+});
+
+async function restartMcpTestWebContainer(
+  request: APIRequestContext,
+): Promise<void> {
+  const webRoot = path.resolve(__dirname, '../..');
+  execFileSync(
+    'bash',
+    ['../scripts/run_web_compose.sh', 'test', 'restart', 'web'],
+    {
+      cwd: webRoot,
+      env: process.env,
+      stdio: 'pipe',
+    },
+  );
+
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    try {
+      const health = await request.get(`${BASE_URL}/api/health`);
+      if (health.ok()) return;
+    } catch {
+      // Container is still restarting its HTTP listener.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+  throw new Error(`Restarted MCP web server did not become healthy at ${BASE_URL}`);
+}
+
+test('MCP OAuth issues a persistent refresh token without explicit offline_access and survives server restart', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  const redirectUri = `${BASE_URL}/auth/mcp-signin/test-callback`;
+  const verifier = randomBytes(48).toString('base64url');
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const state = randomBytes(16).toString('base64url');
+
+  // 1. Unauthenticated MCP probe advertises `besedy:read offline_access` and sets no locale cookie.
+  const challengeResponse = await request.post(MCP_RESOURCE, {
+    headers: { 'Content-Type': 'application/json' },
+    data: { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+  });
+  expect(challengeResponse.status()).toBe(401);
+  expect(challengeResponse.headers()['set-cookie']).toBeUndefined();
+  expect(challengeResponse.headers()['www-authenticate']).toContain(
+    'scope="besedy:read offline_access"',
+  );
+
+  const protectedResourceResponse = await request.get(
+    `${BASE_URL}/.well-known/oauth-protected-resource/api/mcp`,
+  );
+  expect(protectedResourceResponse.ok()).toBe(true);
+  expect(protectedResourceResponse.headers()['set-cookie']).toBeUndefined();
+
+  const metadataResponse = await request.get(
+    `${BASE_URL}/.well-known/oauth-authorization-server/api/auth`,
+  );
+  expect(metadataResponse.ok()).toBe(true);
+  expect(metadataResponse.headers()['set-cookie']).toBeUndefined();
+  const metadata =
+    (await metadataResponse.json()) as AuthorizationServerMetadata;
+
+  // 2. DCR without an Origin header succeeds even after discovery (no NEXT_LOCALE cookie jar pollution).
+  const registrationResponse = await request.post(
+    metadata.registration_endpoint!,
+    {
+      headers: { 'User-Agent': 'gemini-mcp-connector-e2e/1.0' },
+      data: {
+        application_type: 'native',
+        client_name: 'Gemini MCP Persistent Connector E2E',
+        grant_types: ['authorization_code', 'refresh_token'],
+        redirect_uris: [redirectUri],
+        response_types: ['code'],
+        token_endpoint_auth_method: 'client_secret_post',
+      },
+    },
+  );
+  const registrationText = await registrationResponse.text();
+  expect(registrationResponse.status(), registrationText).toBe(201);
+  const registration = JSON.parse(registrationText) as ClientRegistrationResponse & {
+    client_secret?: string;
+  };
+  const clientId = registration.client_id;
+  const clientSecret = registration.client_secret;
+  expect(clientId).toBeTruthy();
+  expect(clientSecret).toBeTruthy();
+
+  try {
+    // 3. Request ONLY `besedy:read` (omitting `offline_access`, as when derived from protected-resource metadata).
+    const authorizeUrl = new URL(`${BASE_URL}/api/auth/oauth2/authorize`);
+    authorizeUrl.search = new URLSearchParams({
+      client_id: clientId!,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'besedy:read',
+      state,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      resource: MCP_RESOURCE,
+    }).toString();
+
+    await page.goto(authorizeUrl.toString());
+    await signInWithMockOAuth(page, ROLE_EMAILS.listener);
+    await page.getByRole('button', { name: 'Allow' }).click();
+    await page.waitForURL(`${redirectUri}**`);
+
+    const code = new URL(page.url()).searchParams.get('code');
+    expect(code).toBeTruthy();
+
+    // 4. Token exchange without Origin header succeeds and returns a refresh_token.
+    const initialTokenResponse = await request.post(
+      `${BASE_URL}/api/auth/oauth2/token`,
+      {
+        form: {
+          grant_type: 'authorization_code',
+          client_id: clientId!,
+          client_secret: clientSecret!,
+          code: code!,
+          redirect_uri: redirectUri,
+          code_verifier: verifier,
+          resource: MCP_RESOURCE,
+        },
+      },
+    );
+    const initialTokenText = await initialTokenResponse.text();
+    expect(initialTokenResponse.ok(), initialTokenText).toBe(true);
+    const initialToken = JSON.parse(initialTokenText) as TokenResponse;
+    expect(initialToken.access_token).toBeTruthy();
+    expect(initialToken.refresh_token).toBeTruthy();
+    const persistentRefreshToken = initialToken.refresh_token!;
+
+    type WhoAmIResult = {
+      account: { id: string };
+      authorization: { clientId: string; grantedScopes: string[] };
+    };
+
+    const initialIdentity = await callMcpTool<WhoAmIResult>(
+      request,
+      { clientId: clientId!, accessToken: initialToken.access_token! },
+      'who_am_i',
+      {},
+    );
+    expect(initialIdentity.result?.isError).not.toBe(true);
+    expect(initialIdentity.result?.structuredContent.authorization).toMatchObject({
+      clientId: clientId!,
+      grantedScopes: expect.arrayContaining(['besedy:read', 'offline_access']),
+    });
+    const authenticatedUserId = initialIdentity.result?.structuredContent.account.id;
+    expect(authenticatedUserId).toBeTruthy();
+
+    // 5. Restart the web server container and verify existing tokens + repeated refreshes survive.
+    await restartMcpTestWebContainer(request);
+
+    const postRestartIdentity = await callMcpTool<WhoAmIResult>(
+      request,
+      { clientId: clientId!, accessToken: initialToken.access_token! },
+      'who_am_i',
+      {},
+    );
+    expect(postRestartIdentity.result?.isError).not.toBe(true);
+    expect(postRestartIdentity.result?.structuredContent.account.id).toBe(
+      authenticatedUserId,
+    );
+
+    // 6. Reuse the exact same initial refresh_token across multiple sequential refreshes (persistent linking).
+    let latestAccessToken = initialToken.access_token!;
+    for (let cycle = 0; cycle < 2; cycle += 1) {
+      const refreshResponse = await request.post(
+        `${BASE_URL}/api/auth/oauth2/token`,
+        {
+          form: {
+            grant_type: 'refresh_token',
+            client_id: clientId!,
+            client_secret: clientSecret!,
+            refresh_token: persistentRefreshToken,
+          },
+        },
+      );
+      const refreshText = await refreshResponse.text();
+      expect(refreshResponse.ok(), refreshText).toBe(true);
+      const refreshed = JSON.parse(refreshText) as TokenResponse;
+      expect(refreshed.access_token).toBeTruthy();
+      expect(refreshed.access_token).not.toBe(latestAccessToken);
+      expect(refreshed.refresh_token).toBe(persistentRefreshToken);
+      latestAccessToken = refreshed.access_token!;
+
+      const refreshedIdentity = await callMcpTool<WhoAmIResult>(
+        request,
+        { clientId: clientId!, accessToken: latestAccessToken },
+        'who_am_i',
+        {},
+      );
+      expect(refreshedIdentity.result?.isError).not.toBe(true);
+      expect(refreshedIdentity.result?.structuredContent.account.id).toBe(
+        authenticatedUserId,
+      );
+    }
+
+    // 7. Explicit refresh-token revocation still terminates the persistent token immediately.
+    const revokeResponse = await request.post(
+      `${BASE_URL}/api/auth/oauth2/revoke`,
+      {
+        form: {
+          client_id: clientId!,
+          client_secret: clientSecret!,
+          token: persistentRefreshToken,
+          token_type_hint: 'refresh_token',
+        },
+      },
+    );
+    expect(revokeResponse.ok(), await revokeResponse.text()).toBe(true);
+
+    const postRevokeRefresh = await request.post(
+      `${BASE_URL}/api/auth/oauth2/token`,
+      {
+        form: {
+          grant_type: 'refresh_token',
+          client_id: clientId!,
+          client_secret: clientSecret!,
+          refresh_token: persistentRefreshToken,
+        },
+      },
+    );
+    expect(postRevokeRefresh.status()).toBe(400);
+    await expect(postRevokeRefresh.json()).resolves.toMatchObject({
+      error: 'invalid_grant',
+    });
+  } finally {
+    await removeLocalTestClient(clientId!);
   }
 });

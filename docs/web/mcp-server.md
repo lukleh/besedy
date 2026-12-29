@@ -35,9 +35,15 @@ use MCP, and blocking a person blocks both.
 - **Tokens can be revoked at once.** Every request checks that the access token's row and
   the person's consent still exist. Deleting a consent also removes its refresh tokens;
   database triggers enforce that, so an old connection cannot come back.
+- **Refresh tokens stay stable across refreshes.** `offline_access` is advertised in the
+  401 challenge and added to MCP authorization requests that omit it, and each refresh
+  extends the presented refresh token in place instead of rotating it into a single-use
+  successor. Clients that do not persist rotated refresh tokens (such as Gemini's
+  persistent-linking connector) or retry after a dropped response stay connected until
+  their consent, client, or user access is revoked.
 - **Do not remove the lock around refreshes** (`web/src/lib/mcp/refresh-token-lock.ts`).
   Some clients, Codex among them, refresh one token several times at once when they start,
-  and without the lock the second request fails.
+  and serialized handling keeps in-place refresh persistence race-free.
 - **Client registration is open** because a client registers before anyone is signed in.
   It gives no access: the person still has to sign in and consent, and PKCE and exact
   redirect addresses are required.

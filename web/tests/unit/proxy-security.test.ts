@@ -539,4 +539,35 @@ describe("proxy security controls", () => {
 
     logSpy.mockRestore();
   });
+
+  it.each([
+    "/.well-known/oauth-protected-resource/api/mcp",
+    "/.well-known/oauth-authorization-server/api/auth",
+    "/api/health",
+    "/api/auth/oauth2/token",
+    "/api/mcp",
+    "/robots.txt",
+  ])("does not emit NEXT_LOCALE Set-Cookie on non-document route %s", async (pathname) => {
+    const { proxy } = await import("@/proxy");
+
+    const response = await proxy(
+      new NextRequest(`http://localhost${pathname}`, {
+        headers: { "accept-language": "cs,en;q=0.8" },
+      })
+    );
+
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("still sets NEXT_LOCALE on browser auth pages", async () => {
+    const { proxy } = await import("@/proxy");
+
+    const response = await proxy(
+      new NextRequest("http://localhost/auth/mcp-signin", {
+        headers: { "accept-language": "cs,en;q=0.8" },
+      })
+    );
+
+    expect(response.headers.get("set-cookie")).toContain("NEXT_LOCALE=cs");
+  });
 });
