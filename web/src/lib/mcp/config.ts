@@ -6,11 +6,12 @@ export const MCP_READ_SCOPE = 'besedy:read';
 export const MCP_BOOKMARKS_SCOPE = 'besedy:bookmarks';
 export const MCP_PROFILE_SCOPE = 'profile';
 export const MCP_EMAIL_SCOPE = 'email';
+export const MCP_OFFLINE_ACCESS_SCOPE = 'offline_access';
 export const MCP_AUTH_SCOPES = [
   'openid',
   MCP_PROFILE_SCOPE,
   MCP_EMAIL_SCOPE,
-  'offline_access',
+  MCP_OFFLINE_ACCESS_SCOPE,
   MCP_READ_SCOPE,
   MCP_BOOKMARKS_SCOPE,
 ] as const;

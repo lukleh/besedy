@@ -35,6 +35,11 @@ use MCP, and blocking a person blocks both.
 - **Tokens can be revoked at once.** Every request checks that the access token's row and
   the person's consent still exist. Deleting a consent also removes its refresh tokens;
   database triggers enforce that, so an old connection cannot come back.
+- **`offline_access` is added for clients that do not ask for it.** Without it a client
+  gets no refresh token and needs a new sign-in every hour, as Gemini's connector did.
+  The MCP specification says a server should not advertise it in the 401 challenge or the
+  protected-resource metadata, so it is added to the authorization request instead
+  (`web/src/lib/mcp/oauth-authorize-request.ts`).
 - **Do not remove the lock around refreshes** (`web/src/lib/mcp/refresh-token-lock.ts`).
   Some clients, Codex among them, refresh one token several times at once when they start,
   and without the lock the second request fails.

@@ -37,6 +37,24 @@ function isApiPath(pathname: string): boolean {
   return pathname === "/api" || pathname.startsWith("/api/");
 }
 
+function isWellKnownPath(pathname: string): boolean {
+  return pathname === "/.well-known" || pathname.startsWith("/.well-known/");
+}
+
+/**
+ * Only browser document routes need the SSR locale cookie. Emitting `Set-Cookie`
+ * on `/api/*` or `/.well-known/*` causes non-browser OAuth/MCP HTTP clients
+ * with a cookie jar to echo `Cookie: NEXT_LOCALE=...` on `POST /oauth2/token`,
+ * which Better Auth treats as a browser session and rejects without `Origin`.
+ */
+function shouldSetLocaleCookie(pathname: string): boolean {
+  return (
+    !isApiPath(pathname) &&
+    !isWellKnownPath(pathname) &&
+    pathname !== "/robots.txt"
+  );
+}
+
 function isMutationMethod(method: string): boolean {
   return (
     method === "POST" ||
@@ -387,13 +405,25 @@ export async function proxy(req: NextRequest) {
 
   if (publicRoutes.some((route) => pathname.startsWith(route))) {
     const response = nextWithNonce(req, nonce);
-    handleLocale(req, response);
+    if (shouldSetLocaleCookie(pathname)) {
+      handleLocale(req, response);
+    }
     return logAndReturn(addSecurityHeaders(req, response, nonce), "pass");
+  }
+
+  // Unmatched /.well-known/* probes (e.g. /.well-known/openid-configuration)
+  // are machine discovery requests, never browser pages: answer 404 directly
+  // instead of redirecting to /auth/signin with Set-Cookie: NEXT_LOCALE.
+  if (isWellKnownPath(pathname)) {
+    const response =
+      req.method === "HEAD"
+        ? new NextResponse(null, { status: 404 })
+        : notFound("Well-known resource");
+    return logAndReturn(addSecurityHeaders(req, response, nonce), 404);
   }
 
   if (publicApiRoutes.some((route) => pathname === route)) {
     const response = nextWithNonce(req, nonce);
-    handleLocale(req, response);
     return logAndReturn(addSecurityHeaders(req, response, nonce), "pass");
   }
 
@@ -411,7 +441,6 @@ export async function proxy(req: NextRequest) {
     }
 
     const response = nextWithNonce(req, nonce);
-    handleLocale(req, response);
     return logAndReturn(addSecurityHeaders(req, response, nonce), "pass");
   }
 
@@ -431,13 +460,11 @@ export async function proxy(req: NextRequest) {
     ) {
       const sourceError = validateMutationSource(req);
       if (sourceError) {
-        handleLocale(req, sourceError);
         return logAndReturn(addSecurityHeaders(req, sourceError, nonce));
       }
     }
 
     const response = nextWithNonce(req, nonce);
-    handleLocale(req, response);
     return logAndReturn(addSecurityHeaders(req, response, nonce), "pass");
   }
 

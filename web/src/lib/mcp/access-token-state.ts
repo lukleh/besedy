@@ -203,6 +203,50 @@ async function persistIssuedAccessToken(response: Response): Promise<void> {
   });
 }
 
+function readBasicClientId(request: Request): string | null {
+  const authorization = request.headers.get('authorization');
+  if (!authorization) return null;
+  try {
+    return nonEmptyString(decodeBasicCredentials(authorization).clientId);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Logs non-sensitive metadata (`status`, `grantType`, `clientId`, `oauthError`)
+ * when `/oauth2/token` rejects a request. Never logs tokens, secrets, codes,
+ * or free-form descriptions.
+ */
+async function logFailedTokenEndpointResponse(
+  request: Request,
+  response: Response,
+): Promise<void> {
+  try {
+    let grantType: string | null = null;
+    let clientId: string | null = null;
+    try {
+      const form = await request.clone().formData();
+      grantType = nonEmptyString(form.getAll('grant_type').at(-1));
+      clientId = nonEmptyString(form.getAll('client_id').at(-1));
+    } catch {
+      // Malformed form body; fall back to Basic credentials if present.
+    }
+    clientId ??= readBasicClientId(request);
+
+    const body = await readJsonObject(response);
+    const oauthError = nonEmptyString(body?.error ?? body?.code);
+    logger.warn?.('OAuth token request failed', {
+      status: response.status,
+      grantType,
+      clientId,
+      oauthError,
+    });
+  } catch {
+    // Diagnostic logging must never alter the OAuth response.
+  }
+}
+
 async function revokingClientId(request: Request): Promise<string | null> {
   const form = await request.formData();
   const bodyClientId = form.getAll('client_id').at(-1);
@@ -210,13 +254,7 @@ async function revokingClientId(request: Request): Promise<string | null> {
     return bodyClientId;
   }
 
-  const authorization = request.headers.get('authorization');
-  if (!authorization) return null;
-  try {
-    return decodeBasicCredentials(authorization).clientId;
-  } catch {
-    return null;
-  }
+  return readBasicClientId(request);
 }
 
 async function applyJwtRevocation(
@@ -255,9 +293,15 @@ export async function synchronizeMcpAccessTokenState(
 ): Promise<Response> {
   const path = endpointPath(request);
   try {
-    if (path.endsWith(TOKEN_ENDPOINT_SUFFIX) && response.ok) {
-      await persistIssuedAccessToken(response);
-    } else if (path.endsWith(REVOCATION_ENDPOINT_SUFFIX)) {
+    if (path.endsWith(TOKEN_ENDPOINT_SUFFIX)) {
+      if (response.ok) {
+        await persistIssuedAccessToken(response);
+      } else {
+        await logFailedTokenEndpointResponse(request, response);
+      }
+      return response;
+    }
+    if (path.endsWith(REVOCATION_ENDPOINT_SUFFIX)) {
       return await applyJwtRevocation(request, response);
     }
     return response;

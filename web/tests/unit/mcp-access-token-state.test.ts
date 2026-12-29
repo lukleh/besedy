@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   findAccessToken: vi.fn(),
   findRefreshToken: vi.fn(),
   logError: vi.fn(),
+  logWarn: vi.fn(),
   updateAccessTokens: vi.fn(),
   upsertAccessToken: vi.fn(),
 }));
@@ -21,7 +22,10 @@ vi.mock('@/lib/db', () => ({
 }));
 
 vi.mock('@/lib/log/server', () => ({
-  createServerLogger: () => ({ error: mocks.logError }),
+  createServerLogger: () => ({
+    error: mocks.logError,
+    warn: mocks.logWarn,
+  }),
 }));
 
 import {
@@ -57,11 +61,17 @@ function accessToken() {
   });
 }
 
-function tokenRequest(): Request {
+function tokenRequest(
+  params: Record<string, string> = { grant_type: 'authorization_code' },
+  extraHeaders?: Record<string, string>,
+): Request {
   return new Request('https://besedy.example/api/auth/oauth2/token', {
     method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ grant_type: 'authorization_code' }),
+    headers: {
+      'content-type': 'application/x-www-form-urlencoded',
+      ...extraHeaders,
+    },
+    body: new URLSearchParams(params),
   });
 }
 
@@ -115,6 +125,71 @@ describe('MCP stored access-token state', () => {
         scopes: ['openid', 'profile', 'besedy:read'],
       },
     });
+  });
+
+  it('logs non-sensitive metadata when /oauth2/token rejects a request', async () => {
+    const testRefreshToken = 'r'.repeat(24);
+    const testClientSecret = 'x'.repeat(24);
+    const failedResponse = Response.json(
+      {
+        error: 'invalid_grant',
+        error_description: 'should-not-be-logged',
+      },
+      { status: 400 },
+    );
+
+    const result = await synchronizeMcpAccessTokenState(
+      tokenRequest({
+        grant_type: 'refresh_token',
+        client_id: 'gemini-client',
+        refresh_token: testRefreshToken,
+        client_secret: testClientSecret,
+      }),
+      failedResponse,
+    );
+
+    expect(result).toBe(failedResponse);
+    expect(mocks.logWarn).toHaveBeenCalledWith('OAuth token request failed', {
+      status: 400,
+      grantType: 'refresh_token',
+      clientId: 'gemini-client',
+      oauthError: 'invalid_grant',
+    });
+    expect(JSON.stringify(mocks.logWarn.mock.calls)).not.toContain(
+      testRefreshToken,
+    );
+    expect(JSON.stringify(mocks.logWarn.mock.calls)).not.toContain(
+      testClientSecret,
+    );
+    expect(JSON.stringify(mocks.logWarn.mock.calls)).not.toContain(
+      'should-not-be-logged',
+    );
+  });
+
+  it('falls back to Basic credentials for clientId when logging a failed token request', async () => {
+    const testSecret = 'x'.repeat(24);
+    const basicHeader = `Basic ${Buffer.from(`basic-client:${testSecret}`).toString('base64')}`;
+    const failedResponse = Response.json(
+      { error: 'invalid_client' },
+      { status: 401 },
+    );
+
+    const result = await synchronizeMcpAccessTokenState(
+      tokenRequest(
+        { grant_type: 'refresh_token' },
+        { authorization: basicHeader },
+      ),
+      failedResponse,
+    );
+
+    expect(result).toBe(failedResponse);
+    expect(mocks.logWarn).toHaveBeenCalledWith('OAuth token request failed', {
+      status: 401,
+      grantType: 'refresh_token',
+      clientId: 'basic-client',
+      oauthError: 'invalid_client',
+    });
+    expect(JSON.stringify(mocks.logWarn.mock.calls)).not.toContain(testSecret);
   });
 
   it('passes an opaque access token through without touching the registry', async () => {
